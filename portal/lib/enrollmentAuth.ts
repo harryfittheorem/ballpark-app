@@ -36,5 +36,6 @@ export async function enrollmentAuth(req: NextRequest) {
 }
 
 export function isMobileEnrollment(req: NextRequest) {
-  return req.nextUrl.pathname.startsWith('/api/mobile/enroll');
+  const pathname = req.nextUrl?.pathname ?? new URL(req.url).pathname;
+  return pathname.startsWith('/api/mobile/enroll');
 }

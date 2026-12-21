@@ -13,7 +13,7 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { agreement } from '../_shared/billing-safety.ts';
+import { agreementIfSchemaReady } from '../_shared/billing-safety.ts';
 
 const STRIPE_API_VERSION = '2024-06-20';
 
@@ -274,7 +274,7 @@ Deno.serve(async (req) => {
   const { data: mem, error: memErr } = await supabase
     .from('memberships')
     .select(`
-      id, stripe_subscription_id, status, tenant_id, family_id,
+      id, stripe_subscription_id, status, tenant_id, family_id, plan_type,
       families!inner(id, primary_location_id)
     `)
     .eq('id', membership_id)
@@ -285,6 +285,10 @@ Deno.serve(async (req) => {
     return json({ error: { code: 'not_found', message: 'Membership not found or access denied' } }, 404);
   }
 
+  if (immediate !== true && mem.plan_type === 'otc') return json({ ok:false, notPerformed:true, error:{code:'immediate_only',message:'OTC packs can only be cancelled immediately; pass immediate: true to cancel now'} },422);
+  if ((immediate === false && isImmediate) || (!isImmediate && !futureCancelIso && !mem.stripe_subscription_id)) {
+    return json({ ok:false, notPerformed:true, error:{code:'invalid_date',message:'Choose a future cancellation date.'} },422);
+  }
   const recordAudit = async (eventType: string, note: string) => {
     await supabase.from('membership_admin_events').insert({
       tenant_id: callerTenantId,
@@ -297,7 +301,7 @@ Deno.serve(async (req) => {
 
   if (!mem.stripe_subscription_id) {
     if (futureCancelIso) {
-      await supabase
+      const { error: saveError } = await supabase
         .from('memberships')
         .update({
           cancel_at: futureCancelIso,
@@ -306,7 +310,8 @@ Deno.serve(async (req) => {
           updated_at: nowIso,
         })
         .eq('id', membership_id)
-        .eq('tenant_id', callerTenantId);
+        .eq('tenant_id', callerTenantId).select('id').single();
+      if (saveError) return json({error:{code:'reconcile_required',message:'Membership update not confirmed. Check cancellation status before retrying.'}}, 502);
       await recordAudit('cancellation_scheduled', `Scheduled cancellation for ${cancel_date} (no Stripe subscription linked).`);
       return json({
         ok: true,
@@ -318,7 +323,7 @@ Deno.serve(async (req) => {
     }
 
     // Immediate cancellation with no Stripe subscription
-    await supabase
+    const { error: saveError } = await supabase
       .from('memberships')
       .update({
         status: 'cancelled',
@@ -328,7 +333,8 @@ Deno.serve(async (req) => {
         updated_at: nowIso,
       })
       .eq('id', membership_id)
-      .eq('tenant_id', callerTenantId);
+      .eq('tenant_id', callerTenantId).select('id').single();
+      if (saveError) return json({error:{code:'reconcile_required',message:'Membership update not confirmed. Check cancellation status before retrying.'}}, 502);
     await recordAudit('cancelled', 'Cancelled membership immediately (no Stripe subscription linked).');
     return json({
       ok: true,
@@ -348,22 +354,49 @@ Deno.serve(async (req) => {
     .single();
 
   let connectedAccountId = location?.stripe_account_id as string | null;
+  let safetyBound = false;
   if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
-    try { connectedAccountId = (await agreement(supabase, membership_id, callerTenantId)).stripe_account_id; }
-    catch { return json({ error: { code: 'merchant_unverified', message: 'Cancellation needs verified original merchant ownership. No subscription was changed.' } }, 409); }
+    try {
+      const bound = await agreementIfSchemaReady(supabase, membership_id, callerTenantId);
+      if (bound) {
+        connectedAccountId = bound.stripe_account_id;
+        safetyBound = true;
+      }
+    } catch {
+      return json({ error: { code: 'merchant_unverified', message: 'Cancellation needs verified original merchant ownership. No subscription was changed.' } }, 409);
+    }
   }
   if (!connectedAccountId) return json({ error: { code: 'merchant_unverified', message: 'Originating merchant required' } }, 409);
+
+  // Destination Charges: subscriptions live on the PLATFORM account (no
+  // Stripe-Account header). Fall back to the connected account if Stripe
+  // returns resource_missing for a legacy direct-charge subscription.
+  // When billing safety schema is present, preserve the bound-merchant path.
+  const runPlatformWithLegacyFallback = async <T,>(
+    fn: (account?: string) => Promise<T>,
+  ): Promise<T> => {
+    if (safetyBound && connectedAccountId) {
+      return await fn(connectedAccountId);
+    }
+    try {
+      return await fn(undefined);
+    } catch (e) {
+      const err = e as Error & { code?: string };
+      if (err.code === 'resource_missing' && connectedAccountId) {
+        return await fn(connectedAccountId);
+      }
+      throw e;
+    }
+  };
 
   try {
     if (isImmediate) {
       // Cancel immediately on Stripe
-      await stripeDelete(
-        `subscriptions/${mem.stripe_subscription_id}`,
-        stripeKey,
-        connectedAccountId ?? undefined,
+      await runPlatformWithLegacyFallback((acct) =>
+        stripeDelete(`subscriptions/${mem.stripe_subscription_id}`, stripeKey, acct),
       );
 
-      await supabase
+      const { error: saveError } = await supabase
         .from('memberships')
         .update({
           status: 'cancelled',
@@ -373,7 +406,8 @@ Deno.serve(async (req) => {
           updated_at: nowIso,
         })
         .eq('id', membership_id)
-        .eq('tenant_id', callerTenantId);
+        .eq('tenant_id', callerTenantId).select('id').single();
+      if (saveError) return json({error:{code:'reconcile_required',message:'Membership update not confirmed. Check cancellation status before retrying.'}}, 502);
 
       await recordAudit('cancelled', `Cancelled Stripe subscription immediately (${cancel_date ?? todayUtc}).`);
       console.log(`[stripe-cancel-subscription] sub=${mem.stripe_subscription_id} immediate=true tenant=${callerTenantId}`);
@@ -389,18 +423,20 @@ Deno.serve(async (req) => {
 
     if (futureCancelAtUnix && futureCancelIso) {
       // Schedule Stripe subscription cancellation for the explicit cancellation date
-      const cancelled = await stripePost(
-        `subscriptions/${mem.stripe_subscription_id}`,
-        stripeKey,
-        { cancel_at: futureCancelAtUnix },
-        connectedAccountId ?? undefined,
+      const cancelled = await runPlatformWithLegacyFallback((acct) =>
+        stripePost(
+          `subscriptions/${mem.stripe_subscription_id}`,
+          stripeKey,
+          { cancel_at: futureCancelAtUnix },
+          acct,
+        ),
       );
 
       const cancelAt = cancelled.cancel_at
         ? new Date((cancelled.cancel_at as number) * 1000).toISOString()
         : futureCancelIso;
 
-      await supabase
+      const { error: saveError } = await supabase
         .from('memberships')
         .update({
           cancel_at: cancelAt,
@@ -409,7 +445,8 @@ Deno.serve(async (req) => {
           updated_at: nowIso,
         })
         .eq('id', membership_id)
-        .eq('tenant_id', callerTenantId);
+        .eq('tenant_id', callerTenantId).select('id').single();
+      if (saveError) return json({error:{code:'reconcile_required',message:'Membership update not confirmed. Check cancellation status before retrying.'}}, 502);
 
       await recordAudit('cancellation_scheduled', `Scheduled Stripe subscription cancellation for ${cancel_date}.`);
       console.log(`[stripe-cancel-subscription] sub=${mem.stripe_subscription_id} cancel_at=${cancelAt} tenant=${callerTenantId}`);
@@ -424,18 +461,20 @@ Deno.serve(async (req) => {
     }
 
     // Legacy fallback when no cancel_date was supplied: cancel at period end
-    const cancelled = await stripePost(
-      `subscriptions/${mem.stripe_subscription_id}`,
-      stripeKey,
-      { cancel_at_period_end: 'true' },
-      connectedAccountId ?? undefined,
+    const cancelled = await runPlatformWithLegacyFallback((acct) =>
+      stripePost(
+        `subscriptions/${mem.stripe_subscription_id}`,
+        stripeKey,
+        { cancel_at_period_end: 'true' },
+        acct,
+      ),
     );
 
-    const cancelAt = cancelled.cancel_at
-      ? new Date((cancelled.cancel_at as number) * 1000).toISOString()
-      : null;
+    const periodEnd = cancelled.cancel_at ?? cancelled.current_period_end;
+    if (!periodEnd) throw new Error('Could not confirm period end; reconcile the subscription.');
+    const cancelAt = new Date((periodEnd as number) * 1000).toISOString();
 
-    await supabase
+    const { error: saveError } = await supabase
       .from('memberships')
       .update({
         cancel_at: cancelAt,
@@ -444,7 +483,8 @@ Deno.serve(async (req) => {
         updated_at: nowIso,
       })
       .eq('id', membership_id)
-      .eq('tenant_id', callerTenantId);
+      .eq('tenant_id', callerTenantId).select('id').single();
+      if (saveError) return json({error:{code:'reconcile_required',message:'Membership update not confirmed. Check cancellation status before retrying.'}}, 502);
 
     await recordAudit('cancellation_scheduled', `Scheduled Stripe subscription cancellation at period end${cancelAt ? ` (${cancelAt.slice(0, 10)})` : ''}.`);
     console.log(`[stripe-cancel-subscription] sub=${mem.stripe_subscription_id} cancel_at=${cancelAt} tenant=${callerTenantId}`);
@@ -459,9 +499,10 @@ Deno.serve(async (req) => {
   } catch (err) {
     const e = err as Error & { code?: string };
     if (e.code === 'resource_missing') {
-      if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') return json({ error: { code: 'reconcile_required', message: 'Stripe subscription missing on the bound merchant. Reconcile before changing local status.' } }, 409);
+      if (!isImmediate) return json({ok:false, notPerformed:true, error:{code:'missing_subscription',message:'Subscription missing. Cancellation was not scheduled.'}},422);
+      if (safetyBound) return json({ error: { code: 'reconcile_required', message: 'Stripe subscription missing on the bound merchant. Reconcile before changing local status.' } }, 409);
       // Subscription already gone — clean up DB (tenant-scoped)
-      await supabase
+      const { error: saveError } = await supabase
         .from('memberships')
         .update({
           status: 'cancelled',
@@ -471,7 +512,8 @@ Deno.serve(async (req) => {
           updated_at: nowIso,
         })
         .eq('id', membership_id)
-        .eq('tenant_id', callerTenantId);
+        .eq('tenant_id', callerTenantId).select('id').single();
+      if (saveError) return json({error:{code:'reconcile_required',message:'Membership update not confirmed. Check cancellation status before retrying.'}}, 502);
       return json({
         ok: true,
         cancel_at_period_end: false,

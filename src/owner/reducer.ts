@@ -1,6 +1,7 @@
 import { creditDetail } from './format';
 import { isUndoAvailable } from './logic';
 import { reduceMoney, type MoneyAction } from './moneyReducer';
+import { preserveSignupOnReplace } from './signupPreserve';
 import type { MemberProfile, OwnerSession, OwnerState, RosterPerson, TodaySnapshot } from './types';
 
 export type OwnerAction =
@@ -27,6 +28,7 @@ export type OwnerAction =
   | { type: 'retry-message'; threadId: string; messageId: string }
   | { type: 'settle-message'; threadId: string; messageId: string }
   | { type: 'announce'; id: string; title: string; body: string; atLabel: string }
+  | { type: 'add-person'; person: MemberProfile }
   | MoneyAction;
 
 function clone<T>(value: T): T {
@@ -73,7 +75,14 @@ function findPerson(state: OwnerState, bookingId: string): { today: TodaySnapsho
 export function ownerReducer(state: OwnerState, action: OwnerAction): OwnerState {
   switch (action.type) {
     case 'replace':
-      return action.state;
+      return {
+        ...action.state,
+        money: {
+          ...action.state.money,
+          signup: preserveSignupOnReplace(state.money.signup, action.state.money.signup),
+          drafts: state.money.drafts.length ? state.money.drafts : action.state.money.drafts,
+        },
+      };
     case 'hydrate-today': {
       const next = clone(state);
       next.todayByLocation[action.today.locationId] = action.today;
@@ -279,6 +288,12 @@ export function ownerReducer(state: OwnerState, action: OwnerAction): OwnerState
         { id: action.id, title: action.title, body: action.body, atLabel: action.atLabel },
         ...next.announcements,
       ];
+      return next;
+    }
+    case 'add-person': {
+      const next = clone(state);
+      if (next.members.some((member) => member.id === action.person.id)) return next;
+      next.members = [action.person, ...next.members];
       return next;
     }
     default:

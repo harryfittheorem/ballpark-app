@@ -141,6 +141,8 @@ const STEP_TYPE_LABELS: Record<string, string> = {
   branch: "If / Else",
   reply_or_timeout: "Wait for Reply",
   sms: "Send SMS",
+  test_sms: "Send Test SMS",
+  customer_replied_skipped: "Inbound Reply (Not Matched)",
   email: "Send Email",
   internal_notification: "Send Internal Notification",
   tag: "Add Contact Tag",
@@ -428,6 +430,14 @@ function extractBranchName(entry: Record<string, unknown>, stepType: string, res
   const fromDetails = str(details.branch_name);
   if (fromDetails) return fromDetails;
 
+  if (stepType === "reply_or_timeout") {
+    const outcome = str(details.outcome).toLowerCase();
+    if (outcome === "replied" || /\breplied\b/i.test(result)) return "Replied";
+    if (outcome === "timeout" || /\btimed\s*out\b|\btimeout\b|\bwait expired\b/i.test(result)) {
+      return "Timed out";
+    }
+  }
+
   if (stepType === "branch") {
     const routedMatch = result.match(/Condition routed to\s+(.+?)(?:\s*\((?:End|END)\))?$/i);
     if (routedMatch?.[1]) return routedMatch[1].trim();
@@ -492,6 +502,14 @@ export function buildEnrollmentHistoryRows(args: {
 
   for (const run of args.runs) {
     const data = asObj(run.data);
+    if (
+      data.is_test_sms === true ||
+      str(data.enrollment_source) === "test_sms" ||
+      data.is_reply_log === true ||
+      str(data.enrollment_source) === "customer_replied_skipped"
+    ) {
+      continue;
+    }
     const threadId = str(data.thread_id);
     const workflowId = str(data.workflow_id) || args.workflow?.id || "";
     const contact = resolveContactForThread(args.contactDirectory, threadId, data);
@@ -600,6 +618,11 @@ export function buildExecutionLogRows(args: {
       ? (data.history as Record<string, unknown>[])
       : [];
 
+    const isSyntheticLogOnly =
+      data.is_test_sms === true ||
+      str(data.enrollment_source) === "test_sms" ||
+      data.is_reply_log === true ||
+      str(data.enrollment_source) === "customer_replied_skipped";
     const hasAddEntry = history.some(
       h =>
         str(h?.status).toLowerCase() === "added_to_workflow" ||
@@ -607,7 +630,7 @@ export function buildExecutionLogRows(args: {
         str(h?.id) === "add_to_workflow",
     );
 
-    if (!hasAddEntry && dateEnrolled) {
+    if (!hasAddEntry && !isSyntheticLogOnly && dateEnrolled) {
       rows.push({
         id: `${run.id}:legacy-add`,
         runId: run.id,

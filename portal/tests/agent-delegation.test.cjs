@@ -159,8 +159,10 @@ function fakeDb() {
     agent_operations: [], agent_grants: [], agent_clients: [], families: [], memberships: [],
     // Sale locations are Stripe-connected unless a test says otherwise.
     locations: [{ id: '22222222-2222-4222-8222-222222222222', tenant_id: 'tenant-1', name: 'Clearwater', stripe_account_id: 'acct_test', stripe_onboarding_status: 'connected' }],
+    payment_events: [], membership_admin_events: [],
   };
   function query(table) {
+    if (!tables[table]) tables[table] = [];
     let rows = () => tables[table];
     const filters = [];
     let op = 'select', patch = null, inserted = null;
@@ -181,7 +183,7 @@ function fakeDb() {
       in(k, vs) { filters.push(r => vs.includes(r[k])); return api; },
       is(k, v) { filters.push(r => (r[k] ?? null) === v); return api; },
       order() { return api; }, limit() { return api; },
-      then(resolve) { resolve(run()); },
+      then(resolve) { return Promise.resolve(run()).then(resolve); },
       single() { return Promise.resolve(run(true)); },
       maybeSingle() { return Promise.resolve(run(true)); },
     };
@@ -473,4 +475,241 @@ test('member detail does not select the non-existent coaching_measurements.dista
   const select = src.match(/from\('coaching_measurements'\)\s*\.select\('([^']*)'\)/);
   assert.ok(select, 'member detail reads coaching_measurements');
   assert.ok(!select[1].split(',').map(c => c.trim()).includes('distance_ft'));
+});
+
+test('demo discovery: owner/admin waivers, narrow grants, nine typed payloads and required age', async t => {
+  const h = harness();
+  const list = agentToolsFor(h.d.ctx);
+  t.diagnostic(`Full owner: ${list.length} tools`);
+  assert.ok(list.length >= 151);
+  for (const role of ['owner','admin','coach','hq']) {
+    const names = agentToolsFor({...h.d.ctx, role}).map(tool=>tool.name);
+    for (const name of ['waiver_reminder','waiver_publish_version','waivers_list']) assert.equal(names.includes(name), ['owner','admin'].includes(role));
+  }
+  h.db.tables.waivers = [{tenant_id:'tenant-1',id:FAMILY,version:3,body_text:'Release\nContract terms',is_active:true}];
+  assert.deepEqual((await tool('waivers_list').run(h.d,{})).current,{waiver_id:FAMILY,version:3,title:'Release'});
+  await assert.rejects(tool('waiver_reminder').run(harness({groups:['read']}).d,{family_id:FAMILY}),/limited/);
+  for(const name of ['crm_command','crm_action','crm_test_send','crm_lead_booking','crm_messaging_setup','promo_code_create','promo_code_update','product_create','product_update']) {
+    const nested = tool(name).inputSchema.properties[name==='crm_command'?'command':'fields'];
+    assert.ok(Object.keys(nested.properties).length && nested.description, name);
+  }
+  const intake = list.find(t=>t.name==='crm_create_opportunity');
+  assert.ok(intake.inputSchema.required.includes('age'));
+  await assert.rejects(intake.run(h.d,{adult_name:'Parent',athlete_name:'Player'}),/age/);
+});
+
+test('CRM contact tag adapters use scoped tag_update and the stable ledger key', async () => {
+  const h=harness();
+  h.respond(({method})=>({status:200,body:method==='GET'?{data:{tags:[{id:FAMILY,name:'Demo'}]}}:{data:{}}}));
+  for(const kind of ['add_tag','remove_tag']) {
+    const result=await tool('crm_command').run(h.d,{area:'contacts',location_id:LOCATION,command:{kind,contact_id:'thread:'+MEMBERSHIP,...(kind==='add_tag'?{tag_name:'demo'}:{tag_id:FAMILY})}});
+    assert.equal(result.status,'succeeded');
+    assert.deepEqual(h.calls.at(-1).body.command,{kind:'tag_update',key:result.operation_id,tag_id:FAMILY,operation:kind.split('_')[0],targets:[{contact_id:'thread:'+MEMBERSHIP,athlete_id:undefined}]});
+  }
+});
+
+test('SMS STOP is terminal without dispatch or retries; accepted outbox is queued', async t=>{
+  const h=harness(); const sms=agentToolsFor(h.d.ctx).find(t=>t.name==='crm_send_text');
+  const args={thread_id:FAMILY,location_id:LOCATION,text:'Fixture'};
+  let hold='STOP';
+  h.respond(()=>({status:200,body:{location_id:LOCATION,state:{threads:[{id:FAMILY,revision:2,hold}]}}}));
+  const start=performance.now(); const stopped=await sms.run(h.d,args);
+  const elapsed=performance.now()-start;t.diagnostic(`Fixture hold ${elapsed.toFixed(2)} ms`);
+  assert.ok(elapsed<1000);assert.equal(stopped.status,'failed');assert.equal(stopped.result.transient,false);
+  assert.equal((await sms.run(h.d,args)).replayed,true);assert.equal(h.calls.length,1);
+  hold=null; const accepted=await sms.run(h.d,{...args,text:'Next fixture'});
+  assert.equal(accepted.status,'queued');assert.equal(h.calls.filter(c=>c.method==='POST').length,1);
+});
+
+// Load real handler code against isolated dependencies. No process credentials or external requests.
+function fixtureModule(file, mocks, fetch=()=>{throw Error('unexpected network')}) {
+  const src = fs.readFileSync(path.join(root,file),'utf8');
+  const js = ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const exports={};
+  new Function('exports','require','fetch','process',js)(exports,id=>mocks[id]??require(id),fetch,{env:{STRIPE_SECRET_KEY:'fixture',NEXT_PUBLIC_SUPABASE_URL:'https://fixture.invalid',RESEND_API_KEY:'fixture'}});
+  return exports;
+}
+function fixtureApi(db) {
+  db.client.auth={
+    getSession:async()=>({data:{session:{user:{id:'staff'},access_token:'fixture'}}}),
+    getUser:async()=>({data:{user:{id:'staff'}},error:null}),
+  };
+  return {'@/lib/enrollmentAuth':{enrollmentAuth:async()=>({supabase:db.client,session:{}})},'@/lib/supabase/server':{createClient:async()=>db.client},'@/lib/supabase/serviceClient':{createServiceClient:()=>db.client},
+    '@/lib/auth':{readAppRole:()=> 'owner',readTenantId:()=> 'tenant-1'},
+    '@/lib/mobileStaffAuth':{requireOwnerAdmin:async()=>({ok:true,session:{user:{id:'staff'}},role:'owner',tenantId:'tenant-1',userId:'staff'})}};
+}
+const request = body=>new Request('https://fixture.invalid',{method:'POST',body:JSON.stringify(body),headers:{'content-type':'application/json'}});
+
+test('checkin_update permits exactly 24h but refuses 24h + 1ms before attendance RPC', async t=>{
+  const db=fakeDb(); const now=Date.now(); t.mock.method(Date,'now',()=>now);
+  db.tables.bookings=[{tenant_id:'tenant-1',id:FAMILY,scheduled_start:new Date(now+86400001).toISOString()}];
+  let calls=0;db.client.rpc=async()=>{calls++;return {data:{}}};
+  const api=fixtureModule('app/admin/check-in/actions.ts',{'@/lib/scheduling':{schedulingActor:async()=>({client:db.client,tenantId:'tenant-1'})}});
+  assert.equal(actionResult(await api.checkInBookingAction(FAMILY)).status,422);assert.equal(calls,0);
+  db.tables.bookings[0].scheduled_start=new Date(now+86400000).toISOString();
+  assert.equal(actionResult(await api.checkInBookingAction(FAMILY)).status,200);assert.equal(calls,1);
+});
+
+test('activation, deferred cancellation and retry use definite refusals before charges',async()=>{
+  const db=fakeDb(), mocks=fixtureApi(db);
+  const member={tenant_id:'tenant-1',id:MEMBERSHIP,status:'pending_enrollment',plan_type:'otc',families:{primary_location_id:LOCATION}};
+  db.tables.memberships.push(member);
+  const body={membership_id:MEMBERSHIP,immediate:false};
+  const activate=fixtureModule('app/api/memberships/activate/route.ts',mocks);
+  const first=await activate.POST(request(body));assert.equal(first.status,422);assert.equal((await first.json()).status,'needs_payment_method');
+  member.status='active';assert.equal((await activate.POST(request(body))).status,422);
+  const calls=[];
+  const cancel=fixtureModule('app/api/stripe/subscription/cancel/route.ts',mocks,async(_,init)=>{calls.push(JSON.parse(init.body));return Response.json({ok:true,cancelled_immediately:false})});
+  assert.equal((await cancel.POST(request(body))).status,422);assert.equal(calls.length,0);
+  member.plan_type='eft';member.stripe_subscription_id='sub_fixture';
+  for(const payload of [body,{...body,cancel_date:'2099-12-01'}]) {assert.equal((await cancel.POST(request(payload))).status,200);assert.deepEqual(calls.at(-1),payload);}
+  member.status='cancelled';let checks=0;
+  const retry=fixtureModule('app/api/owner/memberships/[id]/retry-payment/route.ts',mocks,async(url,init)=>{assert.notEqual(init.method,'POST');checks++;assert.match(url,/status=open/);return Response.json({data:[]});});
+  for(const status of ['cancelled','active']) {
+    member.status=status;
+    const res=await retry.POST(request({}),{params:{id:MEMBERSHIP}});assert.equal(res.status,422);
+    const result=await res.json();assert.equal(result.notPerformed,true);assert.equal(result.ok,false);assert.match(result.error,/Nothing was charged/);
+    assert.equal(checks,status==='cancelled'?0:1);
+  }
+});
+
+test('saved-card POS, linked revenue, replay, receipt error and legacy resend',async()=>{
+  const db=fakeDb(), mocks=fixtureApi(db);const to='fixture@example.test';
+  Object.assign(db.tables,{pos_orders:[],pos_order_items:[],tenants:[{id:'tenant-1',name:'Fixture'}],payment_events:[]});
+  db.tables.families.push({id:FAMILY,tenant_id:'tenant-1',primary_location_id:LOCATION,parent_email:to,stripe_connected_customer_id:'cus_fixture'});
+  const sends=[];let charges=0, fail=false;
+  mocks['@/lib/email']={
+    buildEmailSender:()=>({from:'shop@example.test'}),
+    sendResendEmail:async mail=>{sends.push(mail);return fail?{ok:false,error:'Fixture declined email'}:{ok:true}},
+    resolveEmailBranding:async(_sb,opts={})=>({theme:'light',businessName:opts.businessNameOverride||opts.fallbackBusinessName||'Fixture',logoUrl:null,locationName:null,replyToEmail:opts.replyToEmailOverride||null}),
+    renderEmailLayout:(opts={})=>`<html><body><h1>${opts.heading||''}</h1></body></html>`,
+    escapeEmailHtml:(s)=>String(s),
+    getEmailPalette:()=>({accent:'#8a5f14',text:'#181614',textMuted:'#524e4a',textSubtle:'#57534e',border:'#ddd9ce'}),
+  };
+  mocks['@/lib/pos/staffAuth']={requireStaffPosAuth:async()=>({ok:true,tenantId:'tenant-1',userId:'fixture'})};
+  mocks['@/lib/pos/finalizeOrder']=fixtureModule('lib/pos/finalizeOrder.ts',mocks);
+  const api=fixtureModule('app/api/owner/pos/create-intent/route.ts',mocks,async(url,opts)=>{
+    if(url.includes('/customers/'))return Response.json({invoice_settings:{default_payment_method:'pm_fixture'}});
+    assert.equal(new URLSearchParams(opts.body).has('receipt_email'),false);charges++;
+    return Response.json({id:'pi_fixture',status:'succeeded',latest_charge:{payment_method_details:{card:{brand:'visa',last4:'4242'}}}});
+  });
+  const body={family_id:FAMILY,location_id:LOCATION,customer_type:'family',payment_mode:'saved_card',idempotency_key:'demo-sale',items:[{item_type:'custom',quantity:1,unit_price_cents:100,name:'Demo',category:'other'}]};
+  const sale=await (await api.POST(request(body))).json(); const order=db.tables.pos_orders[0],tx=db.tables.payment_events[0];
+  assert.equal(sale.transaction_id,tx.id);assert.equal(tx.pos_order_id,order.id);assert.equal(order.receipt_email,to);
+  assert.deepEqual([order.card_brand,order.card_last4],['visa','4242']);assert.equal(sale.receipt_sent,true);assert.ok(sale.receipt_sent_at);
+  assert.equal(sends[0].to,to);assert.deepEqual(sale.categories,['other']);assert.equal(tx.revenue_category,'misc');
+  order['payment_events.tenant_id']='tenant-1';order.payment_events=[tx];order.pos_order_items=body.items;
+  assert.equal((await (await api.POST(request(body))).json()).transaction_id,tx.id);assert.equal(charges,1);assert.equal(sends.length,1);
+  order.receipt_email=null;order.receipt_sent_at=null;
+  const resend=fixtureModule('app/api/owner/transactions/resend-receipt/route.ts',mocks);
+  const result=await resend.POST(request({transactionId:tx.id}));assert.equal(result.status,200);assert.equal(sends.length,2);assert.equal(sends[1].to,to);
+  fail=true;const paid=await (await api.POST(request({...body,idempotency_key:'second-sale'}))).json();
+  assert.equal(paid.status,'succeeded');assert.equal(paid.receipt_sent,false);assert.match(paid.receipt_error,/declined email/);assert.ok(paid.transaction_id);
+});
+
+test('workflow test email uses the existing simulated handler with explicit recipients and HTML',async()=>{
+  const h=harness();const api=fixtureModule('app/api/crm/workflows/test-email/route.ts',{
+    '@/lib/crm/context':{crmContext:async()=>({preview:true,locations:[{id:LOCATION,name:'Test'}]})},
+    '@/lib/crm/connections':{applicationOrigin:()=> 'https://fixture.invalid'},'@/lib/crm/messaging':{},
+  });
+  h.respond(async({path,body})=>{
+    const res=await api.POST(new Request('https://fixture.invalid'+path,{method:'POST',headers:{origin:'https://fixture.invalid','content-type':'application/json'},body:JSON.stringify(body)}));
+    return {status:res.status,body:await res.json()};
+  });
+  for(const fields of [{test_emails:['test@example.test'],html:'<b>test</b>'},{to:'test@example.test',body:'Test'}]) {
+    const out=await tool('crm_test_send').run(h.d,{location_id:LOCATION,channel:'email',fields:{...fields,subject:'Test'}});
+    assert.equal(out.status,'succeeded',out.error);assert.equal(out.result.response.simulated,true);
+  }
+});
+
+test('staff cancellation surfaces the actual credit result and does not invent one on repeat',async()=>{
+  const db=fakeDb(), api=fixtureModule('app/api/bookings/cancel/route.ts',fixtureApi(db));
+  for(const restored of [true,false]) {
+    db.client.rpc=async(name,args)=>{
+      assert.equal(name,'cancel_booking');assert.equal(args.p_override,true);
+      return {data:{ok:true,credit_restored:restored,sessions_remaining:restored?4:-1}};
+    };
+    const res=await api.POST(request({booking_id:FAMILY}));
+    assert.deepEqual(await res.json(),{ok:true,credit_restored:restored,sessionsRemaining:restored?4:null});
+  }
+});
+
+test('waiver handlers allow entitled owner/admin sessions, never coaches',async()=>{
+  for(const role of ['owner','admin','coach']) {
+    const db=fakeDb(),mocks=fixtureApi(db);let writes=0;
+    db.tables.families.push({tenant_id:'tenant-1',id:FAMILY,parent_email:'fixture@example.test'});
+    db.tables.tenants=[{id:'tenant-1',name:'Fixture'}];
+    mocks['@/lib/auth'].readAppRole=()=>role;
+    mocks['next/cache']={revalidatePath:()=>{}};
+    mocks['next/navigation']={redirect:()=>{throw Error('Denied')}};
+    mocks['@/lib/email']={
+      buildEmailSender:()=>({}),
+      sendResendEmail:async()=>{writes++;return {ok:true}},
+      resolveEmailBranding:async(_sb,opts={})=>({theme:'light',businessName:opts.businessNameOverride||opts.fallbackBusinessName||'Fixture',logoUrl:null,locationName:null,replyToEmail:opts.replyToEmailOverride||null}),
+      renderEmailLayout:(opts={})=>`<html><body><h1>${opts.heading||''}</h1></body></html>`,
+      escapeEmailHtml:(s)=>String(s),
+      getEmailPalette:()=>({accent:'#8a5f14',text:'#181614',textMuted:'#524e4a',textSubtle:'#57534e',border:'#ddd9ce'}),
+    };
+    db.client.rpc=async(name,args)=>{assert.equal(name,'publish_waiver_version');assert.equal(args.p_tenant_id,'tenant-1');writes++;return {data:[{new_version:4}]}};
+    const api=fixtureModule('app/admin/waivers/actions.ts',mocks);
+    const form=new FormData();form.set('body_text','Example release');
+    if(role==='coach') {
+      await assert.rejects(api.publishNewWaiverVersion(null,form),/Denied/);
+      assert.ok((await api.sendWaiverReminder(FAMILY)).error);assert.equal(writes,0);
+    } else {
+      assert.equal((await api.publishNewWaiverVersion(null,form)).version,4);
+      assert.equal((await api.sendWaiverReminder(FAMILY)).ok,true);assert.equal(writes,2);
+    }
+  }
+});
+
+test('retry verifies invoice linkage, open balance and paid result, without creating or finalizing an invoice',async()=>{
+  for (const [status,remaining,sub,expected] of [['draft',100,'sub_demo',422],['open',0,'sub_demo',422],['open',100,'wrong',502],['open',100,'sub_demo',200]]) {
+    const db=fakeDb(),mocks=fixtureApi(db);let paid=0;
+    db.tables.memberships.push({tenant_id:'tenant-1',id:MEMBERSHIP,status:'active',stripe_subscription_id:'sub_demo',families:{primary_location_id:LOCATION}});
+    const api=fixtureModule('app/api/owner/memberships/[id]/retry-payment/route.ts',mocks,async(url,init)=>{
+      if(url.includes('status=open')) return Response.json({data:[{id:'in_fixture'}]});
+      if(url.endsWith('/invoices/in_fixture')) return Response.json({id:'in_fixture',status,amount_remaining:remaining,parent:{subscription_details:{subscription:sub}}});
+      assert.match(url,/\/invoices\/in_fixture\/pay$/); assert.equal(init.method,'POST');paid++;return Response.json({status:'paid'});
+    });
+    const res=await api.POST(request({}),{params:{id:MEMBERSHIP}});
+    assert.equal(res.status,expected);assert.equal(paid,expected===200?1:0);
+  }
+});
+
+test('deferred EFT in the Edge handler updates the period or requested date; no immediate cancellation',async()=>{
+  const db=fakeDb(); db.client.auth={getUser:async()=>({data:{user:{id:'fixture'}}})};
+  db.tables.membership_admin_events=[];
+  const member={tenant_id:'tenant-1',id:MEMBERSHIP,status:'active',plan_type:'eft',stripe_subscription_id:'sub_demo',families:{primary_location_id:LOCATION}};
+  db.tables.memberships.push(member);
+  const src=fs.readFileSync(path.join(root,'../supabase/functions/stripe-cancel-subscription/index.ts'),'utf8');
+  const js=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  let handler;const calls=[];const period=Date.parse('2099-01-01T00:00:00Z')/1000;
+  const deno={serve:fn=>{handler=fn},env:{get:()=> 'fixture'}};
+  const provider=async(url,init)=>{
+    assert.equal(init.method,'POST');assert.match(url,/subscriptions\/sub_demo$/);
+    const params=new URLSearchParams(init.body);calls.push(params);
+    return Response.json(params.has('cancel_at')?{cancel_at:Number(params.get('cancel_at'))}:{cancel_at_period_end:true,current_period_end:period});
+  };
+  new Function('exports','require','Deno','fetch',js)({},()=>({createClient:()=>db.client}),deno,provider);
+  for(const date of [undefined,'2099-02-01']) {
+    const req=request({membership_id:MEMBERSHIP,immediate:false,cancel_date:date});
+    req.headers.set('Authorization',`Bearer fixture.${btoa(JSON.stringify({app_role:'owner',tenant_id:'tenant-1'}))}.fixture`);
+    const res=await handler(req);const result=await res.json();assert.equal(res.status,200,result.error?.message);
+    assert.equal(result.cancelled_immediately,false);assert.equal(member.status,'active');
+    assert.equal(member.cancel_effective_at,date?'2099-02-01T23:59:59.000Z':new Date(period*1000).toISOString());
+    assert.ok(calls.at(-1).has(date?'cancel_at':'cancel_at_period_end'));
+  }
+});
+
+test('overview returns all and only the owner tenant locations and names the plan filters',async t=>{
+  const h=harness();h.db.tables.locations.push({id:FAMILY,tenant_id:'tenant-2',name:'Excluded'});
+  t.mock.method(require('../lib/supabase/ownerQueries.ts'),'getOwnerKPIs',async(db,tenant,strict)=>{
+    assert.equal(tenant,'tenant-1');assert.equal(strict,true);return {activeMembers:1};
+  });
+  const overview=await agentToolsFor(h.d.ctx).find(x=>x.name==='get_location_overview').run(h.d,{});
+  assert.equal(overview.scope,'all locations');assert.deepEqual(overview.locations.map(l=>l.id),[LOCATION]);
+  h.respond(()=>({status:200,body:{plans:[]}}));
+  const catalog=await tool('list_membership_plans').run(h.d,{});
+  assert.match(catalog.scope,/active membership_plans.*No EFT\/OTC filter/);
 });

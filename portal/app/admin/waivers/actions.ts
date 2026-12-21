@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { buildEmailSender, sendResendEmail } from "@/lib/email";
+import { buildEmailSender, renderEmailLayout, resolveEmailBranding, sendResendEmail } from "@/lib/email";
 import { readAppRole, readTenantId } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/serviceClient";
@@ -27,7 +27,7 @@ export async function publishNewWaiverVersion(
     data: { session },
   } = await supabase.auth.getSession();
   if (!session) redirect("/login?reason=unauthenticated");
-  if (readAppRole(session) !== "admin") redirect("/logout?reason=forbidden");
+  if (!["admin", "owner"].includes(readAppRole(session))) redirect("/logout?reason=forbidden");
 
   const tenantId = readTenantId(session);
   if (!tenantId) redirect("/logout?reason=no-tenant");
@@ -72,7 +72,7 @@ export async function sendWaiverReminder(
     data: { session },
   } = await supabase.auth.getSession();
   if (!session) return { error: "Unauthenticated" };
-  if (readAppRole(session) !== "admin") return { error: "Forbidden" };
+  if (!["admin", "owner"].includes(readAppRole(session))) return { error: "Forbidden" };
 
   const tenantId = readTenantId(session);
   if (!tenantId) return { error: "No tenant" };
@@ -90,15 +90,13 @@ export async function sendWaiverReminder(
     return { error: "No email on file for this family." };
   }
 
-  const { data: tenant } = await svc
-    .from("tenants")
-    .select("name")
-    .eq("id", tenantId)
-    .maybeSingle();
+  const branding = await resolveEmailBranding(svc, {
+    tenantId,
+    fallbackBusinessName: "Clubhouse",
+  });
+  const businessName = branding.businessName;
 
-  const businessName = (tenant?.name as string | null) ?? "Ballpark";
-
-  // Deep link that opens the Ballpark app on iOS and Android.
+  // Deep link that opens the mobile app on iOS and Android.
   // The app routes unsigned/outdated families to the waiver prompt from the home screen.
   const deepLink = "ballpark:///";
 
@@ -109,10 +107,10 @@ export async function sendWaiverReminder(
     ``,
     `Your membership agreement with ${businessName} needs your signature before you can book sessions.`,
     ``,
-    `Open the Ballpark app to review and sign:`,
+    `Open the app to review and sign:`,
     `  ${deepLink}`,
     ``,
-    `Don't have the app yet? Search "Ballpark" on the App Store or Google Play, then sign in with this email address.`,
+    `Don't have the app yet? Download it from the App Store or Google Play, then sign in with this email address.`,
     ``,
     `If you have any questions, just reply to this email.`,
     ``,
@@ -120,25 +118,24 @@ export async function sendWaiverReminder(
     businessName,
   ].join("\n");
 
-  const htmlBody = `
-<p>Hi ${family.parent_first_name},</p>
-<p>Your membership agreement with <strong>${businessName}</strong> needs your signature before you can book sessions.</p>
-<p style="margin:24px 0;">
-  <a href="${deepLink}"
-     style="display:inline-block;background:#C9A84C;color:#0F1A14;font-weight:700;font-size:15px;
-            padding:12px 28px;border-radius:8px;text-decoration:none;">
-    Sign your membership agreement
-  </a>
-</p>
-<p style="font-size:13px;color:#666;">
-  The button above opens the Ballpark app directly.
-  If it doesn't work, open the app manually — the agreement prompt will appear on your home screen.
-  Don't have the app yet? Search <strong>Ballpark</strong> on the App Store or Google Play
-  and sign in with this email address.
-</p>
-<p>If you have any questions, just reply to this email.</p>
-<p>Thank you,<br/>${businessName}</p>
-`;
+  const htmlBody = renderEmailLayout({
+    theme: branding.theme,
+    businessName,
+    logoUrl: branding.logoUrl,
+    eyebrow: "Action Required",
+    heading: "Sign your membership agreement",
+    paragraphs: [
+      `Hi ${family.parent_first_name},`,
+      `Your membership agreement with ${businessName} needs your signature before you can book sessions.`,
+    ],
+    cta: { label: "Sign Your Membership Agreement", url: deepLink },
+    callout: {
+      title: "Need the App?",
+      text: "The button above opens the mobile app directly. If it doesn't open, launch the app manually — the agreement prompt will appear on your home screen. If you haven't installed it yet, download it from the App Store or Google Play and sign in with this email address.",
+      tone: "info",
+    },
+    footerNote: `Questions? Reply directly to this email · ${businessName}`,
+  });
 
   return sendResendEmail({
     to: family.parent_email,

@@ -6,7 +6,22 @@ export type AttentionAction = 'reply' | 'retry' | 'promote' | 'mark-noshows';
 
 export type SessionPhase = 'live' | 'upcoming' | 'needs-outcome' | 'done';
 
-export type FollowUpChip = 'at-risk' | 'cancellations' | 'expiring-packs' | 'low-credits';
+export type FollowUpChip = 'at-risk' | 'cancellations' | 'expiring-packs' | 'low-credits' | 'recently-active';
+
+export type PeopleFilter = FollowUpChip | 'leads' | 'members';
+
+export type ContactKind = 'member' | 'lead';
+
+export type TimelineKind = 'message' | 'call' | 'visit' | 'payment' | 'drill' | 'note' | 'video';
+
+export interface TimelineEvent {
+  id: string;
+  kind: TimelineKind;
+  title: string;
+  detail: string;
+  atLabel: string;
+  atMs: number;
+}
 
 export interface OwnerLocation {
   id: string;
@@ -32,6 +47,8 @@ export interface ChecklistItem {
   done: boolean;
   /** Server row id when the shared GM checklist is readable. */
   serverId?: string;
+  /** Failed-card rows need a checkbox that does not look like a normal task. */
+  kind?: 'task' | 'failed-card';
 }
 
 export interface SessionCoach {
@@ -49,6 +66,8 @@ export interface RosterPerson {
   kidId: string;
   name: string;
   initials: string;
+  personKind?: 'member' | 'lead';
+  parentName?: string;
   packName: string;
   credits: number | null;
   status: 'here' | 'expected' | 'no-show' | 'cancelled';
@@ -144,6 +163,13 @@ export interface MemberProfile {
   lifetimeCents: number;
   cardLabel: string | null;
   locationId: string;
+  /** Leads and walk-ins live on People with members. */
+  contactKind?: ContactKind;
+  /** Household id. Profile identity is `id`, which is unique per athlete or lead. */
+  familyId?: string | null;
+  threadId?: string | null;
+  timeline?: TimelineEvent[];
+  summary?: string | null;
 }
 
 export interface ThreadMessage {
@@ -166,6 +192,7 @@ export interface MessageThread {
   channel: string;
   unreplied: boolean;
   isNewLead: boolean;
+  starred?: boolean;
   revision: number;
   familyId: string | null;
   kidId: string | null;
@@ -263,10 +290,23 @@ export interface ReviewDesk {
   replied: boolean;
 }
 
+export interface CartLine {
+  id: string;
+  qty: number;
+}
+
+export interface LocationBilling {
+  taxRateBps: number;
+  stripeConnected: boolean;
+  stripeOnboardingStatus: string;
+  stripePayoutInterval: string | null;
+}
+
 export interface CheckoutDraft {
   memberId: string | 'walk-in';
   category: CatalogCategory;
   itemId: string;
+  cart: CartLine[];
   promoCode: string | null;
   promoError: string | null;
   redeemRewards: boolean;
@@ -285,9 +325,16 @@ export interface CheckoutDraft {
 export interface SignupDraft {
   id: string;
   name: string;
+  firstName?: string;
+  lastName?: string;
   phone: string;
   email: string;
   athlete: string;
+  athleteFirstName?: string;
+  athleteLastName?: string;
+  birthday?: string;
+  ageGroup?: string;
+  sportType?: string;
   planId: string;
   waiver: 'phone' | 'text' | null;
   signed: boolean;
@@ -295,12 +342,25 @@ export interface SignupDraft {
 
 export interface SignupForm {
   name: string;
+  firstName: string;
+  lastName: string;
   phone: string;
   email: string;
   athlete: string;
+  athleteFirstName: string;
+  athleteLastName: string;
+  birthday: string;
+  ageGroup: string;
+  sportType: string;
+  customerMode: 'new' | 'existing';
+  crmContactId: string | null;
+  existingFamilyId: string | null;
+  existingKidId: string | null;
+  selectedContactName: string;
   planId: string;
   waiver: 'phone' | 'text' | null;
   signed: boolean;
+  signaturePaths: string[];
   status: 'editing' | 'created' | 'failed' | 'link-sent';
   error: string | null;
   memberId: string | null;
@@ -316,6 +376,9 @@ export interface MoneyDesk {
   pointsPerDollar: number;
   books: LocationBooks[];
   catalog: CatalogItem[];
+  /** Flat POS tax for the active location, in basis points. 700 = 7.00%. */
+  taxRateBps: number;
+  billing: LocationBilling;
   promos: PromoOffer[];
   pipeline: PipelineStage[];
   pipelineNote: string | null;
@@ -328,6 +391,16 @@ export interface MoneyDesk {
   waiverId: string | null;
 }
 
+export interface CallRecapRecord {
+  callId: string;
+  threadId: string;
+  personName: string;
+  summary: string;
+  outcome: string;
+  followUp: string;
+  atLabel: string;
+}
+
 export interface OwnerState {
   locations: OwnerLocation[];
   locationId: string;
@@ -337,6 +410,7 @@ export interface OwnerState {
   threads: MessageThread[];
   announcements: AnnouncementDraft[];
   money: MoneyDesk;
+  callRecaps: CallRecapRecord[];
   /** Preview clock. Live mode uses the device clock and stores null. */
   nowIso: string | null;
 }

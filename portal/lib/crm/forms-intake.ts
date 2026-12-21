@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { sanitizeLeadAttribution } from "./attribution";
 import { validateCustomValue, type CustomDefinition, type CustomScalar } from "./custom-data";
 import type {
   LeadAttribution,
@@ -73,37 +74,7 @@ export function resetPublicFormRateLimitForTests() {
 }
 
 export function extractAttribution(input?: Partial<LeadAttribution> | null): LeadAttribution {
-  const clean = (v: unknown, max = 200): string | undefined => {
-    if (typeof v !== "string") return undefined;
-    const t = v.trim();
-    return t ? t.slice(0, max) : undefined;
-  };
-  if (!input || typeof input !== "object") return {};
-  const result: LeadAttribution = {};
-  const keys: (keyof LeadAttribution)[] = [
-    "utm_source",
-    "utm_medium",
-    "utm_campaign",
-    "utm_term",
-    "utm_content",
-    "referrer",
-    "page_url",
-    "fb_page_id",
-    "fb_form_id",
-    "fb_leadgen_id",
-    "fb_ad_id",
-    "fb_adset_id",
-    "fb_campaign_id",
-    "fb_platform",
-    "fb_campaign",
-    "fb_adset",
-    "fb_ad",
-  ];
-  for (const key of keys) {
-    const val = clean(input[key], key === "page_url" || key === "referrer" ? 500 : 200);
-    if (val) result[key] = val;
-  }
-  return result;
+  return sanitizeLeadAttribution(input);
 }
 
 function coerceCustomValue(def: CustomDefinition, raw: unknown): CustomScalar | undefined {

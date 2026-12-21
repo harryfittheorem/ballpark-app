@@ -8,6 +8,8 @@ export type SalesOpportunity = {
   owner_id: string | null; source: string; value: string | null; currency: string;
   expected_close: string | null; next_action: string; due_at: string | null; loss_reason: string;
   version: number; legacy: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
 };
 export type PipelineSnapshot = {
   manage: boolean; pipelines: SalesPipeline[]; stages: SalesStage[]; opportunities: SalesOpportunity[];

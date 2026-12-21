@@ -30,40 +30,66 @@ export async function recordCollection(db: any, stripe: Provider, a: Merchant, p
   return id;
 }
 
+async function verifyLegacyAccountForTenant(db: any, tenantId: string, account: string): Promise<boolean> {
+  const loc = await checked(db.from('locations').select('id')
+    .eq('tenant_id', tenantId).eq('stripe_account_id', account).limit(1).maybeSingle());
+  return Boolean(loc);
+}
+
 async function paidReceipt(db: any, intent: string | undefined, account: string, invoiceId?: string | null) {
-  const matches = async (column: string, value: string | null) => {
+  const matches = async (column: 'intent' | 'invoice', value: string | null) => {
     let query = db.from('payment_events').select('*').eq('status', 'paid');
     query = value === null ? query.is('stripe_account_id', null) : query.eq('stripe_account_id', value);
     if (column === 'intent') query = query.eq('stripe_payment_intent_id', intent);
     else query = query.eq('stripe_invoice_id', invoiceId);
     return checked(query.maybeSingle());
   };
+  // Support payments recorded before Billing Safety (where stripe_account_id is NULL)
+  // only after verifying the connected account belongs to the payment's tenant.
+  const verifiedLegacy = async (row: any) => (
+    row && !row.stripe_account_id && await verifyLegacyAccountForTenant(db, row.tenant_id, account)
+      ? row
+      : null
+  );
   if (intent) {
     const exact = await matches('intent', account);
     if (exact) return exact;
-    const unstamped = await matches('intent', null);
+    const unstamped = await verifiedLegacy(await matches('intent', null));
     if (unstamped) return unstamped;
   }
   if (!invoiceId) return null;
-  const byInvoice = await matches('invoice', account) ?? await matches('invoice', null);
+  const byInvoice = await matches('invoice', account) ?? await verifiedLegacy(await matches('invoice', null));
   if (byInvoice && intent && byInvoice.stripe_payment_intent_id && byInvoice.stripe_payment_intent_id !== intent) return null;
   return byInvoice;
 }
 
-export async function recordAdjustment(db: any, stripe: Provider, account: string, kind: 'refund' | 'dispute', object: StripeObject) {
-  // Always read current provider state: stale webhooks cannot revert a refund.
-  const current = await stripe(`${kind === 'refund' ? 'refunds' : 'disputes'}/${object.id}`, account);
-  const intent = typeof current.payment_intent === 'string' ? current.payment_intent : current.payment_intent?.id;
+export async function recordAdjustment(
+  db: any,
+  stripe: Provider,
+  account: string,
+  kind: 'refund' | 'dispute',
+  object: StripeObject,
+  providerAccount: string | null = account,
+) {
+  const stripeScope = providerAccount ?? undefined;
+  // Always read current provider state: stale webhooks cannot revert a refund or dispute.
+  const current = await stripe(`${kind === 'refund' ? 'refunds' : 'disputes'}/${object.id}`, stripeScope);
+  const chargeId = typeof current.charge === 'string' ? current.charge : current.charge?.id;
+  let chargeObj: StripeObject | null = null;
+  let intent = typeof current.payment_intent === 'string' ? current.payment_intent : current.payment_intent?.id;
+  if (!intent && chargeId) {
+    chargeObj = await stripe(`charges/${chargeId}?expand[]=balance_transaction`, stripeScope);
+    intent = typeof chargeObj.payment_intent === 'string' ? chargeObj.payment_intent : chargeObj.payment_intent?.id;
+  }
   let p = intent ? await paidReceipt(db, intent, account) : null;
   // A receipt written from a newer invoice payload has the invoice id and no
   // PaymentIntent. The charge still names both.
-  if (!p) {
-    const chargeId = typeof current.charge === 'string' ? current.charge : current.charge?.id;
-    if (chargeId) {
-      const charge = await stripe(`charges/${chargeId}`, account);
-      const invoiceId = typeof charge.invoice === 'string' ? charge.invoice : charge.invoice?.id;
-      if (invoiceId) p = await paidReceipt(db, intent, account, invoiceId);
+  if (!p && chargeId) {
+    if (!chargeObj) {
+      chargeObj = await stripe(`charges/${chargeId}?expand[]=balance_transaction`, stripeScope);
     }
+    const invoiceId = typeof chargeObj.invoice === 'string' ? chargeObj.invoice : chargeObj.invoice?.id;
+    if (invoiceId) p = await paidReceipt(db, intent, account, invoiceId);
   }
   if (!p) throw new Error('Adjustment lacks a verified originating payment; reconcile collection first');
   const identity: Record<string, string> = {};
@@ -85,16 +111,20 @@ export async function recordAdjustment(db: any, stripe: Provider, account: strin
   const values = {
     stripe_object_id: current.id, state: current.status, updated_at: new Date().toISOString(),
   };
+  const reason = kind === 'dispute'
+    ? `Stripe dispute: ${current.reason ?? 'unspecified'}`
+    : (typeof current.reason === 'string' && current.reason.trim().length > 0
+        ? `Stripe refund: ${current.reason.trim()}`
+        : 'Refund recorded from Stripe');
   if (prior) await checked(db.from('billing_adjustments').update(values).eq('id', prior.id).eq('tenant_id', p.tenant_id));
   else await checked(db.from('billing_adjustments').upsert({
     id: crypto.randomUUID(), tenant_id: p.tenant_id, payment_event_id: p.id,
     stripe_account_id: account, kind, amount_cents: current.amount,
-    reason: kind === 'dispute' ? `Stripe dispute: ${current.reason ?? 'unspecified'}` : 'Refund recorded from Stripe',
+    reason,
     ...values,
   }, { onConflict: 'stripe_account_id,kind,stripe_object_id', ignoreDuplicates: true }));
-  const chargeId = typeof current.charge === 'string' ? current.charge : current.charge?.id;
   if (chargeId) {
-    const charge = await stripe(`charges/${chargeId}?expand[]=balance_transaction`, account);
+    const charge = chargeObj ?? await stripe(`charges/${chargeId}?expand[]=balance_transaction`, stripeScope);
     const balance = typeof charge.balance_transaction === 'object' ? charge.balance_transaction : null;
     await checked(db.from('billing_provider_inputs').upsert({
       stripe_account_id: account, stripe_charge_id: charge.id, tenant_id: p.tenant_id,
@@ -202,29 +232,75 @@ export async function reconcileAgreement(db: any, stripe: Provider, a: Merchant,
   return result;
 }
 
-// Called only AFTER Stripe signature verification. Returns true when the event
-// is fully handled; false lets the established renewal/recovery behavior run.
-async function handleBillingWebhook(db: any, stripe: Provider, event: StripeObject): Promise<boolean> {
-  const account = event.account;
+export function isAdjustmentWebhookEvent(type: string): boolean {
+  return type.startsWith('refund.') || type.startsWith('charge.dispute.') || type === 'charge.refunded';
+}
+
+function extractDestinationAccount(charge: StripeObject | null | undefined): string | null {
+  if (!charge) return null;
+  const dest = charge.transfer_data?.destination;
+  if (typeof dest === 'string' && dest.startsWith('acct_')) return dest;
+  if (dest && typeof dest === 'object' && typeof dest.id === 'string' && dest.id.startsWith('acct_')) return dest.id;
+  const obo = charge.on_behalf_of;
+  if (typeof obo === 'string' && obo.startsWith('acct_')) return obo;
+  if (obo && typeof obo === 'object' && typeof obo.id === 'string' && obo.id.startsWith('acct_')) return obo.id;
+  return null;
+}
+
+async function resolvePlatformDestinationAccount(
+  stripe: Provider,
+  kind: 'refund' | 'dispute',
+  object: StripeObject,
+): Promise<string | null> {
+  let chargeId = typeof object.charge === 'string' ? object.charge : object.charge?.id;
+  if (!chargeId && object.id) {
+    const fresh = await stripe(`${kind === 'refund' ? 'refunds' : 'disputes'}/${object.id}`);
+    chargeId = typeof fresh.charge === 'string' ? fresh.charge : fresh.charge?.id;
+  }
+  if (!chargeId) return null;
+  const charge = await stripe(`charges/${chargeId}`);
+  return extractDestinationAccount(charge);
+}
+
+export async function handleAdjustmentWebhook(db: any, stripe: Provider, event: StripeObject): Promise<boolean> {
+  const account = event.account as string | undefined;
   const object = event.data.object;
   if (event.type.startsWith('refund.') || event.type.startsWith('charge.dispute.')) {
-    if (!account) throw new Error('Connected merchant is required for billing adjustments');
-    await recordAdjustment(db, stripe, account, event.type.startsWith('refund.') ? 'refund' : 'dispute', object);
+    const kind = event.type.startsWith('refund.') ? 'refund' : 'dispute';
+    if (account) {
+      await recordAdjustment(db, stripe, account, kind, object, account);
+      return true;
+    }
+    // Destination Charge refund/dispute delivered to platform webhook (no event.account).
+    const destinationAccount = await resolvePlatformDestinationAccount(stripe, kind, object);
+    if (!destinationAccount) throw new Error('Connected merchant is required for billing adjustments');
+    await recordAdjustment(db, stripe, destinationAccount, kind, object, null);
     return true;
   }
   if (event.type === 'charge.refunded') {
-    if (!account) throw new Error('Connected merchant is required');
     const charge = await stripe(`charges/${object.id}`, account);
+    const merchantAccount = account ?? extractDestinationAccount(charge);
+    if (!merchantAccount) throw new Error('Connected merchant is required');
+    const providerAccount = account ?? null;
     let after = '';
     do {
       const page = await stripe(`refunds?charge=${charge.id}&limit=100${after ? `&starting_after=${after}` : ''}`, account);
-      for (const item of page.data ?? []) await recordAdjustment(db, stripe, account, 'refund', item);
+      for (const item of page.data ?? []) await recordAdjustment(db, stripe, merchantAccount, 'refund', item, providerAccount);
       if (!page.has_more) break;
       if (!page.data?.length) throw new Error('Incomplete refund list');
       after = page.data[page.data.length - 1].id;
     } while (true);
     return true;
   }
+  return false;
+}
+
+// Called only AFTER Stripe signature verification. Returns true when the event
+// is fully handled; false lets the established renewal/recovery behavior run.
+async function handleBillingWebhook(db: any, stripe: Provider, event: StripeObject): Promise<boolean> {
+  if (await handleAdjustmentWebhook(db, stripe, event)) return true;
+  const account = event.account;
+  const object = event.data.object;
   const isPI = event.type.startsWith('payment_intent.');
   const isInvoice = event.type.startsWith('invoice.');
   const isSubscription = event.type.startsWith('customer.subscription.');

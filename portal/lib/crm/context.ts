@@ -1,4 +1,4 @@
-import { getRequestAuth } from '@/lib/supabase/requestAuth';
+import { getStaffRequestAuth } from '@/lib/staffRequestAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { assertUUID, fixtureLocation, fixtureTenant, literal, localSQL, previewReady } from './local';
 import type { CRMContext } from './http';
@@ -19,9 +19,12 @@ async function approvedPreviewScope(): Promise<{ location_id: string; operator_i
   } catch { throw new Error('Approved rehearsal scope is invalid'); }
 }
 
-/** Cookie identity only. No service role can act as the caller. */
+/** Cookie identity or a verified phone Bearer token. No service role can act as the caller. */
 export async function crmContext(request: Request): Promise<CRMContext> {
-  const { client, user, session } = await getRequestAuth();
+  const auth = await getStaffRequestAuth(request);
+  const client = auth?.client;
+  const user = auth?.user ?? null;
+  const session = auth?.session ?? null;
   const role = readAppRole(session), tenantId = readTenantId(session);
   // A Supabase session id survives token refresh, but changes on a new login.
   // getRequestAuth verifies the token via getUser(); an arbitrary browser cookie is not identity.
@@ -30,7 +33,7 @@ export async function crmContext(request: Request): Promise<CRMContext> {
     const claims = JSON.parse(Buffer.from(session?.access_token.split('.')[1] || '', 'base64url').toString('utf8'));
     if (claims.sub === user?.id && /^[a-f0-9-]{36}$/.test(claims.session_id)) sessionId = claims.session_id;
   } catch { /* Normal OAuth fails closed without a verified session binding. */ }
-  if (!user || !tenantId || !['owner', 'admin', 'coach', 'super_admin'].includes(role)) throw new Error('Staff sign-in required');
+  if (!client || !user || !tenantId || !['owner', 'admin', 'coach', 'super_admin'].includes(role)) throw new Error('Staff sign-in required');
   const preview = new URL(request.url).searchParams.get('preview') === '1';
   // Isolated rehearsal still requires an explicit grant. Live owners do not.
   if (preview && role === 'super_admin') throw new Error('Staff sign-in required');

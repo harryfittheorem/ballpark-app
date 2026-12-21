@@ -1,27 +1,28 @@
 /**
  * POST /api/stripe/connect/start
  *
- * Creates (or reuses) a Stripe Express connected account for a location,
- * then generates an Account Link URL for hosted onboarding.
+ * Creates (or reuses) a Stripe Connect Option A embedded connected account
+ * (platform-paid fees & losses, no external Stripe dashboard) for a location.
  *
- * Uses the Account Links flow (not the legacy OAuth flow) so no
- * STRIPE_CONNECT_CLIENT_ID is required.
- *
- * Security: the return_url carries a signed token
- *   base64url({location_id, account_id, tenant_id, exp}) + "." + HMAC-SHA256
- * so the callback can verify which tenant/location initiated the flow
- * without trusting raw query params.
+ * Embedded onboarding uses POST /api/stripe/connect/account-session directly.
+ * If a caller explicitly passes `{ hosted: true }`, an Account Link URL is
+ * also returned for backwards compatibility.
  */
 import { type NextRequest, NextResponse } from 'next/server';
 import { createHmac } from 'crypto';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
+import {
+  createOptionAConnectedAccount,
+  isMissingColumnError,
+  STRIPE_CONNECT_API_VERSION,
+} from '@/lib/stripe/connectAccount';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const STATE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const STATE_TTL_MS = 30 * 60 * 1000;
 
 function getOrigin(req: NextRequest): string {
   if (process.env.NEXT_PUBLIC_PORTAL_URL) return process.env.NEXT_PUBLIC_PORTAL_URL;
@@ -57,73 +58,67 @@ export async function POST(req: NextRequest) {
   const tenantId = readTenantId(session);
   if (!tenantId) return clientErr(401, 'No tenant in session');
 
-  const body = await req.json().catch(() => ({})) as { location_id?: string };
+  const body = await req.json().catch(() => ({})) as {
+    location_id?: string;
+    hosted?: boolean;
+  };
   const locationId = body.location_id as string | undefined;
   if (!locationId) return clientErr(400, 'location_id is required');
 
   const secretKey = process.env.STRIPE_SECRET_KEY;
   if (!secretKey) return clientErr(500, 'STRIPE_SECRET_KEY is not configured');
 
-  const origin = getOrigin(req);
-
-  // Verify the location belongs to the authenticated user's tenant
   const svc = createServiceClient();
   const { data: location } = await svc
     .from('locations')
-    .select('id, stripe_account_id')
+    .select('id, name, email, stripe_account_id, stripe_onboarding_status')
     .eq('id', locationId)
     .eq('tenant_id', tenantId)
     .single();
 
   if (!location) return clientErr(404, 'Location not found or access denied');
 
-  const basicAuth = Buffer.from(`${secretKey}:`).toString('base64');
-  const stripeHeaders = {
-    Authorization: `Basic ${basicAuth}`,
-    'Content-Type': 'application/x-www-form-urlencoded',
-    'Stripe-Version': '2024-06-20',
-  };
-
-  // Reuse existing account or create a new Express account
   let stripeAccountId = location.stripe_account_id as string | null;
 
   if (!stripeAccountId) {
-    // Explicitly request the capabilities we need. Without this, Express
-    // accounts on this platform were only granted `transfers` by default —
-    // `card_payments` stayed status="unrequested" forever, so no card charge
-    // (deposit, split-payment, subscription renewal, etc.) could ever
-    // succeed on the connected account regardless of onboarding completion.
-    const createRes = await fetch('https://api.stripe.com/v1/accounts', {
-      method: 'POST',
-      headers: { ...stripeHeaders, 'Idempotency-Key': `location-connect:${tenantId}:${locationId}` },
-      body: new URLSearchParams({
-        type: 'express',
-        'capabilities[card_payments][requested]': 'true',
-        'capabilities[transfers][requested]': 'true',
-      }).toString(),
-      cache: 'no-store',
+    const created = await createOptionAConnectedAccount({
+      secretKey,
+      tenantId,
+      locationId,
+      locationName: (location.name as string | null) ?? null,
+      ownerEmail: (location.email as string | null) ?? user.email ?? null,
     });
-
-    const createData = await createRes.json() as { id?: string; error?: { message?: string } };
-    if (!createRes.ok || !createData.id) {
-      const msg = createData.error?.message ?? 'Failed to create Stripe account';
-      return clientErr(502, msg);
+    if (!created.ok) {
+      return clientErr(502, created.error);
     }
 
-    stripeAccountId = createData.id;
+    stripeAccountId = created.accountId;
 
-    // Persist the new account ID immediately so refresh flows reuse it
-    await svc
+    const baseUpdate = {
+      stripe_account_id: stripeAccountId,
+      stripe_onboarding_status: 'pending',
+      updated_at: new Date().toISOString(),
+    };
+    const resWithMode = await svc
       .from('locations')
-      .update({
-        stripe_account_id: stripeAccountId,
-        stripe_onboarding_status: 'pending',
-        updated_at: new Date().toISOString(),
-      })
+      .update({ ...baseUpdate, stripe_account_controller_mode: 'platform_embedded' })
       .eq('id', locationId);
+    if (resWithMode.error && isMissingColumnError(resWithMode.error)) {
+      await svc.from('locations').update(baseUpdate).eq('id', locationId);
+    }
   }
 
-  // Build a signed return token for the callback
+  if (!body.hosted) {
+    return NextResponse.json({
+      ok: true,
+      stripe_account_id: stripeAccountId,
+      status: (location.stripe_onboarding_status as string | null) ?? 'pending',
+    });
+  }
+
+  // Optional hosted Account Link fallback
+  const origin = getOrigin(req);
+  const basicAuth = Buffer.from(`${secretKey}:`).toString('base64');
   const payload = b64url(JSON.stringify({
     location_id: locationId,
     account_id: stripeAccountId,
@@ -133,13 +128,16 @@ export async function POST(req: NextRequest) {
   const sig = signToken(payload, secretKey);
   const token = `${payload}.${sig}`;
 
-  const returnUrl  = `${origin}/api/stripe/connect/callback?token=${encodeURIComponent(token)}`;
+  const returnUrl = `${origin}/api/stripe/connect/callback?token=${encodeURIComponent(token)}`;
   const refreshUrl = `${origin}/api/stripe/connect/refresh?token=${encodeURIComponent(token)}`;
 
-  // Create the Account Link for hosted onboarding
   const linkRes = await fetch('https://api.stripe.com/v1/account_links', {
     method: 'POST',
-    headers: stripeHeaders,
+    headers: {
+      Authorization: `Basic ${basicAuth}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Stripe-Version': STRIPE_CONNECT_API_VERSION,
+    },
     body: new URLSearchParams({
       account: stripeAccountId,
       refresh_url: refreshUrl,
@@ -155,5 +153,9 @@ export async function POST(req: NextRequest) {
     return clientErr(502, msg);
   }
 
-  return NextResponse.json({ url: linkData.url });
+  return NextResponse.json({
+    ok: true,
+    stripe_account_id: stripeAccountId,
+    url: linkData.url,
+  });
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { CANCELLATION_REASONS } from '@/lib/supabase/ownerQueries';
+import { validateMemberEmailFormat } from '@/lib/emailFormat';
 import type { AssistantContext } from './context';
 import { ActionScopeError, type ActionProposal } from './actions';
 import { frontDesk, id, obj, roles, str, ToolInputError, type AssistantTool } from './toolKit';
@@ -261,7 +262,10 @@ export const ACTION_TOOLS: AssistantTool[] = [
       for (const [arg, key, label, max] of fields) {
         const value = str(args, arg, { max });
         if (value === undefined) continue;
-        if (key === 'parent_email' && !/^\S+@\S+\.\S+$/.test(value)) throw new ToolInputError('That email address is not valid.');
+        if (key === 'parent_email') {
+          const parsed = validateMemberEmailFormat(value);
+          if (!parsed.ok) throw new ToolInputError(parsed.error);
+        }
         body[key] = value; details.push({ label: `New ${label.toLowerCase()}`, value });
       }
       if (Object.keys(body).length === 0) throw new ToolInputError('Say which detail to change.');

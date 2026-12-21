@@ -3,11 +3,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { errorMessage } from '@/utils/error';
 
+import { isUuid, uuidList, uuidOrNull } from './ids';
 import { attendancePercent, blankCheckout, blankSignup, emptyPipeline, ledgerGapNote, percentChange, pipelineFromSnapshot } from './money';
 import type {
   CatalogItem,
   FailedCharge,
   LedgerRow,
+  LocationBilling,
   LocationBooks,
   MemberProfile,
   MessageThread,
@@ -113,7 +115,7 @@ export async function buildLiveMoney(input: {
     return (data ?? []) as PaymentRow[];
   });
 
-  const familyIds = Array.from(new Set((payments ?? []).map((row) => row.family_id)));
+  const familyIds = uuidList((payments ?? []).map((row) => row.family_id));
   const families = familyIds.length
     ? await safeRows(notices, 'Payment families', async () => {
       const { data, error } = await supabase
@@ -144,6 +146,20 @@ export async function buildLiveMoney(input: {
       .order('sort_order', { ascending: true });
     if (error) throw error;
     return data ?? [];
+  });
+
+  const billingRows = await safeRows(notices, 'POS tax and billing', async () => {
+    const { data, error } = await db
+      .from('locations')
+      .select('id, pos_tax_rate_bps, stripe_account_id, stripe_onboarding_status, stripe_payout_interval');
+    if (error) throw error;
+    return (data ?? []) as Array<{
+      id: string;
+      pos_tax_rate_bps: number | null;
+      stripe_account_id: string | null;
+      stripe_onboarding_status: string | null;
+      stripe_payout_interval: string | null;
+    }>;
   });
 
   const products = await safeRows(notices, 'Products', async () => {
@@ -292,7 +308,7 @@ export async function buildLiveMoney(input: {
 
   let pipeline = emptyPipeline();
   let pipelineNote: string | null = 'The sales pipeline is not on this phone yet. Open the board on the front desk.';
-  const pipelineLocation = input.activeLocationId || input.locations[0]?.id;
+  const pipelineLocation = uuidOrNull(input.activeLocationId) || uuidOrNull(input.locations[0]?.id);
   if (pipelineLocation) {
     try {
       const { data, error } = await db.rpc('crm_sales_snapshot', { p_location: pipelineLocation });
@@ -308,7 +324,15 @@ export async function buildLiveMoney(input: {
   }
 
   const firstItem = catalog[0];
-  const firstMember = input.members[0];
+  const billingLocationId = uuidOrNull(input.activeLocationId) || uuidOrNull(input.locations[0]?.id);
+  let billing = billingFromRows(billingRows, billingLocationId);
+  const context = await portalSend('GET', '/api/owner/pos/context');
+  if (context.ok && context.json) {
+    const fromContext = billingFromContext(context.json, billingLocationId);
+    if (fromContext) billing = fromContext;
+  } else if (!billingRows) {
+    notices.push('POS tax and billing: the location tax rate could not be read.');
+  }
 
   return {
     gapNote,
@@ -317,15 +341,19 @@ export async function buildLiveMoney(input: {
     pointsPerDollar: 100,
     books,
     catalog,
+    taxRateBps: billing.taxRateBps,
+    billing,
     promos: [],
     pipeline,
     pipelineNote,
     tasks,
-    reviews: await readPhoneReviews(input.activeLocationId || input.locations[0]?.id),
+    reviews: await readPhoneReviews(uuidOrNull(input.activeLocationId) || uuidOrNull(input.locations[0]?.id) || undefined),
     checkout: {
-      ...blankCheckout(firstMember?.id ?? 'walk-in', firstItem?.id ?? ''),
+      ...blankCheckout('', firstItem?.id ?? ''),
       category: firstItem?.category ?? 'membership',
-      method: firstMember?.cardLabel ? 'saved-card' : 'link',
+      // A customer has to be picked on purpose. Split pay stays off.
+      method: 'saved-card',
+      splitOn: false,
     },
     drafts: [],
     signup: blankSignup(firstItem?.id ?? ''),
@@ -368,6 +396,47 @@ export async function liveValidatePromo(code: string, planName: string | null): 
   };
 }
 
+function billingFromRows(
+  rows: Array<{
+    id: string;
+    pos_tax_rate_bps: number | null;
+    stripe_account_id: string | null;
+    stripe_onboarding_status: string | null;
+    stripe_payout_interval: string | null;
+  }> | null,
+  locationId: string | null,
+): LocationBilling {
+  const row = rows?.find((item) => item.id === locationId) ?? rows?.[0];
+  return {
+    taxRateBps: Math.max(0, Math.round(row?.pos_tax_rate_bps ?? 0)),
+    stripeConnected: row?.stripe_onboarding_status === 'connected' && Boolean(row?.stripe_account_id),
+    stripeOnboardingStatus: row?.stripe_onboarding_status ?? 'not_connected',
+    stripePayoutInterval: row?.stripe_payout_interval ?? null,
+  };
+}
+
+function billingFromContext(json: Record<string, unknown>, locationId: string | null): LocationBilling | null {
+  const billing = json.billing;
+  if (!billing || typeof billing !== 'object') return null;
+  const locations = (billing as { locations?: unknown }).locations;
+  if (!Array.isArray(locations)) return null;
+  const row = locations.find((item) => item && typeof item === 'object' && (item as { id?: string }).id === locationId)
+    ?? locations[0];
+  if (!row || typeof row !== 'object') return null;
+  const typed = row as {
+    posTaxRateBps?: number;
+    stripeConnected?: boolean;
+    stripeOnboardingStatus?: string;
+    stripePayoutInterval?: string | null;
+  };
+  return {
+    taxRateBps: Math.max(0, Math.round(typed.posTaxRateBps ?? 0)),
+    stripeConnected: Boolean(typed.stripeConnected),
+    stripeOnboardingStatus: typed.stripeOnboardingStatus ?? 'not_connected',
+    stripePayoutInterval: typed.stripePayoutInterval ?? null,
+  };
+}
+
 async function readPhoneReviews(locationId: string | undefined): Promise<MoneyDesk['reviews']> {
   const empty = {
     average: null,
@@ -377,7 +446,7 @@ async function readPhoneReviews(locationId: string | undefined): Promise<MoneyDe
     requestsSent: false,
     replied: false,
   };
-  if (!locationId) return empty;
+  if (!isUuid(locationId)) return empty;
   const status = await portalSend('GET', `/api/owner/reviews?locationId=${locationId}`);
   return {
     average: null,
@@ -389,21 +458,37 @@ async function readPhoneReviews(locationId: string | undefined): Promise<MoneyDe
   };
 }
 
+function resolvePortalBaseUrl(): string {
+  if (typeof window !== 'undefined' && window.location?.port === '8080') {
+    const host = window.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1') {
+      return `${window.location.protocol}//${host}:5000`;
+    }
+    return window.location.origin.replace(/:8080$/, '');
+  }
+  return process.env.EXPO_PUBLIC_PORTAL_URL?.replace(/\/$/, '') ?? '';
+}
+
 export async function portalSend(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<{ ok: boolean; status: number; message: string; json: Record<string, unknown> | null }> {
-  const base = process.env.EXPO_PUBLIC_PORTAL_URL?.replace(/\/$/, '');
+  const base = resolvePortalBaseUrl();
   if (!base) {
     return { ok: false, status: 0, message: 'The front desk portal link is not set on this phone.', json: null };
   }
   const { data: { session } } = await supabase.auth.getSession();
   const token = session?.access_token ?? '';
-  const response = await fetch(`${base}${path}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (error) {
+    return { ok: false, status: 0, message: errorMessage(error) || 'Could not reach the front desk portal.', json: null };
+  }
   const json = await response.json().catch(() => null) as Record<string, unknown> | null;
   if (response.status === 401 || response.status === 403) {
     return { ok: false, status: response.status, message: 'The front desk did not accept this phone session.', json };
@@ -416,19 +501,24 @@ export async function portalSend(method: 'GET' | 'POST' | 'PATCH', path: string,
 }
 
 export async function portalPost(path: string, body: unknown): Promise<{ ok: boolean; message: string }> {
-  const base = process.env.EXPO_PUBLIC_PORTAL_URL?.replace(/\/$/, '');
+  const base = resolvePortalBaseUrl();
   if (!base) {
     return { ok: false, message: 'This phone can prepare the sale. The front desk portal link is not set, so nothing was charged.' };
   }
   const { data: { session } } = await supabase.auth.getSession();
-  const response = await fetch(`${base}${path}`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${session?.access_token ?? ''}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${session?.access_token ?? ''}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return { ok: false, message: 'Could not reach the front desk portal. Nothing was charged.' };
+  }
   const payload = await response.json().catch(() => null) as { error?: string; ok?: boolean } | null;
   if (response.status === 401 || response.status === 403) {
     return { ok: false, message: 'The front desk web session has to approve this. Nothing was charged from this phone.' };

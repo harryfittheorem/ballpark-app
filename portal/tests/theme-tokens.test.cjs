@@ -64,12 +64,32 @@ for (const [name, theme] of [['dark', dark], ['light', light]]) {
   test(`${name}: focus ring is visible against the canvas (3:1)`, () => {
     assert.ok(contrast(theme['--ui-focus'], theme['--ui-canvas']) >= 3);
   });
+  test(`${name}: primary CTA text meets WCAG AA (4.5:1) on CTA fills`, () => {
+    for (const bg of ['--ui-cta-from', '--ui-cta-to', '--ui-cta-hover-from', '--ui-cta-hover-to']) {
+      const ratio = contrast(theme['--ui-cta-text'], theme[bg]);
+      assert.ok(ratio >= 4.5, `${name}: --ui-cta-text on ${bg} (${ratio.toFixed(2)}:1 < 4.5:1)`);
+    }
+  });
+  test(`${name}: rail, brand mark, featured card, and table header meet WCAG AA (4.5:1)`, () => {
+    const pairs = [
+      ['--ui-rail-text', '--ui-rail'],
+      ['--ui-rail-muted', '--ui-rail'],
+      ['--ui-rail-gold', '--ui-rail'],
+      ['--ui-rail-active-text', '--ui-rail-active-bg'],
+      ['--ui-brand-ink', '--ui-brand-bg'],
+      ['--ui-featured-text', '--ui-featured-bg'],
+      ['--ui-featured-sub', '--ui-featured-bg'],
+      ['--ui-perf-text', '--ui-perf-bg'],
+      ['--ui-table-head-text', '--ui-table-head-bg'],
+    ];
+    const failures = [];
+    for (const [fg, bg] of pairs) {
+      const ratio = contrast(theme[fg], theme[bg]);
+      if (ratio < 4.5) failures.push(`${fg} on ${bg}: ${ratio.toFixed(2)}`);
+    }
+    assert.deepEqual(failures, []);
+  });
 }
-
-test('CTA champagne text stays readable (both themes share it)', () => {
-  const shared = tokens(block(':root'));
-  for (const bg of ['--ui-cta-from', '--ui-cta-to']) assert.ok(contrast(shared['--ui-cta-text'], shared[bg]) >= 4.5, bg);
-});
 
 function compositeRgba(value, backdropHex) {
   const rgba = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/i.exec(value);

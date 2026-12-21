@@ -1,0 +1,194 @@
+// Real, private PostgreSQL, portal handlers and palette. No providers or shared database.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const Module = require('node:module'), ts = require('typescript');
+const { randomUUID } = require('node:crypto');
+const root = path.resolve(__dirname, '..');
+const resolve = Module._resolveFilename;
+Module._resolveFilename = function (id,...rest) {
+  return resolve.call(this,id.startsWith('@/') ? path.join(root,id.slice(2)) : id,...rest);
+};
+require.extensions['.ts'] = require.extensions['.tsx'] = (mod,file) => mod._compile(ts.transpileModule(fs.readFileSync(file,'utf8'), {
+  compilerOptions:{ module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true }
+}).outputText,file);
+
+function isolated(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'ask-test-'));
+  const db = path.join(dir,'db');
+  function run(name,args,input) {
+    const cmd = spawnSync(name,args,{input, encoding:'utf8',timeout:20000});
+    assert.equal(cmd.status,0,cmd.stderr || cmd.error?.message);
+    return cmd.stdout.trim();
+  }
+  run('initdb',['-D',db,'-U','postgres','--auth=trust','--no-locale','-E','UTF8']);
+  run('pg_ctl',['-D',db,'-l',path.join(dir,'log'),'-o',`-F -h '' -k ${dir}`,'-w','start']);
+  t.after(()=>{run('pg_ctl',['-D',db,'-m','immediate','-w','stop']); fs.rmSync(dir,{recursive:true,force:true});});
+  const sql = text => run('psql',['-XqAt','-v','ON_ERROR_STOP=1','-h',dir,'-U','postgres','-d','postgres'],text);
+  const migration = name => fs.readFileSync(path.resolve(root,'../supabase/migrations',name),'utf8');
+  sql(`create role service_role; create role authenticated; create role anon; create role supabase_auth_admin;
+    create schema auth; create table auth.users(id uuid,raw_user_meta_data jsonb);
+    create table tenants(id uuid primary key,slug text); create table locations(id uuid,tenant_id uuid,is_active boolean);
+    create table families(parent_user_id uuid,id uuid,tenant_id uuid,role text);
+    create table super_admins(user_id uuid); create table coaches(id uuid,user_id uuid,tenant_id uuid,is_active boolean,capabilities jsonb);
+    create table crm_operators(user_id uuid,tenant_id uuid,location_id uuid,access_role text);
+    create table staff_locations(user_id uuid,location_id uuid); create table coach_locations(coach_id uuid,location_id uuid);
+    ${migration('20261204000002_fix_super_admin_tenant_id_in_jwt.sql')}
+    ${migration('20261204000003_assistant_learning.sql')}
+    ${migration('20261229010000_assistant_threads.sql')}`);
+  return sql;
+}
+const quote = v => v === null ? 'null' : `'${String(v).replaceAll("'","''")}'`;
+function adapter(sql) {
+  return {
+    rpc(name,args) {
+      assert.equal(name,'assistant_history');
+      const values = Object.values(args).map(v=>quote(v && typeof v==='object'?JSON.stringify(v):v));
+      return {data: JSON.parse(sql(`set role service_role; select assistant_history(${values.join(',')})`))};
+    },
+    from(table) {
+      assert.equal(table,'assistant_interactions');
+      const where = []; let set;
+      return {
+        update(fields) {set = Object.entries(fields).map(([k,v])=>`${k}=${k==='tools' ? 'array[]::text[]' : quote(k==='presentation'?JSON.stringify(v):v)}`);return this;},
+        eq(k,v) {where.push(`${k}=${quote(v)}`);return this;}, select(){return this;},
+        single(){return { data: {id: sql(`update assistant_interactions set ${set} where ${where.join(' and ')} returning id`)}};},
+      };
+    },
+  };
+}
+
+test('private SQL and handlers: resume, page, role and location changes, no booking replay',async t=>{
+  const sql = isolated(t);
+  const user = randomUUID(), other = randomUUID(), tenant = randomUUID(), site = randomUUID(), legacy = randomUUID();
+  sql(`insert into tenants values('${tenant}','demo'); insert into locations values('${site}','${tenant}',true),(gen_random_uuid(),'${tenant}',true);
+    insert into auth.users select u,'{"app_role":"owner","tenant_slug":"demo"}' from unnest(array['${user}','${other}']::uuid[]) u;
+    insert into assistant_interactions(id,user_id,tenant_id,role,question,answer,outcome) values
+      ('${legacy}','${user}','${tenant}','owner','Old question','old answer','answered'),
+      (gen_random_uuid(),'${user}','${tenant}','owner','Old question','different answer','answered');`);
+  assert.equal(sql("select has_function_privilege('authenticated','assistant_history(uuid,uuid,text,uuid,boolean,jsonb)','EXECUTE')"),'f');
+  const ctx = {userId:user,tenantId:tenant,role:'owner',isStaff:false,coachId:null};
+  require('@/lib/assistant/context').assistantContextFromCookies = async()=>ctx;
+  require('@/lib/supabase/serviceClient').createServiceClient = ()=>adapter(sql);
+  const agent = require('@/lib/assistant/agent');
+  agent.assistantConfigured = ()=>true;
+  let calls=0,bookings=0,seen;
+  agent.askAssistant = async (_,question,history,origin,deps)=>{
+    calls++; seen=history;
+    const actions = [];
+    if(question==='book' || question==='interrupted') {
+      bookings++;
+      actions.push({title:'Book session',status:'succeeded',operationId:randomUUID(),tool:'booking',error:null});
+      await deps.recording.onProgress(actions);
+      if(question==='interrupted') throw new Error('model interrupted');
+    }
+    return {actions,answer:'Saved '+question,needs:[{key:'day',kind:'date',label:'When?'}],links:[{href:'/owner',label:'Home'}],confident:true};
+  };
+  const { GET,POST } = require('@/app/api/assistant/route');
+  const url='https://club.example/api/assistant';
+  const get=async (suffix='')=>(await GET(new Request(url+'?history'+suffix))).json();
+  const {scope,tasks}=await get();
+  assert.equal(tasks.length,2);
+  const post=async (question,thread,version=0,request=randomUUID())=>POST(new Request(url,{ method:'POST',body:JSON.stringify({scope,request,question,thread,version}) }));
+  assert.equal((await get('&thread='+legacy)).turns.length,1);
+  const id = randomUUID();
+  const {thread} = await (await post('book',null,0,id)).json();
+  assert.ok(thread);
+  assert.equal((await post('book',null,0,id)).status,409);
+  for(let i=0;i<6;i++) assert.equal((await post('new '+i)).status,200);
+  const recent=await get();
+  assert.equal(recent.tasks.length,5);assert.equal(recent.more,true);
+  assert.equal((await get('&offset=5')).tasks.length,4);
+  for(let i=1;i<=7;i++) assert.equal((await post('next '+i,thread,i)).status,200);
+  assert.equal((await post('duplicate',thread,7)).status,409);
+  assert.equal(seen.length,7);assert.match(seen[0].answer,/succeeded/);
+  assert.equal((await get()).tasks[0].id,thread);
+  const detail=()=>get('&thread='+thread);
+  const old=(await detail()).turns;
+  assert.equal(old.length,8);assert.equal(old[0].result.actions[0].status,'succeeded');
+  assert.equal(old[0].result.needs[0].kind,'date');assert.equal(old[0].result.links[0].href,'/owner');
+  assert.equal((await detail()).turns[0].result.interactionId,old[0].result.interactionId);
+  assert.equal(bookings,1);assert.equal(calls,14);
+  ctx.userId=other;assert.deepEqual((await get()).tasks,[]);assert.ok((await detail()).error);
+  assert.equal((await post('next',thread,8)).status,403);
+  ctx.userId=user;ctx.tenantId=randomUUID();assert.ok((await detail()).error);ctx.tenantId=tenant;
+  sql(`insert into staff_locations values('${user}','${site}')`);
+  assert.deepEqual((await get()).tasks,[]);assert.ok((await detail()).error);
+  sql(`update auth.users set raw_user_meta_data='{"app_role":"admin","tenant_slug":"demo"}'`);
+  assert.ok((await get()).error);ctx.role='admin';assert.deepEqual((await get()).tasks,[]);
+  assert.equal(calls,14);
+  const coach = randomUUID();
+  sql(`insert into coaches values('${coach}','${user}','${tenant}',true,'{"preset":"staff"}')`);
+  Object.assign(ctx,{role:'coach',coachId:coach,isStaff:true});
+  const staff = await get();
+  const failed=await (await POST(new Request(url,{ method:'POST',body:JSON.stringify({scope:staff.scope,request:randomUUID(),question:'interrupted',version:0}) }))).json();
+  assert.equal(failed.turns[0].status,'error');
+  assert.equal(failed.turns[0].result.actions[0].status,'succeeded');
+  assert.equal((await get()).tasks.length,1);
+  sql(`update coaches set capabilities='{"preset":"instructor"}'`);
+  assert.ok((await get()).error);
+  ctx.isStaff=false;assert.deepEqual((await get()).tasks,[]);
+  sql(`update coaches set is_active=false`);assert.ok((await get()).error);
+});
+
+test('keyboard palette: paging, reload, long conversation, late response, separate new task', async t=>{
+  const {JSDOM}=require('jsdom');
+  const dom=new JSDOM('<div id="root"></div>',{pretendToBeVisual:true,url:'https://club.example'});
+  const {window}=dom;
+  global.navigator ??= window.navigator; global.crypto ??= require("node:crypto").webcrypto;
+  Object.assign(global,{window,document:window.document,IS_REACT_ACT_ENVIRONMENT:true,
+    requestAnimationFrame:window.requestAnimationFrame,cancelAnimationFrame:window.cancelAnimationFrame});
+  window.HTMLElement.prototype.scrollIntoView=()=>{};
+  const React=require('react'); const {act}=React;
+  const {createRoot}=require('react-dom/client');
+  const {AskOrJump}=require('@/components/navigation/AskOrJump');
+  const root=createRoot(document.querySelector('#root'));
+  t.after(async()=>{await act(()=>root.unmount());dom.window.close();});
+  const tasks=Array.from({length:23},(_,i)=>({id:`id${i}`,title:`Task #${i}`,activity:'2026-12-19T13:00:00Z'}));
+  let refreshes=0;
+  window.addEventListener('assistant:booking-changed',()=>refreshes++);
+  const scope='demo', posts=[];
+  const turn=(question)=>({question,status:'done',result:{answer:'ok',links:[],actions:[],needs:[],confident:true}});
+  const detail=thread=>({thread,scope,turns:Array.from({length:9},(_,i)=>turn(`${thread} turn ${i}`))});
+  let reply;
+  global.fetch=async (url,opts)=>{
+    const params=new URL(url,window.location.href).searchParams;
+    if(opts.method==='POST') {
+      posts.push(JSON.parse(opts.body));
+      return new Promise(resolve=>{reply=()=>resolve(Response.json({thread:'id0',scope,turns:[{...turn('LATE RESPONSE'),result:{...turn('ok').result,actions:[{tool:'create_booking',status:'succeeded',title:'Book'}]}}]}));});
+    }
+    if(!params.has('history')) return Response.json({enabled:true,suggestions:[]});
+    if(params.has('thread')) return Response.json(detail(params.get('thread')));
+    const offset=Number(params.get('offset')),end=offset+(params.has('all')?20:5);
+    return Response.json({scope,tasks:tasks.slice(offset,end),more:end<tasks.length});
+  };
+  const dest={label:'Today',href:'/admin',section:'Home'};
+  const render=open=>act(async()=>{root.render(React.createElement(AskOrJump,{open,role:'admin',destinations:[dest],recentHrefs:[dest.href],quickActions:[dest],features:[],paymentPausedCount:0,onClose(){},onNavigate(){}}));});
+  const input=()=>document.querySelector('input');
+  const text=()=>document.body.textContent;
+  const click=label=>act(async()=>{
+    const button=[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith(label));
+    assert.ok(button,`Missing ${label} in ${text()}`);button.click();
+  });
+  const enter=()=>input().dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+  const submit=async()=>{
+    await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(input(),'How many?');input().dispatchEvent(new window.Event('input',{bubbles:true}));});
+    await act(async()=>{enter();enter();});
+  };
+  await render(true);
+  assert.match(text(),/Recent tasks.*Task #4.*Recent pages.*Quick actions/);assert.doesNotMatch(text(),/Task #5/);
+  await click('See all');await click('Next');await click('Task #22');
+  assert.match(text(),/id22 turn 0.*id22 turn 8/);
+  await click('Back to tasks');assert.match(text(),/Task #22/);
+  await render(false);await render(true);await act(async()=>{enter();});
+  assert.match(text(),/id0 turn 8/);
+  await submit();assert.equal(posts.length,1);assert.equal(posts[0].thread,'id0');assert.equal(posts[0].version,9);
+  assert.match(text(),/Working on your request/);
+  await click('Back to search');await click('Task #1');
+  assert.equal(refreshes,0);
+  await act(async()=>reply());assert.equal(refreshes,1);assert.match(text(),/id1 turn 8/);assert.doesNotMatch(text(),/LATE RESPONSE/);
+  await click('New conversation');await submit();assert.equal(posts.length,2);assert.equal(posts[1].thread,undefined);
+  assert.equal(posts[1].version,0);assert.notEqual(posts[0].request,posts[1].request);
+  await act(async()=>reply());
+});

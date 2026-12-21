@@ -9,7 +9,7 @@ import { expect, test } from '../fixtures.mjs';
 import { deleteEnrollmentByEmail, membershipStatusesForEmail } from '../enroll-form.mjs';
 import { fillKioskCard, submitKioskPayment, walkKioskToPayment } from '../kiosk-walk.mjs';
 
-test('BILL-12 declined first monthly charge at the kiosk does not activate', async ({ frontDeskPage }) => {
+test('BILL-12 declined first monthly charge at the kiosk does not activate', async ({ frontDeskPage }, testInfo) => {
   test.setTimeout(120_000);
   const runId = `e2e-${Date.now().toString(36)}-r${test.info().retry}`;
   const email = `${runId}@ballpark.test`;
@@ -19,7 +19,7 @@ test('BILL-12 declined first monthly charge at the kiosk does not activate', asy
       lastName: 'Parent',
       email,
       athlete: runId,
-    });
+    }, testInfo);
     await fillKioskCard(frontDeskPage, 'generic_decline');
     await submitKioskPayment(frontDeskPage);
     const decline = frontDeskPage.locator('.gx-kiosk-card').last().getByText(/declin|was declined|card_declined|do not honor|insufficient/i);

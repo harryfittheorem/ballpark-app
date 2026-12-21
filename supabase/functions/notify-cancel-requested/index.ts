@@ -22,7 +22,12 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
+import {
+  buildEmailSender,
+  renderEmailLayout,
+  resolveEmailBranding,
+  sendResendEmail as sendBrandedEmail,
+} from '../_shared/email.ts';
 
 const SUPABASE_URL            = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -122,16 +127,11 @@ Deno.serve(async (req) => {
 
   const fam = mem.families as unknown as { parent_email: string; parent_first_name: string; primary_location_id: string | null };
 
-  let businessName: string | null = null;
-  let replyToEmail: string | null = null;
-  if (mem.tenant_id) {
-    const { data: tenant } = await supabase.from("tenants").select("name").eq("id", mem.tenant_id as string).maybeSingle();
-    businessName = (tenant as { name?: string } | null)?.name ?? null;
-  }
-  if (fam.primary_location_id) {
-    const { data: loc } = await supabase.from("locations").select("email").eq("id", fam.primary_location_id).maybeSingle();
-    replyToEmail = (loc as { email?: string | null } | null)?.email ?? null;
-  }
+  const branding = await resolveEmailBranding(supabase, {
+    tenantId: (mem.tenant_id as string | null) ?? null,
+    locationId: fam.primary_location_id,
+    fallbackBusinessName: "Clubhouse",
+  });
 
   const parentEmail    = fam.parent_email;
   const parentFirst    = fam.parent_first_name ?? "there";
@@ -139,77 +139,36 @@ Deno.serve(async (req) => {
   const requestedDate  = formatDate(mem.cancel_requested_at as string | null);
   const effectiveDate  = formatDate(mem.cancel_effective_at as string | null);
 
-  const html = `
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body style="margin:0;padding:0;background:#f4f4f5;font-family:sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:32px 0;">
-    <tr><td align="center">
-      <table width="560" cellpadding="0" cellspacing="0"
-        style="background:#1a1a1a;border-radius:12px;overflow:hidden;max-width:560px;width:100%;">
-        <tr>
-          <td style="background:#cfab56;padding:20px 28px;">
-            <span style="font-size:18px;font-weight:800;color:#1a1a1a;letter-spacing:0.5px;">
-              ⚾ Ballpark
-            </span>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:28px 28px 0;">
-            <p style="margin:0 0 16px;font-size:15px;font-weight:700;color:#f5f0e8;">
-              Hi ${parentFirst},
-            </p>
-            <p style="margin:0 0 16px;font-size:14px;color:#a0967e;line-height:1.6;">
-              We've received your cancellation request for <strong style="color:#f5f0e8;">${planName}</strong>.
-            </p>
-            <table width="100%" cellpadding="0" cellspacing="0"
-              style="background:#252525;border-radius:8px;margin:0 0 20px;">
-              <tr>
-                <td style="padding:16px 18px;">
-                  <table width="100%" cellpadding="0" cellspacing="0">
-                    <tr>
-                      <td style="font-size:12px;color:#6b6354;padding-bottom:8px;">REQUESTED ON</td>
-                      <td align="right" style="font-size:12px;font-weight:700;color:#f5f0e8;padding-bottom:8px;">${requestedDate}</td>
-                    </tr>
-                    <tr>
-                      <td style="font-size:12px;color:#6b6354;">ACCESS ENDS</td>
-                      <td align="right" style="font-size:12px;font-weight:700;color:#cfab56;">${effectiveDate}</td>
-                    </tr>
-                  </table>
-                </td>
-              </tr>
-            </table>
-            <p style="margin:0 0 16px;font-size:13px;color:#a0967e;line-height:1.6;">
-              Your athlete will continue to have full access to all booked sessions and
-              facilities until <strong style="color:#f5f0e8;">${effectiveDate}</strong>.
-              No further billing charges will occur after that date.
-            </p>
-            <p style="margin:0 0 28px;font-size:13px;color:#a0967e;line-height:1.6;">
-              If you change your mind before then, contact the facility and we can pause
-              or reinstate your membership.
-            </p>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:0 28px 28px;">
-            <p style="margin:0;font-size:11px;color:#4a4438;">
-              This is a confirmation of your cancellation request. No action is required.
-            </p>
-          </td>
-        </tr>
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>`;
+  const html = renderEmailLayout({
+    theme: branding.theme,
+    businessName: branding.businessName,
+    logoUrl: branding.logoUrl,
+    locationName: branding.locationName,
+    eyebrow: "Cancellation Confirmed",
+    heading: "We've received your cancellation request",
+    paragraphs: [
+      `Hi ${parentFirst},`,
+      `We've received your cancellation request for ${planName}.`,
+      `If you change your mind before ${effectiveDate}, contact ${branding.businessName} and we can pause or reinstate your membership.`,
+    ],
+    details: [
+      { label: "Plan", value: planName },
+      { label: "Requested On", value: requestedDate },
+      { label: "Access Ends", value: effectiveDate, emphasize: true, tone: "accent" },
+    ],
+    callout: {
+      text: `Your athlete will continue to have full access to all booked sessions and facilities until ${effectiveDate}. No further billing charges will occur after that date.`,
+      tone: "info",
+    },
+    footerNote: `This is a confirmation of your cancellation request · ${branding.businessName}`,
+  });
 
   await sendResendEmail({
     to: parentEmail,
     subject: `Your ${planName} cancellation is confirmed — access ends ${effectiveDate}`,
     html,
-    businessName,
-    replyToEmail,
+    businessName: branding.businessName,
+    replyToEmail: branding.replyToEmail,
   });
 
   console.log(`[notify-cancel-requested] email sent to ${parentEmail} for membership ${membership_id}`);

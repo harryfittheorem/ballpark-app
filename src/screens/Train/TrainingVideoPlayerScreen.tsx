@@ -1,9 +1,8 @@
 /**
- * Training video player (v0.7 task #121).
+ * Training video detail & player screen (v0.7 task #121).
  *
- * Hero 16:9 Mux player + breadcrumb + metadata strip. Mirrors the
- * pattern in `VideoPlaybackScreen` (expo-av, useNativeControls, no
- * audio mode override). Adds:
+ * Hero 16:9 player (YouTube embed with Referer support or Mux HLS via
+ * expo-av) + category/level metadata + description. Adds:
  *   - Resume from AsyncStorage `training_progress` map (if a non-zero
  *     last position exists for this kid + video).
  *   - Throttled write of last position back to AsyncStorage every
@@ -15,10 +14,11 @@
 
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { ResizeMode, Video, type AVPlaybackStatus } from 'expo-av';
-import { ChevronLeft } from 'lucide-react-native';
+import { ChevronLeft, ExternalLink } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -29,6 +29,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { trainingCategoryLabel } from '@/api/trainingVideos';
 import { YoutubeEmbed } from '@/components/feature/YoutubeEmbed';
+import { youtubeWatchUrl } from '@/data/officialMlbVideos';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import { useRecordTrainingView, useTrainingVideo } from '@/hooks/useTrainingVideos';
 import type { WorkStackScreenProps } from '@/navigation/types';
@@ -59,7 +60,6 @@ export default function TrainingVideoPlayerScreen() {
   const route = useRoute<Route>();
   const { videoId } = route.params;
   const { kid } = useSelectedKid();
-  
 
   const { data: video, isPending, error } = useTrainingVideo(videoId);
   const recordView = useRecordTrainingView();
@@ -154,18 +154,23 @@ export default function TrainingVideoPlayerScreen() {
     if (navigation.canGoBack()) navigation.goBack();
   }, [navigation]);
 
+  const openOnYoutube = useCallback(() => {
+    if (!video?.youtubeId) return;
+    void Linking.openURL(youtubeWatchUrl(video.youtubeId));
+  }, [video?.youtubeId]);
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.headerRow}>
         <Pressable
           onPress={goBack}
           accessibilityRole="button"
-          accessibilityLabel="Back to Train"
+          accessibilityLabel="Back to Drills"
           style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.7 }]}
         >
           <ChevronLeft size={22} color={colors.gold} />
         </Pressable>
-        <Text style={styles.headerTitle}>Train</Text>
+        <Text style={styles.headerTitle}>Video Details</Text>
         <View style={{ width: 36 }} />
       </View>
 
@@ -207,20 +212,42 @@ export default function TrainingVideoPlayerScreen() {
             )}
           </View>
 
-          <Text style={styles.crumb}>
-            {categoryLabel(video.category).toUpperCase()} · {video.level.toUpperCase()}
-          </Text>
-          <Text style={styles.title}>{video.title}</Text>
-          <Text style={styles.meta}>
-            {video.youtubeId
-              ? (video.channel ?? video.coachName ?? 'MLB')
-              : fmtDuration(video.durationSec)}
-            {!video.youtubeId && video.coachName ? `  ·  ${video.coachName}` : ''}
-            {!video.youtubeId ? `  ·  ${video.viewCount.toLocaleString()} views` : ''}
-          </Text>
-          {video.description ? (
-            <Text style={styles.body}>{video.description}</Text>
-          ) : null}
+          <View style={styles.details}>
+            <View style={styles.badgeRow}>
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>{categoryLabel(video.category).toUpperCase()}</Text>
+              </View>
+              <View style={styles.badgeMuted}>
+                <Text style={styles.badgeMutedText}>{video.level.toUpperCase()}</Text>
+              </View>
+            </View>
+
+            <Text style={styles.title}>{video.title}</Text>
+
+            <Text style={styles.meta}>
+              {video.youtubeId
+                ? (video.channel ?? video.coachName ?? 'MLB')
+                : fmtDuration(video.durationSec)}
+              {!video.youtubeId && video.coachName ? `  ·  ${video.coachName}` : ''}
+              {!video.youtubeId ? `  ·  ${video.viewCount.toLocaleString()} views` : ''}
+            </Text>
+
+            {video.description ? (
+              <Text style={styles.body}>{video.description}</Text>
+            ) : null}
+
+            {video.youtubeId ? (
+              <Pressable
+                onPress={openOnYoutube}
+                accessibilityRole="link"
+                accessibilityLabel="Watch on YouTube"
+                style={({ pressed }) => [styles.youtubeBtn, pressed && { opacity: 0.85 }]}
+              >
+                <ExternalLink size={16} color={colors.gold} />
+                <Text style={styles.youtubeBtnText}>Watch on YouTube</Text>
+              </Pressable>
+            ) : null}
+          </View>
         </ScrollView>
       )}
     </SafeAreaView>
@@ -265,26 +292,54 @@ const styles = StyleSheet.create({
     padding: spacing['3xl'],
     gap: spacing.lg,
   },
-  crumb: {
-    color: colors.gold,
-    fontFamily: fontFamilies.oswaldBold,
-    fontSize: fontSizes.sm,
-    letterSpacing: tracking.wider,
+  details: {
     paddingHorizontal: spacing['3xl'],
     paddingTop: spacing['3xl'],
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.base,
+    flexWrap: 'wrap',
+  },
+  badge: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.full,
+    backgroundColor: 'rgba(241, 229, 173, 0.14)',
+    borderWidth: 1,
+    borderColor: colors.borderGold,
+  },
+  badgeText: {
+    color: colors.gold,
+    fontFamily: fontFamilies.oswaldBold,
+    fontSize: fontSizes.xs,
+    letterSpacing: tracking.wider,
+  },
+  badgeMuted: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.full,
+    backgroundColor: colors.darker,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  badgeMutedText: {
+    color: colors.textLight,
+    fontFamily: fontFamilies.oswaldBold,
+    fontSize: fontSizes.xs,
+    letterSpacing: tracking.wider,
   },
   title: {
     color: colors.textOnDark,
     fontFamily: fontFamilies.oswaldBold,
     fontSize: fontSizes['2xl'],
-    paddingHorizontal: spacing['3xl'],
-    marginTop: spacing.base,
+    marginTop: spacing.lg,
   },
   meta: {
     color: colors.textLight,
     fontFamily: fontFamilies.interMedium,
     fontSize: fontSizes.sm,
-    paddingHorizontal: spacing['3xl'],
     marginTop: spacing.base,
     letterSpacing: tracking.wide,
   },
@@ -293,8 +348,25 @@ const styles = StyleSheet.create({
     fontFamily: fontFamilies.interRegular,
     fontSize: fontSizes.md,
     lineHeight: 22,
-    paddingHorizontal: spacing['3xl'],
     marginTop: spacing['2xl'],
+  },
+  youtubeBtn: {
+    marginTop: spacing['3xl'],
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.base,
+    paddingVertical: spacing.lg,
+    paddingHorizontal: spacing['2xl'],
+    borderRadius: radius.xl,
+    backgroundColor: colors.darker,
+    borderWidth: 1,
+    borderColor: colors.borderGold,
+  },
+  youtubeBtnText: {
+    color: colors.gold,
+    fontFamily: fontFamilies.interSemiBold,
+    fontSize: fontSizes.base,
   },
   center: {
     flex: 1,

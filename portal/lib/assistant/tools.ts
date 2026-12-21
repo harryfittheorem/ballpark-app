@@ -124,7 +124,13 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
     kind: 'read',
     inputSchema: obj({}),
     allowed: roles('owner'),
-    run: async ctx => ({ kpis: await getOwnerKPIs(ownerClient(), tenant(ctx), true), page: '/owner' }),
+    run: async ctx => {
+      const db = ownerClient(), tenantId = tenant(ctx);
+      const [kpis, locations] = await Promise.all([getOwnerKPIs(db, tenantId, true),
+        db.from('locations').select('id, name').eq('tenant_id', tenantId).order('name')]);
+      if (locations.error) throw new Error('Locations unavailable.');
+      return { kpis, locations: locations.data, scope: 'all locations', page: '/owner' };
+    },
   },
   {
     name: 'get_today',

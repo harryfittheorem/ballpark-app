@@ -7,9 +7,9 @@ export function contactsHandlers(resolve: (request: Request) => Promise<CRMConte
     try {
       const ctx = await resolve(request);
       if (write && !request.headers.get("content-type")?.includes("application/json")) return Response.json({ error: "JSON required" }, { status: 415 });
-      if (write && Number(request.headers.get("content-length") || 0) > 16000) return Response.json({ error: "Payload too large" }, { status: 413 });
+      if (write && Number(request.headers.get("content-length") || 0) > 64000) return Response.json({ error: "Payload too large" }, { status: 413 });
       const text = write ? await request.text() : "";
-      if (text.length > 16000) return Response.json({ error: "Payload too large" }, { status: 413 });
+      if (text.length > 64000) return Response.json({ error: "Payload too large" }, { status: 413 });
       const body = write ? JSON.parse(text) : null;
       const location = body?.location_id ?? new URL(request.url).searchParams.get("location_id");
       if (!ctx.locations.some(item => item.id === location)) return Response.json({ error: "Location not authorized" }, { status: 403 });
@@ -18,7 +18,7 @@ export function contactsHandlers(resolve: (request: Request) => Promise<CRMConte
       if (write && command?.kind === "contact_save") return Response.json({
         error: "Use the shared contact editor to validate recipients and review queued messages.",
       }, { status: 409 });
-      if (write && (!command || !["list_save", "list_delete", "contact_save", "contact_create", "tag_define", "tag_update", "filter_preview"].includes(command.kind))) return Response.json({ error: "Invalid Contacts action" }, { status: 400 });
+      if (write && (!command || !["list_save", "list_delete", "contact_save", "contact_create", "contact_delete", "tag_define", "tag_update", "filter_preview"].includes(command.kind))) return Response.json({ error: "Invalid Contacts action" }, { status: 400 });
       let data: ContactsSnapshot;
       if (ctx.preview) {
         data = await localSQL(write

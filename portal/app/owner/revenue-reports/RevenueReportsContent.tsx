@@ -11,12 +11,21 @@ import { exportCsv } from '@/lib/exportCsv';
 import { TransactionsTable } from '@/components/owner/TransactionsTable';
 import { DateRangePicker } from '@/components/owner/DateRangePicker';
 import { REVENUE_RANGE_LABELS, formatRangeDay, type RevenueRange } from '@/lib/reports/dateRange';
+import { formatCurrency } from '@/lib/transactionsTableUtils';
+
+export type RevenuePeriodSummary = {
+  gross: number;
+  refunds: number;
+  chargebacks: number;
+  net: number;
+};
 
 type Props = {
   data: RevenueReportsData;
   transactions: RevenueTransaction[];
   range: RevenueRange;
   today: string;
+  periodSummary?: RevenuePeriodSummary;
 };
 
 // ── Helpers ──────────────────────────────────────────────────────────────
@@ -93,7 +102,7 @@ function ProgramDonut({ programs, total }: { programs: Array<{ name: string; cou
 
 // ── Component ──────────────────────────────────────────────────────────────
 
-export function RevenueReportsContent({ data, transactions, range, today }: Props) {
+export function RevenueReportsContent({ data, transactions, range, today, periodSummary }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const { eftVsOtc, packages /* , monthly, programBreakdown, cohortRetention */ } = data;
@@ -191,6 +200,17 @@ export function RevenueReportsContent({ data, transactions, range, today }: Prop
 
   const dates = `${formatRangeDay(startDate)} – ${formatRangeDay(endDate)}`;
   const rangeLabel = range.id === 'custom' ? dates : `${REVENUE_RANGE_LABELS[range.id]} (${dates})`;
+
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const fallbackGross = round2(transactions.filter(t => t.status === 'paid').reduce((s, t) => s + t.amountDollars, 0));
+  const fallbackRefunds = round2(transactions.reduce((s, t) => s + (t.refundedAmount ?? 0), 0));
+  const fallbackChargebacks = round2(transactions.reduce((s, t) => s + (t.disputedAmount ?? 0), 0));
+  const summaryLines = periodSummary ?? {
+    gross: fallbackGross,
+    refunds: fallbackRefunds,
+    chargebacks: fallbackChargebacks,
+    net: round2(fallbackGross - fallbackRefunds - fallbackChargebacks),
+  };
 
   return (
     <>
@@ -443,6 +463,9 @@ export function RevenueReportsContent({ data, transactions, range, today }: Prop
             parentEmail: t.parentEmail,
             stripePaymentIntentId: t.stripePaymentIntentId,
             status: t.status,
+            refundedAmount: t.refundedAmount ?? 0,
+            disputeState: t.disputeState ?? null,
+            disputedAmount: t.disputedAmount ?? 0,
           }))}
           scopedRangeLabel={rangeLabel}
           isLoading={isPending}

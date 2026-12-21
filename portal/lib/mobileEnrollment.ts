@@ -29,13 +29,20 @@ export function normalizeEnrollment(body: Record<string, unknown>) {
     'parent_first_name', 'parent_last_name', 'parent_email', 'parent_phone',
     'kid_first_name', 'kid_last_name', 'age_group', 'plan_id', 'location_id',
     'waiver_id', 'signature_image_data', 'request_id',
+    'birthday', 'sport_type', 'crm_contact_id', 'existing_family_id', 'existing_kid_id',
   ];
-  if (Object.keys(body).some(key => !keys.includes(key))) throw new Error('Unsupported enrollment option');
+  const flagKeys = ['reuse_existing_customer'];
+  if (Object.keys(body).some(key => !keys.includes(key) && !flagKeys.includes(key))) {
+    throw new Error('Unsupported enrollment option');
+  }
   const clean: Record<string, string> = {};
   for (const key of keys) {
     const value = body[key];
     if (value !== undefined && typeof value !== 'string') throw new Error(`Invalid ${key}`);
     clean[key] = typeof value === 'string' ? value.trim() : '';
+  }
+  if (body.reuse_existing_customer !== undefined && typeof body.reuse_existing_customer !== 'boolean') {
+    throw new Error('Invalid reuse_existing_customer');
   }
   clean.parent_email = clean.parent_email.toLowerCase();
   for (const field of ['plan_id', 'location_id', 'waiver_id', 'request_id']) {
@@ -51,6 +58,7 @@ export function normalizeEnrollment(body: Record<string, unknown>) {
   if (clean.age_group && !['8U', '10U', '12U', '14U', 'HS', 'College'].includes(clean.age_group)) {
     throw new Error('Invalid age group');
   }
+  if (body.reuse_existing_customer === true) clean.reuse_existing_customer = 'true';
   const signature = clean.signature_image_data;
   if (!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(signature) || signature.length > 1_500_000) {
     throw new Error('A valid PNG signature is required (maximum 1 MB)');

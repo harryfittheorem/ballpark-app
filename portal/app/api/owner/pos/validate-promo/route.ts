@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
  * Body: { code: string, subtotal_cents: number }
  */
 export async function POST(req: NextRequest) {
-  const auth = await requireStaffPosAuth();
+  const auth = await requireStaffPosAuth(req);
   if (!auth.ok) return auth.response;
 
   let body: { code?: string; subtotal_cents?: number };

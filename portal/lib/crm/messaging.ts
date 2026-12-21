@@ -248,8 +248,9 @@ export function messagingHandlers(resolve:(request:Request)=>Promise<CRMContext>
               // Reject before any provider write if the form is malformed.
               if(action==='test')validateTest(body);
               // Turn messaging off before routing; partial outcomes stay off.
-              const conflict=await db.from('crm_messaging_channels').select('location_id').eq('channel','sms').eq('sender',number.phone).neq('location_id',location).limit(1);
-              if(conflict.error || conflict.data?.length)throw new Error('Sender ownership could not be confirmed');
+              const conflict=await db.from('crm_messaging_channels').select('location_id').eq('channel','sms').eq('sender',number.phone).neq('location_id',location).neq('tenant_id',ctx.tenantId).limit(1);
+              if(conflict.error)throw new Error('Sender ownership could not be confirmed');
+              if(conflict.data?.length)throw new Error('This sender is already used by another organization');
               if(current.revision>0) {
                 await messagingRPC(ctx,location,kind,'off',{key:randomUUID(),revision:current.revision});
                 args.revision=current.revision+1;
@@ -283,6 +284,11 @@ export function messagingHandlers(resolve:(request:Request)=>Promise<CRMContext>
           }
         }
         await messagingRPC(ctx,location,kind,action,args);
+        if(kind==='sms' && ['enable','test','activate','resume'].includes(action) && args.sender) {
+          const { syncLocationTwilio } = await import('./connections');
+          const credential=await connectionCredential(location,ctx.tenantId,false);
+          await syncLocationTwilio(false, ctx.tenantId, location, credential.account, String(args.sender), String(args.callback_url||''));
+        }
       }
       return Response.json(await read(),{headers:{'Cache-Control':'no-store'}});
     } catch(error) {

@@ -8,7 +8,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import { buildEmailSender, renderEmailLayout, resolveEmailBranding, sendResendEmail } from '@/lib/email';
 import {
   claimIdempotencyKey,
   completeIdempotencyKey,
@@ -78,7 +78,7 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   const { data: txRow, error: txErr } = await serviceClient
     .from('payment_events')
     .select(`
-      id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id, description, customer_name,
+      id, family_id, pos_order_id, amount_cents, payment_method, status, created_at, stripe_payment_intent_id, description, customer_name,
       memberships(id, plan_name, kids(first_name, last_name, families(parent_first_name, parent_email, card_brand, card_last4, primary_location_id)))
     `)
     .eq('id', transactionId)
@@ -91,7 +91,7 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   }
 
   const row = txRow as unknown as {
-    id: string;
+    id: string; family_id?: string; pos_order_id?: string;
     amount_cents: number;
     payment_method: string | null;
     status: string;
@@ -132,8 +132,16 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   };
 
   const kidObj = Array.isArray(row.memberships?.kids) ? row.memberships?.kids[0] : row.memberships?.kids;
-  const famObj = Array.isArray(kidObj?.families) ? kidObj?.families[0] : kidObj?.families;
-  const recipientEmail = famObj?.parent_email?.trim();
+  const memberFamily = Array.isArray(kidObj?.families) ? kidObj?.families[0] : kidObj?.families;
+  const { data: order } = row.pos_order_id ? await serviceClient.from('pos_orders')
+    .select('receipt_email, customer_email, family_id, location_id, card_brand, card_last4')
+    .eq('id', row.pos_order_id).eq('tenant_id', tenantId).maybeSingle() : { data: null };
+  const familyId = order?.family_id ?? row.family_id;
+  const { data: family } = familyId && !memberFamily ? await serviceClient.from('families')
+    .select('parent_email, primary_location_id').eq('id', familyId).eq('tenant_id', tenantId).maybeSingle() : { data: null };
+  const famObj = memberFamily ?? { primary_location_id: order?.location_id ?? family?.primary_location_id,
+    card_brand: order?.card_brand, card_last4: order?.card_last4 };
+  const recipientEmail = memberFamily?.parent_email?.trim() || order?.customer_email?.trim() || family?.parent_email?.trim() || order?.receipt_email?.trim();
 
   if (!recipientEmail) {
     if (idemKey) releaseIdempotencyKey(idemKey);
@@ -143,14 +151,14 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   const [{ data: tenantRow }, { data: locationRow }] = await Promise.all([
     serviceClient.from('tenants').select('name').eq('id', tenantId).maybeSingle(),
     famObj?.primary_location_id
-      ? serviceClient.from('locations').select('name, reply_to_email').eq('id', famObj.primary_location_id).maybeSingle()
+      ? serviceClient.from('locations').select('name, email').eq('tenant_id', tenantId).eq('id', famObj.primary_location_id).maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
 
   const businessName = (locationRow as { name?: string } | null)?.name
     || (tenantRow as { name?: string } | null)?.name
     || 'Infinite Hitting';
-  const replyToEmail = (locationRow as { reply_to_email?: string | null } | null)?.reply_to_email ?? null;
+  const replyToEmail = (locationRow as { email?: string | null } | null)?.email ?? null;
 
   const memberName = toTitleCase(
     kidObj ? [kidObj.first_name, kidObj.last_name].filter(Boolean).join(' ') : row.customer_name || 'Member',
@@ -164,30 +172,36 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
     : (row.payment_method ?? 'CARD').toUpperCase();
 
   if (!process.env.RESEND_API_KEY) {
-    const responseBody = { ok: true, emailSent: false, recipientEmail, notConfigured: true };
-    if (idemKey) completeIdempotencyKey(idemKey, 200, responseBody);
-    return NextResponse.json(responseBody);
+    const responseBody = { ok: false, emailSent: false, notPerformed: true, error: 'Receipt email is not configured.' };
+    if (idemKey) completeIdempotencyKey(idemKey, 503, responseBody);
+    return NextResponse.json(responseBody, {status:503});
   }
 
+  const branding = await resolveEmailBranding(serviceClient, {
+    tenantId,
+    locationId: famObj?.primary_location_id ?? null,
+    businessNameOverride: businessName,
+    replyToEmailOverride: replyToEmail,
+  });
+
   const sender = buildEmailSender({ businessName, replyToEmail });
-  const html = `
-    <div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;background:#1C1B1A;color:#FAF6E8;border-radius:10px;padding:32px;">
-      <div style="text-align:center;margin-bottom:20px;">
-        <span style="font-size:24px;font-weight:900;letter-spacing:2px;color:#F1E5AD;font-family:Oswald,Impact,sans-serif;">${businessName.toUpperCase()}</span>
-      </div>
-      <h1 style="font-size:20px;font-weight:700;color:#F1E5AD;margin:0 0 8px;">Payment Receipt</h1>
-      <p style="color:#B0ABA8;font-size:13px;margin:0 0 20px;">Receipt ${shortId} · ${datePart}${timePart ? ` at ${timePart}` : ''}</p>
-      <div style="background:#2D2B2A;border-radius:8px;padding:16px;font-size:13px;line-height:1.8;">
-        <div><span style="color:#A8A3A0;">Member:</span> <strong>${memberName}</strong></div>
-        <div><span style="color:#A8A3A0;">Package:</span> <strong>${pkg}</strong></div>
-        <div><span style="color:#A8A3A0;">Method:</span> <strong>${cardLine}</strong></div>
-        <div><span style="color:#A8A3A0;">Status:</span> <strong style="text-transform:capitalize;">${row.status}</strong></div>
-        <div style="margin-top:8px;padding-top:8px;border-top:1px solid #3A3836;font-size:16px;">
-          <span style="color:#A8A3A0;">Amount:</span> <strong style="color:#F1E5AD;">${formatCurrency(effectiveAmount)}</strong>
-        </div>
-      </div>
-    </div>
-  `;
+  const html = renderEmailLayout({
+    theme: branding.theme,
+    businessName: branding.businessName,
+    logoUrl: branding.logoUrl,
+    locationName: branding.locationName,
+    eyebrow: 'Payment Receipt',
+    heading: `Receipt ${shortId}`,
+    subtitle: `${datePart}${timePart ? ` at ${timePart}` : ''}`,
+    details: [
+      { label: 'Member', value: memberName },
+      { label: 'Package', value: pkg },
+      { label: 'Method', value: cardLine },
+      { label: 'Status', value: toTitleCase(row.status) },
+      { label: 'Amount', value: formatCurrency(effectiveAmount), emphasize: true, tone: 'accent' },
+    ],
+    footerNote: `Questions about this receipt? Reply directly to this email · ${branding.businessName}`,
+  });
 
   const sendResult = await sendResendEmail({
     to: recipientEmail,
@@ -205,7 +219,11 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
     );
   }
 
-  const responseBody = { ok: true, emailSent: true, recipientEmail };
+  const receipt_sent_at = new Date().toISOString();
+  const { error: stampError } = order ? await serviceClient.from('pos_orders').update({ receipt_sent_at, receipt_email: recipientEmail })
+    .eq('id', row.pos_order_id).eq('tenant_id', tenantId) : { error: null };
+  const responseBody = { ok: true, emailSent: true, recipientEmail, receipt_sent_at,
+    receipt_error: stampError ? 'Receipt sent but timestamp could not be saved.' : null };
   if (idemKey) completeIdempotencyKey(idemKey, 200, responseBody);
   return NextResponse.json(responseBody);
 }

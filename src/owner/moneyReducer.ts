@@ -1,5 +1,5 @@
 import { initials } from './format';
-import { findPromo, isE2eLabel } from './money';
+import { findPromo, isE2eLabel, signupFullName, splitPersonName } from './money';
 import type {
   CheckoutDraft,
   DeskTask,
@@ -43,7 +43,7 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
   switch (action.type) {
     case 'checkout-patch': {
       const merged = { ...state.money.checkout, ...action.patch, error: action.patch.error ?? null };
-      if (action.patch.method || action.patch.splitOn != null || action.patch.itemId) {
+      if (action.patch.method || action.patch.splitOn != null || action.patch.itemId || action.patch.cart) {
         merged.status = 'editing';
         merged.receipt = null;
       }
@@ -134,13 +134,21 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
     case 'save-draft':
       return withMoney(state, (money) => {
         const form = money.signup;
-        if (!form.name.trim()) return;
+        const fullName = signupFullName(form);
+        if (!fullName) return;
         const draft = {
-          id: isE2eLabel(form.name) ? `e2e-draft-${form.name.trim().toLowerCase()}` : `draft-${form.name.trim().toLowerCase().replace(/\s+/g, '-')}`,
-          name: form.name.trim(),
+          id: isE2eLabel(fullName) ? `e2e-draft-${fullName.trim().toLowerCase()}` : `draft-${fullName.trim().toLowerCase().replace(/\s+/g, '-')}`,
+          name: fullName,
+          firstName: form.firstName.trim(),
+          lastName: form.lastName.trim(),
           phone: form.phone.trim(),
           email: form.email.trim(),
-          athlete: form.athlete.trim(),
+          athlete: form.athlete.trim() || `${form.athleteFirstName} ${form.athleteLastName}`.trim(),
+          athleteFirstName: form.athleteFirstName.trim(),
+          athleteLastName: form.athleteLastName.trim(),
+          birthday: form.birthday.trim(),
+          ageGroup: form.ageGroup.trim(),
+          sportType: form.sportType.trim(),
           planId: form.planId,
           waiver: form.waiver,
           signed: form.signed,
@@ -151,25 +159,45 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
       return withMoney(state, (money) => {
         const draft = money.drafts.find((row) => row.id === action.id);
         if (!draft) return;
+        const split = splitPersonName(draft.name);
         money.signup = {
           ...money.signup,
           name: draft.name,
+          firstName: draft.firstName ?? split.firstName,
+          lastName: draft.lastName ?? split.lastName,
           phone: draft.phone,
           email: draft.email,
           athlete: draft.athlete,
+          athleteFirstName: draft.athleteFirstName ?? splitPersonName((draft.athlete.split('·')[0] ?? '').trim()).firstName,
+          athleteLastName: draft.athleteLastName ?? splitPersonName((draft.athlete.split('·')[0] ?? '').trim()).lastName,
+          birthday: draft.birthday ?? '',
+          ageGroup: draft.ageGroup ?? '',
+          sportType: draft.sportType ?? '',
           planId: draft.planId,
           waiver: draft.waiver,
           signed: draft.signed,
+          signaturePaths: draft.signed ? money.signup.signaturePaths : [],
           status: 'editing',
           error: null,
           memberId: null,
           bookOpen: false,
         };
-        if (draft.planId) money.checkout.itemId = draft.planId;
+        if (draft.planId) {
+          money.checkout.itemId = draft.planId;
+          money.checkout.cart = [{ id: draft.planId, qty: 1 }];
+        }
       });
     case 'signup-patch':
       return withMoney(state, (money) => {
-        money.signup = { ...money.signup, ...action.patch };
+        const next = { ...money.signup, ...action.patch };
+        if (action.patch.firstName != null || action.patch.lastName != null) {
+          next.name = `${next.firstName} ${next.lastName}`.trim();
+        } else if (action.patch.name != null && action.patch.firstName == null && action.patch.lastName == null) {
+          const split = splitPersonName(action.patch.name);
+          next.firstName = split.firstName;
+          next.lastName = split.lastName;
+        }
+        money.signup = next;
       });
     case 'create-member': {
       const next = clone(state);

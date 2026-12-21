@@ -170,11 +170,20 @@ Deno.serve(async (req) => {
   // ── Remove Stripe pause ───────────────────────────────────────────────────
   if (mem.stripe_subscription_id) {
     try {
-      await stripeRemovePause(
-        mem.stripe_subscription_id as string,
-        stripeKey,
-        connectedAccountId ?? undefined,
-      );
+      try {
+        await stripeRemovePause(
+          mem.stripe_subscription_id as string,
+          stripeKey,
+        );
+      } catch (platformErr) {
+        const message = platformErr instanceof Error ? platformErr.message : String(platformErr);
+        if (!connectedAccountId || !/no such subscription/i.test(message)) throw platformErr;
+        await stripeRemovePause(
+          mem.stripe_subscription_id as string,
+          stripeKey,
+          connectedAccountId,
+        );
+      }
     } catch (stripeErr) {
       const msg = stripeErr instanceof Error ? stripeErr.message : 'Unknown Stripe error';
       console.error(`[resume-membership] Stripe error: ${msg}`);

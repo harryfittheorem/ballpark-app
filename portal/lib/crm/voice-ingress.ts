@@ -1,10 +1,11 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { assertUUID, previewReady } from "./local";
+import { assertUUID, literal, localSQL, previewReady } from "./local";
 import { connectionCredential } from "./connections";
 import { localSigner, signatureValid } from "./provider";
 import { voiceBinding, voiceInternal, voiceRPC, type VoiceBinding } from "./voice-store";
 import { aiSpeechTwiML, conferenceTwiML, idleAgentTwiML, voiceBase, agentInvitePermit } from "./voice-twilio";
 import { processingAllowed } from "./voice-media";
+import { resolveTwilioLocation } from "./twilio-location";
 const xmlReply=(body:string)=>new Response(body,{headers:{"Content-Type":"text/xml","Cache-Control":"no-store"}});
 const noContent=()=>new Response(null,{status:204});
 const deny=()=>new Response("Provider event not authorized",{status:403});
@@ -30,7 +31,9 @@ export async function voiceIngress(request:Request,kind:"media"|"events"|"batch"
     const url=new URL(request.url),isolated=url.searchParams.get("preview")==="1";
     const raw=await request.text();if(raw.length>(kind==="batch"?512000:24000))return deny();
     const form=new URLSearchParams(kind==="batch"?"":raw);
-    const callId=assertUUID(url.searchParams.get("call_id")||form.get("call_id")||form.get("voice_call")||"");
+    const callParam=url.searchParams.get("call_id")||form.get("call_id")||form.get("voice_call")||"";
+    if(!callParam && kind==="media") return inboundSharedMedia(request, form, isolated);
+    const callId=assertUUID(callParam);
     let b=await voiceBinding(isolated,callId);
     if(!b||!await signed(request,b,isolated,raw,kind==="batch"))return deny();
     if(kind==="batch") {
@@ -106,6 +109,33 @@ export async function voiceIngress(request:Request,kind:"media"|"events"|"batch"
       // No customer/model-supplied role, binding, tool name or endpoint is trusted.
     }
     await voiceRPC(isolated,"crm_voice_event",{p_call:callId,p_leg:leg,p_kind:eventKind,p_epoch:epoch,p_event:fields});
+    if(eventKind==="conference"&&leg==="staff"&&fields.StatusCallbackEvent==="participant-join"&&b.call.method==="browser") {
+      try { await (await import("./pilot")).drainPilotLocation(isolated, b.call.location_id); }
+      catch { /* Customer leg stays queued for the location worker. */ }
+    }
     return noContent();
   } catch {return deny();}
+}
+/** Inbound calls hit the shared TwiML app without a call id. Match the dialed number, and do not guess when senders are shared. */
+async function inboundSharedMedia(request:Request, form:URLSearchParams, isolated:boolean) {
+  const account=form.get("AccountSid")||"", phone=form.get("To")||"", peer=form.get("From");
+  if(!account || !phone) return deny();
+  let location;
+  try { location=await resolveTwilioLocation(account, phone, peer, isolated); }
+  catch { return deny(); }
+  // Shared sender with no single matching contact: hang up without attaching the call to the wrong location.
+  if(!location) return xmlReply("<Response/>");
+  try {
+    const credential=await connectionCredential(location.location_id, location.tenant_id, isolated, true);
+    if(credential.account!==account || !signatureValid(request.url, form, request.headers.get("x-twilio-signature")||"", credential.token)) return deny();
+  } catch { return deny(); }
+  try {
+    const event=Object.fromEntries(form);
+    if(isolated) await localSQL(`SELECT crm_pilot_inbound(${literal(account)}#>>'{}',${literal(event)});`);
+    else {
+      const { createServiceClient } = await import("../supabase/serviceClient");
+      await createServiceClient().rpc("crm_pilot_inbound", { p_account: account, p_event: event });
+    }
+  } catch { /* Storage can reject an unsigned or unpatched inbound call; the handset still hangs up cleanly. */ }
+  return xmlReply("<Response/>");
 }

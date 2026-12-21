@@ -47,6 +47,8 @@ export function PathwayStepIcon({ type }: { type: string }) {
     case "reply_or_timeout":
       return <Clock size={14} />;
     case "sms":
+    case "test_sms":
+    case "customer_replied_skipped":
       return <MessageSquare size={14} />;
     case "email":
       return <Mail size={14} />;

@@ -1,15 +1,10 @@
 /**
  * ReviewQueueScreen — coach-side list of drills awaiting review.
- *
- * Pulls assignments owned by the current coach (coach_user_id = auth.uid())
- * with status='submitted'. Scoped to the caller because review_assignment
- * is restricted to the owning coach.
- * Tap a row → ReviewAssignment.
  */
 
 import { useNavigation } from '@react-navigation/native';
 import { ClipboardCheck } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -23,7 +18,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCoachAssignments } from '@/hooks/useCoachAssignments';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
-import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
+import { CoachBackBar } from '@/screens/Coach/CoachBackBar';
+import { fontFamilies, fontSizes, radius, spacing } from '@/theme';
+import { type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { errorMessage } from '@/utils/error';
 
 type Nav = CoachInboxStackScreenProps<'ReviewQueue'>['navigation'];
@@ -40,8 +38,10 @@ function relative(ts: string | null): string {
 }
 
 export default function ReviewQueueScreen() {
+  const palette = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(palette), [palette]);
   const navigation = useNavigation<Nav>();
-  const { data, isPending, isError, error, refetch, isRefetching } =
+  const { data, isLoading, isError, error, refetch, isRefetching } =
     useCoachAssignments('submitted');
   const [manualRefreshing, setManualRefreshing] = useState(false);
 
@@ -58,16 +58,17 @@ export default function ReviewQueueScreen() {
     <RefreshControl
       refreshing={manualRefreshing || isRefetching}
       onRefresh={onRefresh}
-      tintColor={colors.gold}
-      colors={[colors.gold]}
+      tintColor={palette.gold}
+      colors={[palette.gold]}
     />
   );
 
-  if (isPending) {
+  if (isLoading) {
     return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <CoachBackBar label="Back" title="Review drills" />
         <View style={styles.centered}>
-          <ActivityIndicator color={colors.gold} size="large" />
+          <ActivityIndicator color={palette.gold} size="large" />
         </View>
       </SafeAreaView>
     );
@@ -75,7 +76,8 @@ export default function ReviewQueueScreen() {
 
   if (isError) {
     return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <CoachBackBar label="Back" title="Review drills" />
         <View style={styles.centered}>
           <Text style={styles.errorTitle}>Couldn&apos;t load reviews</Text>
           <Text style={styles.muted}>{errorMessage(error)}</Text>
@@ -88,7 +90,8 @@ export default function ReviewQueueScreen() {
 
   if (rows.length === 0) {
     return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']} testID="review-queue-screen">
+        <CoachBackBar label="Back" title="Review drills" />
         <FlatList
           data={[]}
           keyExtractor={() => 'noop'}
@@ -98,7 +101,7 @@ export default function ReviewQueueScreen() {
           ListEmptyComponent={
             <View style={styles.centered}>
               <View style={styles.emptyIconWrap}>
-                <ClipboardCheck size={32} color={colors.gold} />
+                <ClipboardCheck size={32} color={palette.gold} />
               </View>
               <Text style={styles.emptyTitle}>All caught up</Text>
               <Text style={styles.muted}>No drills are waiting on your review.</Text>
@@ -110,7 +113,8 @@ export default function ReviewQueueScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']} testID="review-queue-screen">
+      <CoachBackBar label="Back" title="Review drills" />
       <FlatList
         data={rows}
         keyExtractor={(item) => item.id}
@@ -138,71 +142,72 @@ export default function ReviewQueueScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.darkest },
-  list: { padding: spacing['3xl'], gap: spacing.lg },
-  centered: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing['4xl'],
-  },
-  emptyIconWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: colors.darker,
-    borderWidth: 1,
-    borderColor: colors.borderGold,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing['2xl'],
-  },
-  emptyTitle: {
-    fontFamily: fontFamilies.oswaldBold,
-    fontSize: fontSizes.xl,
-    color: colors.gold,
-    marginBottom: spacing.sm,
-  },
-  muted: {
-    fontFamily: fontFamilies.interRegular,
-    fontSize: fontSizes.md,
-    color: colors.textLight,
-    textAlign: 'center',
-  },
-  errorTitle: {
-    fontFamily: fontFamilies.oswaldBold,
-    fontSize: fontSizes.xl,
-    color: colors.danger,
-    marginBottom: spacing.lg,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.lg,
-    backgroundColor: colors.darker,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: radius['2xl'],
-    paddingVertical: spacing.lg,
-    paddingHorizontal: spacing.xl,
-  },
-  rowTitle: {
-    fontFamily: fontFamilies.oswaldBold,
-    fontSize: fontSizes.lg,
-    color: colors.textOnDark,
-  },
-  rowMeta: {
-    fontFamily: fontFamilies.interRegular,
-    fontSize: fontSizes.sm,
-    color: colors.textMuted,
-    marginTop: spacing.xs,
-  },
-  rowAction: {
-    fontFamily: fontFamilies.oswaldBold,
-    fontSize: fontSizes.sm,
-    color: colors.gold,
-    textTransform: 'uppercase',
-    letterSpacing: tracking.wider,
-  },
-});
+function makeStyles(palette: OwnerPalette) {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: palette.canvas },
+    list: { padding: spacing['3xl'], gap: spacing.lg },
+    centered: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: spacing['4xl'],
+    },
+    emptyIconWrap: {
+      width: 64,
+      height: 64,
+      borderRadius: 32,
+      backgroundColor: palette.card,
+      borderWidth: 1,
+      borderColor: palette.hairline,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: spacing['2xl'],
+    },
+    emptyTitle: {
+      fontFamily: fontFamilies.interBold,
+      fontSize: fontSizes.xl,
+      color: palette.ink,
+      marginBottom: spacing.sm,
+    },
+    muted: {
+      fontFamily: fontFamilies.interRegular,
+      fontSize: fontSizes.md,
+      color: palette.muted,
+      textAlign: 'center',
+    },
+    errorTitle: {
+      fontFamily: fontFamilies.interBold,
+      fontSize: fontSizes.xl,
+      color: palette.danger,
+      marginBottom: spacing.lg,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.lg,
+      backgroundColor: palette.card,
+      borderColor: palette.hairline,
+      borderWidth: 1,
+      borderRadius: radius['2xl'],
+      paddingVertical: spacing.lg,
+      paddingHorizontal: spacing.xl,
+    },
+    rowTitle: {
+      fontFamily: fontFamilies.interBold,
+      fontSize: fontSizes.lg,
+      color: palette.ink,
+    },
+    rowMeta: {
+      fontFamily: fontFamilies.interRegular,
+      fontSize: fontSizes.sm,
+      color: palette.muted,
+      marginTop: spacing.xs,
+    },
+    rowAction: {
+      fontFamily: fontFamilies.interBold,
+      fontSize: fontSizes.sm,
+      color: palette.gold,
+      textTransform: 'uppercase',
+    },
+  });
+}

@@ -9,13 +9,26 @@ import {
   normalizeProductCategory,
   type PromoSpec,
 } from '@/lib/pos/calculations';
-import { finalizePaidPosOrder, type PosOrderItemRecord, type PosOrderRecord } from '@/lib/pos/finalizeOrder';
+import { paidOrderResult, finalizePaidPosOrder, type PosOrderItemRecord, type PosOrderRecord } from '@/lib/pos/finalizeOrder';
+import {
+  buildStatementDescriptorSuffix,
+  calculateOneOffApplicationFeeCents,
+  loadTenantProcessingFeeConfig,
+} from '@/lib/stripe/processingFees';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const STRIPE_VERSION = '2024-06-20';
 const STRIPE_MIN_CHARGE_CENTS = 50;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function asUuid(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'null' || trimmed.toLowerCase() === 'undefined') return null;
+  return UUID_RE.test(trimmed) ? trimmed : null;
+}
 
 type RequestItem =
   | { item_type: 'catalog'; product_id: string; quantity: number }
@@ -42,14 +55,15 @@ function err(status: number, message: string, extra?: Record<string, unknown>) {
 async function stripeRequest(
   path: string,
   stripeKey: string,
-  connectedAccountId: string,
-  opts: { method?: 'GET' | 'POST'; params?: URLSearchParams; idempotencyKey?: string } = {},
+  opts: { method?: 'GET' | 'POST'; params?: URLSearchParams; idempotencyKey?: string; stripeAccount?: string } = {},
 ) {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${stripeKey}`,
     'Stripe-Version': STRIPE_VERSION,
-    'Stripe-Account': connectedAccountId,
   };
+  if (opts.stripeAccount) {
+    headers['Stripe-Account'] = opts.stripeAccount;
+  }
   if (opts.method === 'POST') {
     headers['Content-Type'] = 'application/x-www-form-urlencoded';
   }
@@ -74,7 +88,7 @@ async function stripeRequest(
  *  - New card via Stripe Elements (for walk-ins or families using a different card)
  */
 export async function POST(req: NextRequest) {
-  const auth = await requireStaffPosAuth();
+  const auth = await requireStaffPosAuth(req);
   if (!auth.ok) return auth.response;
 
   const stripeKey = process.env.STRIPE_SECRET_KEY;
@@ -111,11 +125,15 @@ export async function POST(req: NextRequest) {
   };
   let locationRow: PosLocationRow | null = null;
 
-  if (body.location_id) {
+  const requestedLocationId = asUuid(body.location_id);
+  if (body.location_id && !requestedLocationId) {
+    return err(400, 'A valid location is required.');
+  }
+  if (requestedLocationId) {
     const { data: loc } = await supabase
       .from('locations')
       .select('id, name, stripe_account_id, stripe_onboarding_status, pos_tax_rate_bps')
-      .eq('id', body.location_id)
+      .eq('id', requestedLocationId)
       .eq('tenant_id', auth.tenantId)
       .maybeSingle();
     locationRow = (loc as PosLocationRow | null) ?? null;
@@ -146,17 +164,17 @@ export async function POST(req: NextRequest) {
   let familyId: string | null = null;
   let customerName = (body.customer_name ?? '').trim() || null;
   let customerEmail = (body.customer_email ?? '').trim() || null;
-  let stripeConnectedCustomerId: string | null = null;
-  let familyPrimaryLocationId: string | null = null;
+  let stripePlatformCustomerId: string | null = null;
 
   if (customerType === 'family') {
-    if (!body.family_id) {
+    const familyUuid = asUuid(body.family_id);
+    if (!familyUuid) {
       return err(422, 'Select a family or switch to Walk-in Customer mode.');
     }
     const { data: fam, error: famErr } = await supabase
       .from('families')
-      .select('id, parent_first_name, parent_last_name, parent_email, primary_location_id, stripe_connected_customer_id')
-      .eq('id', body.family_id)
+      .select('id, parent_first_name, parent_last_name, parent_email, primary_location_id, stripe_customer_id, stripe_connected_customer_id')
+      .eq('id', familyUuid)
       .eq('tenant_id', auth.tenantId)
       .maybeSingle();
 
@@ -170,19 +188,63 @@ export async function POST(req: NextRequest) {
       parent_last_name: string | null;
       parent_email: string | null;
       primary_location_id: string | null;
+      stripe_customer_id: string | null;
       stripe_connected_customer_id: string | null;
     };
     familyId = f.id;
     customerName = customerName || [f.parent_first_name, f.parent_last_name].filter(Boolean).join(' ').trim() || 'Family';
-    customerEmail = customerEmail || f.parent_email || null;
-    stripeConnectedCustomerId = f.stripe_connected_customer_id;
-    familyPrimaryLocationId = f.primary_location_id;
+    customerEmail = paymentMode === 'saved_card' ? f.parent_email?.trim() || null : customerEmail || f.parent_email || null;
+    stripePlatformCustomerId = f.stripe_customer_id || f.stripe_connected_customer_id;
 
-    if (paymentMode === 'saved_card' && !stripeConnectedCustomerId) {
+    if (paymentMode === 'saved_card' && !stripePlatformCustomerId) {
       return err(422, 'This family does not have a saved card on file. Use "New Card" instead.');
     }
   } else {
     customerName = customerName || 'Walk-in Customer';
+  }
+
+  // A paid order is immutable. Replay before stock or promo changes can mask it.
+  const { data: existingOrder } = await supabase
+    .from('pos_orders')
+    .select(
+      'id, status, location_id, family_id, payment_mode, promo_code, stripe_payment_intent_id, stripe_account_id, subtotal_cents, discount_cents, tax_cents, total_cents',
+    )
+    .eq('tenant_id', auth.tenantId)
+    .eq('idempotency_key', idempotencyKey)
+    .maybeSingle();
+
+  if (existingOrder) {
+    const ex = existingOrder as {
+      id: string;
+      status: string;
+      location_id: string | null;
+      family_id: string | null;
+      payment_mode: string;
+      promo_code: string | null;
+      stripe_payment_intent_id: string | null;
+      stripe_account_id: string | null;
+      subtotal_cents: number;
+      discount_cents: number;
+      tax_cents: number;
+      total_cents: number;
+    };
+    if (ex.location_id !== locationRow.id || ex.family_id !== familyId || ex.payment_mode !== paymentMode) {
+      return err(409, 'This checkout key belongs to a different order.');
+    }
+    if (ex.status === 'paid') {
+      return NextResponse.json({
+        ok: true,
+        status: 'succeeded',
+        already_recorded: true,
+        ...await paidOrderResult(supabase, auth.tenantId, ex.id),
+        order_id: ex.id,
+        payment_intent_id: ex.stripe_payment_intent_id,
+        subtotal_cents: ex.subtotal_cents,
+        discount_cents: ex.discount_cents,
+        tax_cents: ex.tax_cents,
+        total_cents: ex.total_cents,
+      });
+    }
   }
 
   // ── 4. Validate and price cart items authoritatively server-side ───────────
@@ -290,7 +352,7 @@ export async function POST(req: NextRequest) {
         item_type: 'custom',
         name: customName,
         sku: null,
-        category: normalizeProductCategory(item.category ?? 'misc'),
+        category: item.category === 'other' ? 'other' : normalizeProductCategory(item.category ?? 'misc'),
         quantity: qty,
         unit_price_cents: unitCents,
         line_total_cents: unitCents * qty,
@@ -359,43 +421,8 @@ export async function POST(req: NextRequest) {
   // ── 6b. Guarded idempotency check (after authoritative pricing) ────────────
   // Only reuse a pending order when the location, payment mode, customer, promo,
   // and authoritative total still match. Reject with 409 if the cart changed.
-  const { data: existingOrder } = await supabase
-    .from('pos_orders')
-    .select(
-      'id, status, location_id, family_id, payment_mode, promo_code, stripe_payment_intent_id, stripe_account_id, subtotal_cents, discount_cents, tax_cents, total_cents',
-    )
-    .eq('tenant_id', auth.tenantId)
-    .eq('idempotency_key', idempotencyKey)
-    .maybeSingle();
-
   if (existingOrder) {
-    const ex = existingOrder as {
-      id: string;
-      status: string;
-      location_id: string | null;
-      family_id: string | null;
-      payment_mode: string;
-      promo_code: string | null;
-      stripe_payment_intent_id: string | null;
-      stripe_account_id: string | null;
-      subtotal_cents: number;
-      discount_cents: number;
-      tax_cents: number;
-      total_cents: number;
-    };
-    if (ex.status === 'paid') {
-      return NextResponse.json({
-        ok: true,
-        status: 'succeeded',
-        already_recorded: true,
-        order_id: ex.id,
-        payment_intent_id: ex.stripe_payment_intent_id,
-        subtotal_cents: ex.subtotal_cents,
-        discount_cents: ex.discount_cents,
-        tax_cents: ex.tax_cents,
-        total_cents: ex.total_cents,
-      });
-    }
+    const ex = existingOrder;
     const matchesRequest =
       ex.location_id === locationRow.id &&
       ex.family_id === familyId &&
@@ -410,12 +437,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (ex.status === 'pending' && ex.stripe_payment_intent_id && ex.stripe_account_id) {
+    if (ex.status === 'pending' && ex.stripe_payment_intent_id) {
       const piLookup = await stripeRequest(
         `payment_intents/${ex.stripe_payment_intent_id}`,
         stripeKey,
-        ex.stripe_account_id,
       );
+      if (piLookup.ok && piLookup.data.status === 'succeeded') {
+        // A previous request stopped between the charge and local recording.
+        const { POST: confirm } = await import('../confirm/route');
+        return confirm(new NextRequest(req.url, { method:'POST', headers:req.headers, body:JSON.stringify({order_id:ex.id}) }));
+      }
       if (piLookup.ok && piLookup.data.client_secret) {
         return NextResponse.json({
           ok: true,
@@ -423,7 +454,8 @@ export async function POST(req: NextRequest) {
           order_id: ex.id,
           payment_intent_id: ex.stripe_payment_intent_id,
           client_secret: piLookup.data.client_secret,
-          connected_account_id: ex.stripe_account_id,
+          connected_account_id: null,
+          destination_account_id: ex.stripe_account_id,
           subtotal_cents: ex.subtotal_cents,
           discount_cents: ex.discount_cents,
           tax_cents: ex.tax_cents,
@@ -434,7 +466,7 @@ export async function POST(req: NextRequest) {
   }
 
   // ── 7. Insert pending pos_orders + pos_order_items ─────────────────────────
-  const receiptEmail = (body.receipt_email ?? '').trim() || null;
+  const receiptEmail = paymentMode === 'saved_card' ? customerEmail : (body.receipt_email ?? '').trim() || null;
   const { data: orderRow, error: orderErr } = await supabase
     .from('pos_orders')
     .insert({
@@ -490,28 +522,35 @@ export async function POST(req: NextRequest) {
 
   const itemSummary = formatPosOrderSummary(resolvedItems);
 
-  // ── 8. Create Stripe PaymentIntent on the connected account ────────────────
+  // ── 8. Create Platform Destination Charge PaymentIntent ───────────────────
+  const feeConfig = await loadTenantProcessingFeeConfig(supabase, auth.tenantId);
+  const applicationFeeCents = calculateOneOffApplicationFeeCents(totals.totalCents, feeConfig);
+  const statementSuffix = buildStatementDescriptorSuffix(locationRow.name);
+
   const piParams = new URLSearchParams({
     amount: String(totals.totalCents),
     currency: 'usd',
     'payment_method_types[]': 'card',
     description: itemSummary,
+    application_fee_amount: String(applicationFeeCents),
+    on_behalf_of: connectedAccountId,
+    'transfer_data[destination]': connectedAccountId,
     'metadata[pos_order_id]': order.id,
     'metadata[tenant_id]': auth.tenantId,
     'metadata[location_id]': locationRow.id,
     'metadata[revenue_category]': 'retail',
     'metadata[customer_type]': customerType,
   });
+  if (statementSuffix) piParams.set('statement_descriptor_suffix', statementSuffix);
   if (familyId) piParams.set('metadata[family_id]', familyId);
   if (customerName) piParams.set('metadata[customer_name]', customerName);
-  if (receiptEmail) piParams.set('receipt_email', receiptEmail);
+  // Only the branded POS sender delivers receipts.
 
-  if (paymentMode === 'saved_card' && stripeConnectedCustomerId) {
-    // Look up the customer's default saved card on the connected account
+  if (paymentMode === 'saved_card' && stripePlatformCustomerId) {
+    // Look up the platform customer's default saved card
     const custRes = await stripeRequest(
-      `customers/${stripeConnectedCustomerId}`,
+      `customers/${stripePlatformCustomerId}`,
       stripeKey,
-      connectedAccountId,
     );
     let defaultPmId = (
       (custRes.data.invoice_settings as { default_payment_method?: string } | undefined)
@@ -522,9 +561,8 @@ export async function POST(req: NextRequest) {
 
     if (!defaultPmId) {
       const pmList = await stripeRequest(
-        `payment_methods?customer=${encodeURIComponent(stripeConnectedCustomerId)}&type=card&limit=1`,
+        `payment_methods?customer=${encodeURIComponent(stripePlatformCustomerId)}&type=card&limit=1`,
         stripeKey,
-        connectedAccountId,
       );
       const firstPm = ((pmList.data.data as Array<{ id?: string }> | undefined) ?? [])[0];
       defaultPmId = firstPm?.id ?? null;
@@ -538,18 +576,18 @@ export async function POST(req: NextRequest) {
       return err(422, 'No saved card was found for this family on Stripe. Switch to "New Card".');
     }
 
-    piParams.set('customer', stripeConnectedCustomerId);
+    piParams.set('customer', stripePlatformCustomerId);
     piParams.set('payment_method', defaultPmId);
     piParams.set('confirm', 'true');
     piParams.set('off_session', 'true');
-    piParams.set('expand[]', 'latest_charge');
-  } else if (stripeConnectedCustomerId && familyPrimaryLocationId === locationRow.id) {
-    // Only attach the family's connected Stripe customer when checking out at
-    // their primary location (where that customer record lives).
-    piParams.set('customer', stripeConnectedCustomerId);
+    piParams.append('expand[]', 'latest_charge');
+    piParams.append('expand[]', 'payment_method');
+  } else if (stripePlatformCustomerId) {
+    // Platform customers work across every location under Destination Charges
+    piParams.set('customer', stripePlatformCustomerId);
   }
 
-  const piRes = await stripeRequest('payment_intents', stripeKey, connectedAccountId, {
+  const piRes = await stripeRequest('payment_intents', stripeKey, {
     method: 'POST',
     params: piParams,
     idempotencyKey: `pos-pi-${idempotencyKey}`,
@@ -590,8 +628,9 @@ export async function POST(req: NextRequest) {
     const latestCharge = piRes.data.latest_charge as
       | { payment_method_details?: { card?: { brand?: string; last4?: string } } }
       | undefined;
-    const cardBrand = latestCharge?.payment_method_details?.card?.brand ?? null;
-    const cardLast4 = latestCharge?.payment_method_details?.card?.last4 ?? null;
+    const paymentMethod = piRes.data.payment_method as {card?:{brand?:string;last4?:string}} | undefined;
+    const cardBrand = latestCharge?.payment_method_details?.card?.brand ?? paymentMethod?.card?.brand ?? null;
+    const cardLast4 = latestCharge?.payment_method_details?.card?.last4 ?? paymentMethod?.card?.last4 ?? null;
 
     const finalized = await finalizePaidPosOrder({
       supabase,
@@ -607,9 +646,13 @@ export async function POST(req: NextRequest) {
       status: 'succeeded',
       order_id: order.id,
       payment_intent_id: paymentIntentId,
-      connected_account_id: connectedAccountId,
+      connected_account_id: null,
+      destination_account_id: connectedAccountId,
+      categories: resolvedItems.map(item => item.category),
       card_brand: cardBrand,
       card_last4: cardLast4,
+      transaction_id: finalized.paymentEventId,
+      receipt_sent_at: finalized.receiptSentAt,
       receipt_sent: finalized.receiptSent,
       receipt_error: finalized.receiptError ?? null,
       inventory_warnings: finalized.inventoryWarnings,
@@ -626,7 +669,8 @@ export async function POST(req: NextRequest) {
     order_id: order.id,
     payment_intent_id: paymentIntentId,
     client_secret: clientSecret,
-    connected_account_id: connectedAccountId,
+    connected_account_id: null,
+    destination_account_id: connectedAccountId,
     subtotal_cents: totals.subtotalCents,
     discount_cents: totals.discountCents,
     tax_cents: totals.taxCents,

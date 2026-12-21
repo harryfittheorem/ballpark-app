@@ -18,7 +18,7 @@ const staffId = '66666666-6666-4666-8666-666666666666';
 const enrollmentWriteColumns = {
   families: new Set(('id tenant_id primary_location_id parent_user_id parent_first_name parent_last_name parent_phone parent_email '
     + 'stripe_customer_id role created_at updated_at card_last4 card_brand card_exp_month card_exp_year stripe_connected_customer_id').split(' ')),
-  kids: new Set(('id family_id first_name last_name date_of_birth age_group primary_position jersey_number avatar_url '
+  kids: new Set(('id family_id first_name last_name date_of_birth birthday sport_type age_group primary_position jersey_number avatar_url '
     + 'points_balance current_streak_days created_at updated_at').split(' ')),
   family_waivers: new Set('id family_id waiver_id signed_at app_version ip_address signature_image_path'.split(' ')),
   memberships: new Set(('id tenant_id family_id kid_id plan_name plan_type status amount_cents billing_anchor_day stripe_subscription_id '
@@ -138,7 +138,21 @@ function load(relative) {
     if (name === '@/lib/supabase/serviceClient') return { createServiceClient: () => service };
     if (name === '@/lib/supabase/server') return { createClient: async () => callerClient() };
     if (name === '@/lib/supabase') return { supabase: callerClient() };
-    if (name === '@/lib/email') return { buildEmailSender: () => ({}), sendResendEmail: async args => { calls.emails.push(args); return { ok: true }; } };
+    if (name === '@/lib/email') return {
+      buildEmailSender: () => ({}),
+      sendResendEmail: async args => { calls.emails.push(args); return { ok: true }; },
+      resolveEmailBranding: async (_sb, opts = {}) => ({
+        theme: 'light',
+        businessName: opts.businessNameOverride || opts.fallbackBusinessName || 'Clubhouse',
+        logoUrl: null,
+        locationName: null,
+        replyToEmail: opts.replyToEmailOverride || null,
+      }),
+      renderEmailLayout: (opts = {}) =>
+        `<html><body><h1>${opts.heading || ''}</h1>${opts.cta ? `<a href="${opts.cta.url}">${opts.cta.label}</a>` : ''}${opts.afterCtaHtml || ''}</body></html>`,
+      escapeEmailHtml: (s) => String(s),
+      getEmailPalette: () => ({ accent: '#8a5f14', text: '#181614', textMuted: '#524e4a', textSubtle: '#57534e', border: '#ddd9ce' }),
+    };
     if (name.startsWith('@/')) return load(`portal/${name.slice(2)}.ts`);
     if (name.startsWith('.')) {
       const resolved = path.resolve(path.dirname(file), name.endsWith('.ts') ? name : `${name}.ts`);
@@ -193,10 +207,14 @@ async function fakeFetch(url, init = {}) {
   if (!url.startsWith('https://api.stripe.com/v1/')) throw new Error(`Unexpected HTTP ${url}`);
   const route = new URL(url).pathname.replace('/v1/', '');
   const headers = new Headers(init.headers);
-  assert.equal(headers.get('Stripe-Account'), 'acct_fixture', 'payment must remain on selected location');
+  assert.equal(headers.get('Stripe-Account'), null, 'Destination Charges must run on the platform account');
   const key = headers.get('Idempotency-Key');
   if (key && idempotency.has(key)) return json(idempotency.get(key));
   const form = new URLSearchParams(init.body);
+  if ((route === 'payment_intents' || route === 'subscriptions') && method === 'POST') {
+    assert.equal(form.get('on_behalf_of'), 'acct_fixture', 'payment must route to selected location via on_behalf_of');
+    assert.equal(form.get('transfer_data[destination]'), 'acct_fixture', 'payment must route to selected location via transfer_data[destination]');
+  }
   let result;
   if (['setup_intents', 'payment_intents'].includes(route) && method === 'POST') {
     const id = `${route === 'setup_intents' ? 'seti' : 'pi'}_${randomUUID().replaceAll('-', '')}`;
@@ -796,3 +814,75 @@ for (const planType of ['eft', 'otc']) {
     assert.equal(calls.emails.length, 1);
   });
 }
+
+test('cookie-based front-desk kiosk EFT rejects declined first monthly payment and recovers on same subscription', async () => {
+  db.membership_plans[0].plan_type = 'eft';
+  calls.subscriptionStatus = 'incomplete';
+  calls.invoiceStatus = 'requires_payment_method';
+  const portal = (suffix, body) => load(`portal/app/api/owner/enroll${suffix}/route.ts`).POST(
+    new NextRequest(`https://portal.fixture/api/owner/enroll${suffix}`, { method: 'POST', body: JSON.stringify(body) }),
+  );
+  const family = await (await portal('', payload())).json();
+  const setupRes = await portal('/setup-intent', { membership_id: family.membership_id });
+  assert.equal(setupRes.status, 200);
+  const intent = await setupRes.json();
+  const setiId = intent.client_secret.split('_secret_')[0];
+  intents.get(setiId).status = 'succeeded';
+
+  // First attempt: card declines on first monthly invoice -> must NOT return 200 / activated or send welcome email
+  const declined = await portal('/attach-payment', {
+    membership_id: family.membership_id, family_id: family.family_id, stripe_intent_id: setiId,
+  });
+  assert.equal(declined.status, 402);
+  const declinedBody = await declined.json();
+  assert.equal(declinedBody.activated, undefined);
+  assert.ok(declinedBody.recovery_intent?.client_secret);
+  assert.equal(db.memberships[0].status, 'payment_overdue');
+  assert.equal(calls.emails.length, 0);
+
+  // Recovery: replacement card pays the existing open invoice -> same subscription activates and welcome email sends once
+  const invoiceId = declinedBody.recovery_intent.client_secret.split('_secret_')[0];
+  const invoice = intents.get(invoiceId);
+  assert.equal(invoice.setup_future_usage, 'off_session');
+  invoice.status = 'succeeded';
+  invoice.payment_method = { id: 'pm_replacement', card: { brand: 'mastercard', last4: '5555', exp_month: 8, exp_year: 2029 } };
+  [...subscriptions.values()][0].status = 'active';
+  const recovered = await portal('/attach-payment', {
+    membership_id: family.membership_id, family_id: family.family_id, stripe_intent_id: setiId,
+  });
+  assert.equal(recovered.status, 200, await recovered.clone().text());
+  const recoveredBody = await recovered.json();
+  assert.equal(recoveredBody.activated, true);
+  assert.equal(db.memberships[0].status, 'active');
+  assert.equal(db.families[0].card_last4, '5555');
+  assert.equal(subscriptions.size, 1);
+  assert.equal(calls.emails.length, 1);
+});
+
+test('Step 1 check-email endpoint rejects invalid and already-registered parent emails before Plan/Agreement steps', async () => {
+  const check = (body, role = 'owner') => load('portal/app/api/owner/enroll/check-email/route.ts').POST(
+    new NextRequest('https://portal.fixture/api/owner/enroll/check-email', {
+      method: 'POST',
+      headers: role === 'owner' ? {} : { Authorization: `Bearer ${token(role)}` },
+      body: JSON.stringify(body),
+    }),
+  );
+
+  // Invalid format -> 422
+  const bad = await check({ email: 'not-an-email' });
+  assert.equal(bad.status, 422);
+  assert.equal((await bad.json()).available, false);
+
+  // Fresh email -> 200 available
+  const ok = await check({ email: 'brandnewparent@example.com' });
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).available, true);
+
+  // Existing Auth user -> 409
+  users.push({ id: randomUUID(), email: 'existingparent@example.com' });
+  const dup = await check({ email: 'ExistingParent@example.com' });
+  assert.equal(dup.status, 409);
+  const dupBody = await dup.json();
+  assert.equal(dupBody.available, false);
+  assert.match(dupBody.error, /already exists/i);
+});

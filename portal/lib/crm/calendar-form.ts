@@ -55,7 +55,7 @@ export const makeCalendarSlug = (name: string) => name.toLowerCase().trim().norm
   .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 export function blankCalendar(timezone: string): CalendarForm {
   return {
-    id: "", slug: "", name: "", kind: "Assessment", mode: "Personal", active: false, description: "",
+    id: "", slug: "", name: "", kind: "Assessment", mode: "Calendar only", active: false, description: "",
     timezone, duration: "", before: "", after: "", notice: "", horizon: "", hosts: [], service_id: "",
     cage: "", weekly: CALENDAR_DAYS.map((_, day) => ({ day, windows: [] })), exceptions: [],
   };
@@ -95,11 +95,13 @@ export function calendarDetailsErrors(form: CalendarForm, snapshot: CalendarSnap
   if (!/^\d+$/.test(form.duration) || !Number.isSafeInteger(duration) || duration <= 0) {
     errors.duration = "Enter the appointment length in minutes.";
   }
-  if (!form.hosts.length || (form.mode === "Personal" && form.hosts.length !== 1) ||
+  if ((form.mode === "Calendar only" && form.hosts.length !== 0) ||
+    (form.mode !== "Calendar only" && (!form.hosts.length || (form.mode === "Personal" && form.hosts.length !== 1))) ||
     form.hosts.some(id => !snapshot.hosts.some(h => h.id === id)) ||
     new Set(form.hosts).size !== form.hosts.length) {
     errors.hosts = form.mode === "Personal"
       ? "Choose one staff member. Add staff for this location if nobody is listed."
+      : form.mode === "Calendar only" ? "A calendar-only booking must not assign staff."
       : "Choose at least one staff member.";
   }
   try {

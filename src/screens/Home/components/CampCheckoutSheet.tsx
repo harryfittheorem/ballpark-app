@@ -332,10 +332,10 @@ export default function CampCheckoutSheet({
                   </View>
                 ) : null}
 
-                {activeIntent && activeIntent.connected_account_id && activeIntent.publishable_key ? (
+                {activeIntent && activeIntent.publishable_key ? (
                   <StripeProvider
                     publishableKey={activeIntent.publishable_key}
-                    stripeAccountId={activeIntent.connected_account_id}
+                    stripeAccountId={activeIntent.connected_account_id || undefined}
                     urlScheme="ballpark"
                   >
                     <CampPaymentSheetPresenter

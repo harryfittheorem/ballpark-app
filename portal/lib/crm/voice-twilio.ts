@@ -50,7 +50,7 @@ export async function voiceTransport(binding: VoiceBinding, isolated: boolean, r
 }
 export function voiceBase(binding: VoiceBinding) {
   const url = new URL(binding.callback_url);
-  if (url.protocol !== "https:" || !["/api/crm/provider","/api/crm/calls/media"].includes(url.pathname) || url.username || url.password) throw new VoiceProviderError("failed");
+  if (url.protocol !== "https:" || !["/", "/api/crm/provider", "/api/crm/calls/media"].includes(url.pathname) || url.username || url.password) throw new VoiceProviderError("failed");
   return url;
 }
 export function voiceURL(binding: VoiceBinding, path: "media" | "events" | "batch", params: Record<string, string> = {}) {

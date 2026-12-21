@@ -1,19 +1,22 @@
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { OwnerTodayStackParamList } from '@/navigation/types';
 import { formatClock, formatWeekdayDate } from '@/owner/format';
 import { activeRoster } from '@/owner/logic';
 import { useOwner } from '@/owner/workspace';
-import { ownerBright, ownerHit } from '@/theme/ownerBright';
+import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
 import { Avatar, BackHeader, OwnerPage, Pill, Sheet, useOwnerFrame } from './chrome';
 
 export default function ManageSessionScreen() {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   const owner = useOwner();
   const frame = useOwnerFrame();
   const navigation = useNavigation<NativeStackNavigationProp<OwnerTodayStackParamList, 'ManageSession'>>();
@@ -105,7 +108,8 @@ export default function ManageSessionScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function makeStyles(ownerBright: OwnerPalette) {
+  return StyleSheet.create({
   scroll: { paddingHorizontal: 16, paddingBottom: 40 },
   title: { fontFamily: fontFamilies.interBold, fontSize: 30, color: ownerBright.ink },
   sub: { marginTop: 4, marginBottom: 16, fontFamily: fontFamilies.interRegular, color: ownerBright.secondary, fontSize: 15 },
@@ -160,3 +164,4 @@ const styles = StyleSheet.create({
   knobOn: { alignSelf: 'flex-end' },
   hoursRow: { minHeight: ownerHit.row, justifyContent: 'center' },
 });
+}

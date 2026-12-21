@@ -53,10 +53,13 @@ export async function POST(req: NextRequest) {
     return clientErr(500, error.message);
   }
 
-  const result = data as { ok?: boolean; code?: string; message?: string };
+  const result = data as { ok?: boolean; credit_restored?: boolean; sessions_remaining?: number; code?: string; message?: string };
   if (result.code && result.code !== undefined) {
     return clientErr(400, result.message ?? result.code);
   }
 
-  return NextResponse.json({ ok: true });
+  if (!result.ok) return clientErr(500, 'Cancellation was not confirmed.');
+  return NextResponse.json({ ok: true, credit_restored: result.credit_restored === true,
+    sessionsRemaining: result.credit_restored ? result.sessions_remaining ?? null : null,
+    ...(result.credit_restored === undefined ? { warning: 'Credit outcome unavailable; check the original pack.' } : {}) });
 }

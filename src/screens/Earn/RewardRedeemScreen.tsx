@@ -78,7 +78,7 @@ export default function RewardRedeemScreen({ route, navigation }: Props) {
   };
 
   const handleViewOrders = () => {
-    navigation.navigate('Me', { screen: 'Orders' });
+    navigation.navigate('Me', { screen: 'Orders', initial: false });
   };
 
   if (isPending) {

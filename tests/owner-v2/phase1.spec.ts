@@ -83,6 +83,7 @@ test.describe('today', () => {
     await expect(page.getByTestId('tab-people')).toBeVisible();
     await expect(page.getByTestId('tab-money')).toBeVisible();
 
+    await expect(page.getByText('Needs attention')).toHaveCount(0);
     await page.getByTestId('location-switcher').click();
     await page.getByTestId('location-option-loc-north').click();
     await expect(page.getByText('North Hitting')).toBeVisible();
@@ -90,30 +91,17 @@ test.describe('today', () => {
     await page.getByTestId('location-option-loc-south').click();
     await expect(page.getByTestId('session-youth-4pm')).toBeVisible();
 
-    await page.getByTestId('attention-reply').click();
-    await expect(page.getByTestId('messages-screen')).toBeVisible();
-    await expect(page.getByText('Jordan Ellis', { exact: true })).toBeVisible();
-    await page.getByTestId('tab-today').click();
-
-    await page.getByTestId('attention-retry').click();
-    await expect(page.getByTestId('retry-sheet')).toBeVisible();
-    await page.getByTestId('retry-confirm').click();
-    await expect(page.getByText('Carlos Mendez card failed ($297)')).toHaveCount(0);
-
-    await page.getByTestId('attention-promote').click();
-    await expect(page.getByTestId('attendance-screen')).toBeVisible();
-    await page.getByTestId('header-back').click();
-
-    await page.getByTestId('attention-mark-noshows').click();
-    await expect(page.getByText('Lunch Mechanics')).toBeVisible();
-    await page.getByTestId('noshow-confirm').click();
-    await expect(page.getByText('2 sessions need outcome')).toHaveCount(0);
-
-    await page.getByTestId('checklist-open').click();
     await expect(page.getByTestId('checklist-sheet')).toBeVisible();
+    await expect(page.getByTestId('checklist-item-c2')).toContainText('Call Jordan Ellis');
+    await expect(page.getByTestId('checklist-item-c2')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByText('Failed card')).toHaveCount(0);
     await page.getByTestId('checklist-item-c4').click();
     await expect(page.getByText('4 of 5 done').first()).toBeVisible();
-    await page.mouse.click(24, 48);
+
+    await expect(page.getByTestId('quick-assign-drill')).toBeVisible();
+    await expect(page.getByTestId('quick-scan-qr')).toBeVisible();
+    await expect(page.getByTestId('stat-unread')).toBeVisible();
+    await expect(page.getByTestId('quick-actions')).toBeVisible();
 
     await page.getByTestId('session-attendance-youth-4pm').click();
     await expect(page.getByText("Who's Here")).toBeVisible();
@@ -188,10 +176,48 @@ test.describe('manage session', () => {
 test.describe('people', () => {
   test('search, filters, profile, and the bottom actions', async ({ page }) => {
     await page.goto(`${OWNER}&shot=people`);
+    await expect(page.getByTestId('people-idle')).toBeVisible();
+    await expect(page.getByTestId('person-maya')).toHaveCount(0);
+    await page.getByTestId('people-add').click();
+    await page.getByTestId('lead-name').fill('Pat Lee');
+    await page.getByTestId('lead-phone').fill('5125550199');
+    await page.getByTestId('lead-email').fill('pat.lee@example.com');
+    await page.getByTestId('lead-save').click();
+    await expect(page.getByTestId('add-person-sheet')).toHaveCount(0);
+    await page.getByTestId('people-search').fill('Pat Lee');
+    await expect(page.getByText('Pat Lee', { exact: true })).toBeVisible();
+    await page.getByTestId('people-search').fill('');
     await page.getByTestId('people-search').fill('Maya');
     await expect(page.getByTestId('person-maya')).toBeVisible();
     await expect(page.getByTestId('person-carlos')).toHaveCount(0);
+    await page.getByTestId('people-search').fill('Chen');
+    await expect(page.getByTestId('person-maya')).toBeVisible();
+    await expect(page.getByTestId('person-leo')).toBeVisible();
+    await page.getByTestId('people-search').fill('David Chen');
+    await expect(page.getByTestId('person-lead:david-chen')).toHaveCount(0);
+    await page.getByTestId('people-search').fill('Jordan');
+    await expect(page.getByTestId('person-lead:jordan')).toBeVisible();
+    await page.getByTestId('person-lead:jordan').click();
+    await expect(page.getByTestId('profile-screen')).toBeVisible();
+    await expect(page.getByTestId('profile-missing')).toHaveCount(0);
+    await page.getByTestId('header-back').click();
     await page.getByTestId('people-search').fill('');
+    await expect(page.getByTestId('people-idle')).toBeVisible();
+    await page.getByTestId('people-search').fill('Riley');
+    await expect(page.getByTestId('person-state-riley')).toHaveText('Cancellation · expiring pack');
+    await page.getByTestId('people-search').fill('Chloe');
+    await expect(page.getByTestId('person-state-chloe')).toHaveText('Unlimited · does not renew');
+    await page.getByTestId('people-search').fill('Carlos');
+    await expect(page.getByTestId('person-state-carlos')).toHaveText('Paused cancellation');
+    await page.getByTestId('people-search').fill('chen@example.com');
+    await expect(page.getByTestId('person-maya')).toBeVisible();
+    await page.getByTestId('people-search').fill('Nguyen');
+    await expect(page.getByTestId('person-riley')).toBeVisible();
+    await page.getByTestId('people-search').fill('');
+    await page.getByTestId('people-add').click();
+    await expect(page.getByTestId('add-person-sheet')).toBeVisible();
+    await page.getByTestId('add-person-sheet-close').click();
+    await expect(page.getByTestId('add-person-sheet')).toHaveCount(0);
     await page.getByTestId('chip-at-risk').click();
     await expect(page.getByTestId('person-carlos')).toBeVisible();
     await expect(page.getByTestId('person-maya')).toHaveCount(0);
@@ -208,6 +234,7 @@ test.describe('people', () => {
     await expect(page.getByTestId('waiver-badge')).toHaveText('Waiver Signed ✓');
     await expect(page.getByTestId('points')).toHaveText('★ 450 pts');
     await expect(page.getByTestId('profile-credits')).toHaveText('1 credit left');
+    await expect(page.getByTestId('profile-timeline')).toBeVisible();
     await expect(page.getByTestId('visit-v1')).toBeVisible();
     await expect(page.getByTestId('purchase-p1')).toBeVisible();
     await page.getByTestId('profile-credit-plus').click();
@@ -216,15 +243,27 @@ test.describe('people', () => {
     await page.getByTestId('profile-pause').click();
     await expect(page.getByText('Paused', { exact: true })).toBeVisible();
     await page.getByTestId('action-call').click();
-    await expect(page.getByTestId('link-intent')).toHaveAttribute('aria-label', 'tel:5125550148');
+    await expect(page.getByTestId('call-sheet')).toBeVisible();
+    await expect(page.getByTestId('link-intent')).toHaveAttribute('aria-label', 'in-app-call');
+    await page.getByTestId('call-start').click();
+    await expect(page.getByTestId('call-status')).toContainText('No customer was called');
+    await page.getByTestId('call-done').click();
+    await expect(page.getByTestId('call-recap-summary')).toBeVisible();
+    await expect(page.getByTestId('call-recap-followup')).toBeVisible();
+    await page.getByTestId('call-close').click();
+    await expect(page.getByTestId('profile-timeline')).toContainText('Call recap');
     await page.getByTestId('action-text').click();
-    await expect(page.getByTestId('link-intent')).toHaveAttribute('aria-label', 'sms:5125550148');
+    await expect(page.getByTestId('messages-screen')).toBeVisible();
+    await page.goto(`${OWNER}&shot=profile`);
+    await expect(page.getByTestId('profile-screen')).toBeVisible();
     await page.getByTestId('action-book').click();
     await expect(page.getByTestId('book-member-sheet')).toBeVisible();
-    await page.getByTestId('profile-book-youth-4pm').click();
+    await page.getByTestId('book-type-type-youth').click();
+    await page.locator('[data-testid^="book-slot-"]').first().click();
+    await page.getByTestId('book-confirm').click();
     await page.getByTestId('action-sell').click();
-    await expect(page.getByTestId('sell-sheet')).toContainText('Take Payment');
-    await expect(page.getByTestId('sell-sheet')).toContainText('Nothing was charged');
+    await expect(page.getByTestId('take-payment-screen')).toBeVisible();
+    await expect(page.getByTestId('checkout-member')).toContainText('Maya Chen');
   });
 });
 
@@ -235,6 +274,13 @@ test.describe('messages', () => {
     await page.getByTestId('lead-open').click();
     await expect(page.getByTestId('stage-pill')).toHaveText('New Lead');
     await expect(page.getByTestId('mode-unreplied')).toContainText('Unreplied (4)');
+    await expect(page.getByTestId('unreplied-priorities')).toContainText('Jordan Ellis');
+    await expect(page.getByTestId('unreplied-callbacks')).toContainText('Kendra Patel');
+    await expect(page.getByTestId('unreplied-rest')).toContainText('Ryan Gallagher');
+    await expect(page.getByTestId('unreplied-rest')).toContainText('Sam Ortiz');
+    await page.getByTestId('suggest-reply').click();
+    await expect(page.getByTestId('message-input')).not.toHaveValue('');
+    await expect(page.getByTestId('suggest-reply-note')).toContainText('until you press Send');
     await page.getByTestId('chip-eval').click();
     await expect(page.getByTestId('message-input')).toHaveValue(/Saturday hitting eval/);
     await page.getByTestId('chip-book').click();
@@ -253,6 +299,17 @@ test.describe('messages', () => {
     await retry.click();
     await expect(page.getByTestId('thread-card').getByText('Couldn’t send')).toHaveCount(0);
     await expect(page.getByText('See you Saturday')).toBeVisible();
+
+    await page.getByTestId('messages-search').fill('Sam');
+    await expect(page.getByTestId('next-sam')).toBeVisible();
+    await expect(page.getByTestId('next-jordan')).toHaveCount(0);
+    await page.getByTestId('messages-search').fill('');
+    await page.getByTestId('call-sam').click();
+    await expect(page.getByTestId('call-sheet')).toBeVisible();
+    await expect(page.getByTestId('messages-call-intent')).toHaveAttribute('aria-label', 'in-app-call');
+    await page.getByTestId('call-sheet-close').click();
+    await expect(page.getByTestId('reviews-card')).toHaveCount(0);
+    await expect(page.getByText('Google reviews')).toHaveCount(0);
 
     await page.getByTestId('mode-all').click();
     await expect(page.getByTestId('thread-card')).toBeVisible();

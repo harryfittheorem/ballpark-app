@@ -15,7 +15,7 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { readAppRole } from '@/lib/auth';
+import { readAppRole, readTenantId } from '@/lib/auth';
 import { parseIsoDate } from '@/lib/owner/membershipLifecycle';
 
 export const runtime = 'nodejs';
@@ -50,6 +50,19 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  const tenant = readTenantId(session);
+  if (!tenant) return clientErr(403, 'No tenant in session');
+  if (body.immediate !== true) {
+    const { data: membership, error } = await supabase.from('memberships').select('plan_type, stripe_subscription_id')
+      .eq('tenant_id', tenant).eq('id', body.membership_id).maybeSingle();
+    if (error || !membership) return clientErr(404, 'Membership not found');
+    const refuse = (error: string) => NextResponse.json({ ok: false, error, notPerformed: true }, { status: 422 });
+    if (membership.plan_type === 'otc') return refuse('OTC packs can only be cancelled immediately; pass immediate: true to cancel now');
+    if (!body.cancel_date && !membership.stripe_subscription_id) return refuse('No billing period found. Specify a future cancel_date.');
+    if (body.cancel_date && Date.parse(`${body.cancel_date}T23:59:59Z`) <= Date.now()) return refuse('Choose a future cancellation date.');
+    body.immediate = false;
+  }
+
   // Proxy to the stripe-cancel-subscription Edge Function.
   // The Edge Function enforces role + tenant isolation from the caller's JWT,
   // handles the no-subscription case, calls Stripe with the correct
@@ -81,6 +94,7 @@ export async function POST(req: NextRequest) {
       const msg = typeof data.error === 'object'
         ? data.error?.message ?? `Error ${fnRes.status}`
         : String(data.error ?? `Error ${fnRes.status}`);
+      if (fnRes.status === 422) return NextResponse.json({ok:false,notPerformed:true,error:msg},{status:422});
       return clientErr(fnRes.status >= 400 && fnRes.status < 500 ? fnRes.status : 500, msg);
     }
 

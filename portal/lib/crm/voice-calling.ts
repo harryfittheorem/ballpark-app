@@ -30,6 +30,11 @@ export async function startVoiceCalling(ctx:CRMContext,location:string,thread:st
   if(mode!=="off"&&!state.voice.capabilities[mode as "listen"|"speak"].ready)
     throw new CallingError(state.voice.capabilities[mode as "listen"|"speak"].reason||"Assistance is unavailable.",409,"agent_unavailable");
   state=await voiceRPC(ctx,"crm_voice_start",{p_location:location,p_thread:thread,p_key:key,p_revision:revision,p_options:options});
+  if(method==="phone") {
+    try { await (await import("./pilot")).drainPilotLocation(ctx.preview, location); }
+    catch { /* The call stays queued for the location worker. */ }
+    state=await readVoiceCalling(ctx, location, thread);
+  }
   const call=state.calls.find(c=>c.operation_key===key&&c.actor_id===ctx.userId&&c.thread_id===thread);
   if(!call)throw new CallingError("Call intent could not be reconciled. Refresh; do not dial again.",503,"reconcile");
   const binding=await voiceBinding(ctx.preview,call.id);

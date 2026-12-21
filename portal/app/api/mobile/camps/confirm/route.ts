@@ -95,18 +95,25 @@ export async function POST(req: NextRequest) {
   const customerName =
     [family.parent_first_name, family.parent_last_name].filter(Boolean).join(' ').trim() || null;
 
-  // 2. Authoritatively verify PaymentIntent status with Stripe
-  const piRes = await fetch(
-    `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(intent.stripe_payment_intent_id)}`,
-    {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${stripeKey}`,
-        'Stripe-Version': STRIPE_VERSION,
-        'Stripe-Account': intent.stripe_account_id,
+  // 2. Authoritatively verify PaymentIntent status on the PLATFORM account
+  // (Destination Charges), with legacy fallback to connected account if 404.
+  const fetchPi = (stripeAccount?: string) =>
+    fetch(
+      `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(intent.stripe_payment_intent_id)}`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${stripeKey}`,
+          'Stripe-Version': STRIPE_VERSION,
+          ...(stripeAccount ? { 'Stripe-Account': stripeAccount } : {}),
+        },
       },
-    },
-  );
+    );
+
+  let piRes = await fetchPi();
+  if (piRes.status === 404 && intent.stripe_account_id) {
+    piRes = await fetchPi(intent.stripe_account_id);
+  }
   const piData = (await piRes.json()) as {
     id?: string;
     status?: string;

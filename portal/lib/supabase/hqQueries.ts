@@ -6,6 +6,11 @@
  * ALL tenants — never scoped to a single tenant_id.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import {
+  DEFAULT_PROCESSING_FEE_CONFIG,
+  normalizeProcessingFeeConfig,
+  type ProcessingFeeConfig,
+} from '@/lib/stripe/processingFees';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -27,6 +32,10 @@ export type HQLocation = {
   stripeAccountName: string | null;
   memberCount: number;
   royaltyRate: number;
+  processingFeeConfig: ProcessingFeeConfig;
+  payoutAlertStatus: 'none' | 'payout_failed' | 'dispute_open' | 'action_required';
+  payoutAlertMessage: string | null;
+  openDisputeCount: number;
 };
 
 export type HQTeamMember = {
@@ -48,6 +57,7 @@ export type HQNetworkKPIs = {
   networkMRR: number;
   royaltiesCollected: number;
   locationsNotConnected: number;
+  locationsWithAlerts?: number;
 };
 
 export type HQLocationRevenue = {
@@ -58,6 +68,9 @@ export type HQLocationRevenue = {
   royalty: number;
   stripeStatus: string;
   memberCount: number;
+  payoutAlertStatus?: 'none' | 'payout_failed' | 'dispute_open' | 'action_required';
+  payoutAlertMessage?: string | null;
+  openDisputeCount?: number;
 };
 
 export type HQRecentTransaction = {
@@ -107,25 +120,50 @@ function buildCountByLocation(
 }
 
 export async function getHQLocations(supabase: SupabaseClient): Promise<HQLocation[]> {
-  const { data: locations, error } = await supabase
+  let locRes = await supabase
     .from('locations')
-    .select('id, tenant_id, name, address, city, state, zip, phone, email, timezone, is_active, stripe_onboarding_status, stripe_account_name')
+    .select(
+      'id, tenant_id, name, address, city, state, zip, phone, email, timezone, is_active, stripe_onboarding_status, stripe_account_name, stripe_payout_alert_status, stripe_payout_alert_message, stripe_open_dispute_count',
+    )
     .order('name');
 
-  if (error || !locations) return [];
+  if (locRes.error) {
+    locRes = await supabase
+      .from('locations')
+      .select('id, tenant_id, name, address, city, state, zip, phone, email, timezone, is_active, stripe_onboarding_status, stripe_account_name')
+      .order('name') as typeof locRes;
+  }
 
-  const tenantIds = [...new Set(locations.map(l => l.tenant_id))];
+  const locations = (locRes.data ?? []) as unknown as Array<Record<string, unknown>>;
+  if (locRes.error || locations.length === 0) return [];
 
-  const [tenantsRes, membershipsRes, familiesRes] = await Promise.all([
-    supabase.from('tenants').select('id, name, slug, royalty_config').in('id', tenantIds),
+  const tenantIds = [...new Set(locations.map(l => l.tenant_id as string))];
+
+  let tenantsRes = await supabase
+    .from('tenants')
+    .select('id, name, slug, royalty_config, processing_fee_config')
+    .in('id', tenantIds);
+  if (tenantsRes.error) {
+    tenantsRes = await supabase
+      .from('tenants')
+      .select('id, name, slug, royalty_config')
+      .in('id', tenantIds) as typeof tenantsRes;
+  }
+
+  const [membershipsRes, familiesRes] = await Promise.all([
     supabase.from('memberships').select('family_id').in('tenant_id', tenantIds).eq('status', 'active'),
     supabase.from('families').select('id, tenant_id, primary_location_id').in('tenant_id', tenantIds),
   ]);
 
-  const tenantMap = new Map<string, { name: string; slug: string; royaltyRate: number }>();
-  for (const t of (tenantsRes.data ?? [])) {
+  const tenantMap = new Map<string, { name: string; slug: string; royaltyRate: number; processingFeeConfig: ProcessingFeeConfig }>();
+  for (const t of ((tenantsRes.data ?? []) as unknown as Array<Record<string, unknown>>)) {
     const rc = t.royalty_config as { rate?: number } | null;
-    tenantMap.set(t.id, { name: t.name, slug: t.slug, royaltyRate: rc?.rate ?? 0.025 });
+    tenantMap.set(t.id as string, {
+      name: t.name as string,
+      slug: t.slug as string,
+      royaltyRate: rc?.rate ?? 0.025,
+      processingFeeConfig: normalizeProcessingFeeConfig(t.processing_fee_config),
+    });
   }
 
   // Build family lookup maps.
@@ -139,9 +177,10 @@ export async function getHQLocations(supabase: SupabaseClient): Promise<HQLocati
   // Build locations-by-tenant map (for fallback attribution).
   const locationsByTenant = new Map<string, string[]>();
   for (const l of locations) {
-    const existing = locationsByTenant.get(l.tenant_id) ?? [];
-    existing.push(l.id);
-    locationsByTenant.set(l.tenant_id, existing);
+    const tid = l.tenant_id as string;
+    const existing = locationsByTenant.get(tid) ?? [];
+    existing.push(l.id as string);
+    locationsByTenant.set(tid, existing);
   }
 
   const memberCountByLocation = buildCountByLocation(
@@ -152,25 +191,32 @@ export async function getHQLocations(supabase: SupabaseClient): Promise<HQLocati
   );
 
   return locations.map(l => {
-    const tenant = tenantMap.get(l.tenant_id);
+    const tid = l.tenant_id as string;
+    const id = l.id as string;
+    const tenant = tenantMap.get(tid);
+    const alertStatus = ((l.stripe_payout_alert_status as string | null) ?? 'none') as HQLocation['payoutAlertStatus'];
     return {
-      id: l.id,
-      tenantId: l.tenant_id,
+      id,
+      tenantId: tid,
       tenantName: tenant?.name ?? '—',
       tenantSlug: tenant?.slug ?? '',
-      name: l.name,
-      address: l.address ?? null,
-      city: l.city ?? null,
-      state: l.state ?? null,
-      zip: l.zip ?? null,
-      phone: l.phone ?? null,
-      email: l.email ?? null,
-      timezone: l.timezone ?? 'America/Chicago',
-      isActive: l.is_active ?? true,
-      stripeStatus: l.stripe_onboarding_status ?? 'not_connected',
-      stripeAccountName: l.stripe_account_name ?? null,
-      memberCount: memberCountByLocation[l.id] ?? 0,
+      name: l.name as string,
+      address: (l.address as string | null) ?? null,
+      city: (l.city as string | null) ?? null,
+      state: (l.state as string | null) ?? null,
+      zip: (l.zip as string | null) ?? null,
+      phone: (l.phone as string | null) ?? null,
+      email: (l.email as string | null) ?? null,
+      timezone: (l.timezone as string | null) ?? 'America/Chicago',
+      isActive: (l.is_active as boolean | null) ?? true,
+      stripeStatus: (l.stripe_onboarding_status as string | null) ?? 'not_connected',
+      stripeAccountName: (l.stripe_account_name as string | null) ?? null,
+      memberCount: memberCountByLocation[id] ?? 0,
       royaltyRate: tenant?.royaltyRate ?? 0.025,
+      processingFeeConfig: tenant?.processingFeeConfig ?? { ...DEFAULT_PROCESSING_FEE_CONFIG },
+      payoutAlertStatus: alertStatus,
+      payoutAlertMessage: (l.stripe_payout_alert_message as string | null) ?? null,
+      openDisputeCount: typeof l.stripe_open_dispute_count === 'number' ? l.stripe_open_dispute_count : 0,
     };
   });
 }
@@ -366,8 +412,16 @@ export async function getHQNetworkKPIs(supabase: SupabaseClient): Promise<HQNetw
 }
 
 export async function getHQLocationRevenue(supabase: SupabaseClient): Promise<HQLocationRevenue[]> {
-  const [locationsRes, tenantsRes, membershipsRes, paymentsRes, familiesRes] = await Promise.all([
-    supabase.from('locations').select('id, tenant_id, name, stripe_onboarding_status'),
+  let locRes = await supabase
+    .from('locations')
+    .select('id, tenant_id, name, stripe_onboarding_status, stripe_payout_alert_status, stripe_payout_alert_message, stripe_open_dispute_count');
+  if (locRes.error) {
+    locRes = await supabase
+      .from('locations')
+      .select('id, tenant_id, name, stripe_onboarding_status') as typeof locRes;
+  }
+
+  const [tenantsRes, membershipsRes, paymentsRes, familiesRes] = await Promise.all([
     supabase.from('tenants').select('id, name, royalty_config'),
     supabase.from('memberships').select('family_id, tenant_id, amount_cents').eq('status', 'active'),
     supabase
@@ -377,6 +431,7 @@ export async function getHQLocationRevenue(supabase: SupabaseClient): Promise<HQ
       .gte('created_at', new Date(Date.now() - 30 * 86_400_000).toISOString()),
     supabase.from('families').select('id, tenant_id, primary_location_id'),
   ]);
+  const locationsRes = locRes;
 
   const tenantMap = new Map<string, { name: string; royaltyRate: number }>();
   for (const t of (tenantsRes.data ?? [])) {
@@ -392,12 +447,13 @@ export async function getHQLocationRevenue(supabase: SupabaseClient): Promise<HQ
     familyTenantMap.set(f.id, f.tenant_id);
   }
 
-  const locations = locationsRes.data ?? [];
+  const locations = (locationsRes.data ?? []) as unknown as Array<Record<string, unknown>>;
   const locationsByTenant = new Map<string, string[]>();
   for (const l of locations) {
-    const existing = locationsByTenant.get(l.tenant_id) ?? [];
-    existing.push(l.id);
-    locationsByTenant.set(l.tenant_id, existing);
+    const tid = l.tenant_id as string;
+    const existing = locationsByTenant.get(tid) ?? [];
+    existing.push(l.id as string);
+    locationsByTenant.set(tid, existing);
   }
 
   // Per-location MRR: attribute membership amount_cents to the family's primary location.
@@ -439,18 +495,23 @@ export async function getHQLocationRevenue(supabase: SupabaseClient): Promise<HQ
   );
 
   return locations.map(l => {
-    const tenant = tenantMap.get(l.tenant_id);
-    const mrr = (mrrByLocation[l.id] ?? 0) / 100;
-    const paid = (paidByLocation[l.id] ?? 0) / 100;
+    const id = l.id as string;
+    const tid = l.tenant_id as string;
+    const tenant = tenantMap.get(tid);
+    const mrr = (mrrByLocation[id] ?? 0) / 100;
+    const paid = (paidByLocation[id] ?? 0) / 100;
     const royaltyRate = tenant?.royaltyRate ?? 0.025;
     return {
-      locationId: l.id,
-      locationName: l.name,
+      locationId: id,
+      locationName: l.name as string,
       tenantName: tenant?.name ?? '—',
       mrr,
       royalty: Math.round(paid * royaltyRate * 100) / 100,
-      stripeStatus: l.stripe_onboarding_status ?? 'not_connected',
-      memberCount: memberCountByLocation[l.id] ?? 0,
+      stripeStatus: (l.stripe_onboarding_status as string | null) ?? 'not_connected',
+      memberCount: memberCountByLocation[id] ?? 0,
+      payoutAlertStatus: ((l.stripe_payout_alert_status as string | null) ?? 'none') as HQLocationRevenue['payoutAlertStatus'],
+      payoutAlertMessage: (l.stripe_payout_alert_message as string | null) ?? null,
+      openDisputeCount: typeof l.stripe_open_dispute_count === 'number' ? l.stripe_open_dispute_count : 0,
     };
   }).sort((a, b) => b.mrr - a.mrr);
 }

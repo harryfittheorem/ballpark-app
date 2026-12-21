@@ -1,5 +1,6 @@
 'use server';
 
+import { bookingDayRange } from '@/lib/calendar/bookingDay';
 import { schedulingActor, requireSchedulingLocation } from '@/lib/scheduling';
 import type { ScheduleBooking } from '@/lib/supabase/ownerQueries';
 import { ageFromDateOfBirth, leadContact, memberContact } from '@/lib/calendar/contact';
@@ -26,7 +27,6 @@ const BOOKING_SELECT = `
   session_types(name, type_category),
   kids(id, first_name, last_name, date_of_birth, families(id, parent_first_name, parent_last_name, parent_phone, parent_email)),
   coaches!bookings_coach_id_fkey(first_name, last_name),
-  actual_coach:coaches!bookings_actual_coach_id_fkey(first_name, last_name),
   booking_series_occurrences(series_id, occurrence_number),
   camp_roster_entries(enrollment_id, camp_event_days(cage_number, camp_events(name)))
 `;
@@ -105,7 +105,6 @@ export async function fetchScheduleRange(
       families: { id: string; parent_first_name: string; parent_last_name: string; parent_phone: string | null; parent_email: string | null } | { id: string; parent_first_name: string; parent_last_name: string; parent_phone: string | null; parent_email: string | null }[] | null;
     } | null;
     coaches: { first_name: string; last_name: string | null } | { first_name: string; last_name: string | null }[] | null;
-    actual_coach: { first_name: string; last_name: string | null } | { first_name: string; last_name: string | null }[] | null;
     booking_series_occurrences: { series_id: string; occurrence_number: number } | { series_id: string; occurrence_number: number }[] | null;
     camp_roster_entries: {
       enrollment_id: string;
@@ -114,6 +113,19 @@ export async function fetchScheduleRange(
   };
   const one = <T,>(value: T | T[] | null | undefined): T | null => Array.isArray(value) ? value[0] ?? null : value ?? null;
   const rows = (bookingRes.data ?? []) as unknown as RawBooking[];
+  // actual_coach_id is not a foreign key on every installation. An embedded
+  // join would reject the entire schedule, even for bookings without a coach.
+  const actualIds = [...new Set(rows.flatMap(row => row.actual_coach_id ? [row.actual_coach_id] : []))];
+  const actualNames = new Map<string, string>();
+  if (actualIds.length) {
+    const coaches = await supabase.from('coaches').select('id, first_name, last_name')
+      .eq('tenant_id', tenantId).in('id', actualIds);
+    if (coaches.error) console.warn('Schedule coach names unavailable', coaches.error.code);
+    for (const coach of coaches.data ?? []) {
+      actualNames.set(coach.id, [coach.first_name, coach.last_name].filter(Boolean).join(' '));
+    }
+  }
+  const locationNames = new Map(locations.map(location => [location.id, location.name]));
   const threadIds = [...new Set(rows.map(row => row.crm_prospect_id).filter((id): id is string => !!id))];
   const appointmentIds = [...new Set(rows.map(row => row.lead_appointment_id).filter((id): id is string => !!id))];
   const threads = new Map<string, { phone: string | null; data: Record<string, unknown> | null }>();
@@ -144,7 +156,6 @@ export async function fetchScheduleRange(
     const kid = one(b.kids);
     const family = one(kid?.families);
     const coach = one(b.coaches);
-    const actualCoach = one(b.actual_coach);
     const st = one(b.session_types);
     const occurrence = one(b.booking_series_occurrences);
     const camp = one(b.camp_roster_entries);
@@ -182,6 +193,7 @@ export async function fetchScheduleRange(
       occurrenceNumber: occurrence?.occurrence_number,
       isCampBooking: !!camp?.enrollment_id,
       locationId:     b.location_id,
+      locationName:   locationNames.get(b.location_id),
       kidName:        contact.title,
       attending:      contact.attending,
       contactPhone:   contact.phone,
@@ -195,7 +207,7 @@ export async function fetchScheduleRange(
       coachId:        b.coach_id ?? null,
       coachName:      coach ? [coach.first_name, coach.last_name].filter(Boolean).join(' ') : '—',
       actualCoachId:  b.actual_coach_id ?? null,
-      actualCoachName: actualCoach ? [actualCoach.first_name, actualCoach.last_name].filter(Boolean).join(' ') : null,
+      actualCoachName: b.actual_coach_id ? actualNames.get(b.actual_coach_id) ?? null : null,
       attendedAt:     b.attended_at ?? null,
       sessionTypeCategory: st?.type_category ?? null,
       scheduledStart: b.scheduled_start,
@@ -243,7 +255,7 @@ async function loadAthleteMembershipMap(
   const map = new Map<string, AthleteMembershipSummary>();
   if (kidIds.length === 0) return map;
 
-  const { data } = await client
+  let res = await client
     .from('memberships')
     .select(
       'id, kid_id, plan_name, plan_type, status, sessions_total, sessions_remaining, sessions_per_week, weekly_sessions_used, weekly_period_start, expires_at, pause_start, pause_end, cancel_effective_at, started_at',
@@ -252,11 +264,21 @@ async function loadAthleteMembershipMap(
     .in('kid_id', kidIds)
     .order('started_at', { ascending: false });
 
+  if (res.error) {
+    res = await client
+      .from('memberships')
+      .select(
+        'id, kid_id, plan_name, plan_type, status, sessions_total, sessions_remaining, sessions_per_week, weekly_sessions_used, weekly_period_start, expires_at, pause_start, pause_end',
+      )
+      .eq('tenant_id', tenantId)
+      .in('kid_id', kidIds) as typeof res;
+  }
+
   const grouped = new Map<string, RawMembershipRow[]>();
-  for (const row of (data ?? []) as unknown as RawMembershipRow[]) {
+  for (const row of (res.data ?? []) as unknown as RawMembershipRow[]) {
     if (!row.kid_id) continue;
     const list = grouped.get(row.kid_id) ?? [];
-    list.push(row);
+    list.push({ ...row, cancel_effective_at: row.cancel_effective_at ?? null, started_at: row.started_at ?? null });
     grouped.set(row.kid_id, list);
   }
 
@@ -348,4 +370,21 @@ export async function searchSchedulingAthletes(
     name: [k.first_name, k.last_name].filter(Boolean).join(' '),
     membership: memberships.get(k.id),
   }));
+}
+
+/** The URL identifies a destination, not a grant. Never switch locations on a GET. */
+export async function fetchBookedDay(locationId: string, day: string, bookingId: string) {
+  const { client, tenantId } = await requireSchedulingLocation(locationId);
+  const { listPortalLocations, readPortalLocation } = await import('@/lib/portalLocations');
+  const location = (await listPortalLocations()).find(item => item.id === locationId);
+  if (!location) throw new Error('Location not authorized.');
+  if (await readPortalLocation() !== locationId) return { kind: 'switch', location } as const;
+  const { data, error } = await client.from('locations').select('timezone').eq('tenant_id', tenantId).eq('id', locationId).maybeSingle();
+  if (error || !data) throw new Error('Location not available.');
+  const zone = data.timezone || 'America/Chicago';
+  const range = bookingDayRange(day, zone);
+  const { bookings } = await fetchScheduleRange(range.start, range.end, locationId);
+  const target = bookings.find(row => row.id === bookingId && row.locationId === locationId && !row.isLead);
+  if (!target) return { kind: 'missing' } as const;
+  return { kind: 'ready', location, zone, bookings, target } as const;
 }

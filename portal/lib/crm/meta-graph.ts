@@ -465,6 +465,7 @@ export class MetaGraphClient {
       "campaign_id",
       "campaign_name",
       "platform",
+      "is_organic",
     ].join(",");
     const res = await this.transport.fetch(
       `${META_GRAPH_BASE}/${encodeURIComponent(leadgenId)}?fields=${fields}`,

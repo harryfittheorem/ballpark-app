@@ -19,7 +19,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { AGENT_CEILING_HEADER, ceilingDenial } from '@/lib/agent/ceiling';
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import { buildEmailSender, renderEmailLayout, resolveEmailBranding, sendResendEmail, type EmailTheme } from '@/lib/email';
 import { validateFutureChargeDate } from '@/lib/futureChargeDate';
 
 export const runtime = 'nodejs';
@@ -49,6 +49,9 @@ async function sendScheduledChargeUpdateEmail(opts: {
   newDate?: string;
   businessName: string;
   replyToEmail: string | null;
+  theme?: EmailTheme | null;
+  logoUrl?: string | null;
+  locationName?: string | null;
 }): Promise<{ ok: boolean; error?: string }> {
   if (!process.env.RESEND_API_KEY) return { ok: true };
 
@@ -78,40 +81,45 @@ async function sendScheduledChargeUpdateEmail(opts: {
       ].join('\n');
 
   const html = opts.action === 'reschedule'
-    ? `
-      <div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;background:#1C1B1A;color:#FAF6E8;border-radius:10px;padding:32px;">
-        <div style="text-align:center;margin-bottom:24px;">
-          <span style="font-size:28px;font-weight:900;letter-spacing:3px;color:#F1E5AD;font-family:Oswald,Impact,sans-serif;">BALLPARK</span>
-        </div>
-        <h1 style="font-size:20px;font-weight:700;color:#F1E5AD;margin:0 0 8px;">Scheduled Payment Moved</h1>
-        <p style="color:#B0ABA8;margin:0 0 20px;">Hi ${opts.parentName}, your upcoming payment for <strong style="color:#FAF6E8;">${opts.planName}</strong> has been moved to a new date.</p>
-        <div style="background:#2D2B2A;border-radius:8px;padding:16px;margin-bottom:16px;">
-          <div style="margin-bottom:10px;">
-            <span style="color:#A8A3A0;font-size:12px;">AMOUNT</span><br/>
-            <strong style="font-size:18px;color:#F1E5AD;">${amountLabel}</strong>
-          </div>
-          <div style="margin-bottom:10px;">
-            <span style="color:#A8A3A0;font-size:12px;">PREVIOUS DATE</span><br/>
-            <span style="font-size:14px;color:#A8A3A0;text-decoration:line-through;">${oldDateStr}</span>
-          </div>
-          <div>
-            <span style="color:#A8A3A0;font-size:12px;">NEW CHARGE DATE</span><br/>
-            <strong style="font-size:15px;color:#FAF6E8;">${newDateStr}</strong>
-          </div>
-        </div>
-        <p style="color:#B0ABA8;font-size:13px;margin:0 0 16px;">Your saved payment card will be charged automatically on ${newDateStr}. Questions? Reply to this email or contact your facility directly.</p>
-        <p style="color:#A8A3A0;font-size:11px;margin:24px 0 0;text-align:center;">${opts.businessName}</p>
-      </div>`
-    : `
-      <div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;background:#1C1B1A;color:#FAF6E8;border-radius:10px;padding:32px;">
-        <div style="text-align:center;margin-bottom:24px;">
-          <span style="font-size:28px;font-weight:900;letter-spacing:3px;color:#F1E5AD;font-family:Oswald,Impact,sans-serif;">BALLPARK</span>
-        </div>
-        <h1 style="font-size:20px;font-weight:700;color:#F1E5AD;margin:0 0 8px;">Scheduled Payment Cancelled</h1>
-        <p style="color:#B0ABA8;margin:0 0 20px;">Hi ${opts.parentName}, your pending scheduled payment of <strong style="color:#FAF6E8;">${amountLabel}</strong> for <strong style="color:#FAF6E8;">${opts.planName}</strong> (previously scheduled for ${oldDateStr}) has been cancelled.</p>
-        <p style="color:#B0ABA8;font-size:13px;margin:0 0 16px;">Your card will not be charged for this item. Questions? Reply to this email or contact your facility directly.</p>
-        <p style="color:#A8A3A0;font-size:11px;margin:24px 0 0;text-align:center;">${opts.businessName}</p>
-      </div>`;
+    ? renderEmailLayout({
+        theme: opts.theme,
+        businessName: opts.businessName,
+        logoUrl: opts.logoUrl,
+        locationName: opts.locationName,
+        eyebrow: 'Scheduled Payment Update',
+        heading: 'Scheduled Payment Moved',
+        paragraphs: [
+          `Hi ${opts.parentName}, your upcoming payment for ${opts.planName} has been moved to a new date.`,
+        ],
+        details: [
+          { label: 'Amount', value: amountLabel, emphasize: true, tone: 'accent' },
+          { label: 'Previous Date', value: oldDateStr, strikethrough: true },
+          { label: 'New Charge Date', value: newDateStr, emphasize: true },
+        ],
+        callout: {
+          text: `Your saved payment card will be charged automatically on ${newDateStr}.`,
+          tone: 'info',
+        },
+        footerNote: `Questions? Reply to this email or contact ${opts.businessName} directly.`,
+      })
+    : renderEmailLayout({
+        theme: opts.theme,
+        businessName: opts.businessName,
+        logoUrl: opts.logoUrl,
+        locationName: opts.locationName,
+        eyebrow: 'Scheduled Payment Update',
+        heading: 'Scheduled Payment Cancelled',
+        paragraphs: [
+          `Hi ${opts.parentName}, your pending scheduled payment of ${amountLabel} for ${opts.planName} (previously scheduled for ${oldDateStr}) has been cancelled.`,
+          'Your card will not be charged for this item.',
+        ],
+        details: [
+          { label: 'Plan', value: opts.planName },
+          { label: 'Cancelled Amount', value: amountLabel, strikethrough: true },
+          { label: 'Previous Due Date', value: oldDateStr },
+        ],
+        footerNote: `Questions? Reply to this email or contact ${opts.businessName} directly.`,
+      });
 
   const sender = buildEmailSender({ businessName: opts.businessName, replyToEmail: opts.replyToEmail });
   return sendResendEmail({
@@ -267,6 +275,12 @@ export async function PATCH(
   }
 
   if (fam.parent_email) {
+    const branding = await resolveEmailBranding(supabase, {
+      tenantId,
+      locationId: fam.primary_location_id,
+      businessNameOverride: tenant?.name ?? 'Your facility',
+      replyToEmailOverride: locationReplyToEmail,
+    });
     const emailResult = await sendScheduledChargeUpdateEmail({
       toEmail: fam.parent_email,
       parentName: [fam.parent_first_name, fam.parent_last_name].filter(Boolean).join(' ') || 'there',
@@ -275,8 +289,11 @@ export async function PATCH(
       action: rawAction,
       oldDate,
       newDate: validatedNewDate ?? undefined,
-      businessName: tenant?.name ?? 'Your facility',
+      businessName: branding.businessName,
       replyToEmail: locationReplyToEmail,
+      theme: branding.theme,
+      logoUrl: branding.logoUrl,
+      locationName: branding.locationName,
     }).catch(e => ({ ok: false, error: e instanceof Error ? e.message : String(e) }));
 
     if (!emailResult.ok) {

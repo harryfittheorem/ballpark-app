@@ -24,19 +24,23 @@ import { useToast } from '@/components/ui';
 import { useAssignment } from '@/hooks/useAssignment';
 import { useReviewAssignment } from '@/hooks/useReviewAssignment';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
-import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
+import { CoachBackBar } from '@/screens/Coach/CoachBackBar';
+import { fontFamilies, fontSizes, radius, spacing } from '@/theme';
+import { ownerLight } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { errorMessage } from '@/utils/error';
 
 type Route = CoachInboxStackScreenProps<'ReviewAssignment'>['route'];
 type Nav = CoachInboxStackScreenProps<'ReviewAssignment'>['navigation'];
 
 export default function ReviewAssignmentScreen() {
+  const palette = useOwnerPalette();
   const route = useRoute<Route>();
   const navigation = useNavigation<Nav>();
   const { showToast } = useToast();
   const { assignmentId } = route.params;
 
-  const { data: assignment, isPending } = useAssignment(assignmentId);
+  const { data: assignment, isLoading } = useAssignment(assignmentId);
   const review = useReviewAssignment();
 
   const [rating, setRating] = useState(0);
@@ -57,11 +61,12 @@ export default function ReviewAssignmentScreen() {
     }
   };
 
-  if (isPending) {
+  if (isLoading) {
     return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: palette.canvas }]} edges={['top', 'bottom']}>
+        <CoachBackBar label="Back" title="Review" onBack={() => navigation.goBack()} />
         <View style={styles.centered}>
-          <ActivityIndicator color={colors.gold} size="large" />
+          <ActivityIndicator color={palette.gold} size="large" />
         </View>
       </SafeAreaView>
     );
@@ -69,9 +74,10 @@ export default function ReviewAssignmentScreen() {
 
   if (!assignment) {
     return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: palette.canvas }]} edges={['top', 'bottom']}>
+        <CoachBackBar label="Back" title="Review" onBack={() => navigation.goBack()} />
         <View style={styles.centered}>
-          <Text style={styles.errorTitle}>Drill not found</Text>
+          <Text style={[styles.errorTitle, { color: palette.danger }]}>Drill not found</Text>
           <Button label="Back" variant="secondary" onPress={() => navigation.goBack()} />
         </View>
       </SafeAreaView>
@@ -81,18 +87,19 @@ export default function ReviewAssignmentScreen() {
   const blocked = assignment.status !== 'submitted';
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: palette.canvas }]} edges={['top', 'bottom']} testID="review-assignment-screen">
+      <CoachBackBar label="Back" title="Review" onBack={() => navigation.goBack()} />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <Text style={styles.eyebrow}>
+          <Text style={[styles.eyebrow, { color: palette.gold }]}>
             {assignment.kid ? `${assignment.kid.first_name} ${assignment.kid.last_name}` : 'Kid'}
           </Text>
-          <Text style={styles.title}>{assignment.title}</Text>
+          <Text style={[styles.title, { color: palette.ink }]}>{assignment.title}</Text>
           {assignment.description ? (
-            <Text style={styles.description}>{assignment.description}</Text>
+            <Text style={[styles.description, { color: palette.secondary }]}>{assignment.description}</Text>
           ) : null}
 
           {blocked ? (
@@ -103,7 +110,7 @@ export default function ReviewAssignmentScreen() {
             </View>
           ) : (
             <>
-              <Text style={styles.sectionLabel}>Rating</Text>
+              <Text style={[styles.sectionLabel, { color: palette.gold }]}>Rating</Text>
               <View style={styles.starsRow}>
                 {[1, 2, 3, 4, 5].map((n) => {
                   const filled = n <= rating;
@@ -117,8 +124,8 @@ export default function ReviewAssignmentScreen() {
                     >
                       <Star
                         size={36}
-                        color={colors.gold}
-                        fill={filled ? colors.gold : 'transparent'}
+                        color={palette.gold}
+                        fill={filled ? palette.gold : 'transparent'}
                       />
                     </TouchableOpacity>
                   );
@@ -161,7 +168,7 @@ export default function ReviewAssignmentScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.darkest },
+  safe: { flex: 1 },
   scroll: { padding: spacing['3xl'], paddingBottom: spacing['6xl'] },
   centered: {
     flex: 1,
@@ -172,30 +179,28 @@ const styles = StyleSheet.create({
   eyebrow: {
     fontFamily: fontFamilies.oswaldBold,
     fontSize: fontSizes.sm,
-    color: colors.gold,
+    color: ownerLight.gold,
     textTransform: 'uppercase',
-    letterSpacing: tracking.wider,
     marginBottom: spacing.xs,
   },
   title: {
     fontFamily: fontFamilies.oswaldBold,
     fontSize: fontSizes['2xl'],
-    color: colors.textOnDark,
+    color: ownerLight.ink,
     marginBottom: spacing.lg,
   },
   description: {
     fontFamily: fontFamilies.interRegular,
     fontSize: fontSizes.md,
-    color: colors.textLight,
+    color: ownerLight.secondary,
     lineHeight: fontSizes.md * 1.5,
     marginBottom: spacing['3xl'],
   },
   sectionLabel: {
     fontFamily: fontFamilies.oswaldBold,
     fontSize: fontSizes.sm,
-    color: colors.gold,
+    color: ownerLight.gold,
     textTransform: 'uppercase',
-    letterSpacing: tracking.wider,
     marginBottom: spacing.lg,
   },
   starsRow: {
@@ -209,24 +214,24 @@ const styles = StyleSheet.create({
   blockedCard: {
     padding: spacing['2xl'],
     borderRadius: radius['2xl'],
-    backgroundColor: colors.darker,
+    backgroundColor: ownerLight.card,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: ownerLight.hairline,
   },
   blockedText: {
     fontFamily: fontFamilies.interMedium,
     fontSize: fontSizes.md,
-    color: colors.textLight,
+    color: ownerLight.secondary,
     textAlign: 'center',
   },
   errorTitle: {
     fontFamily: fontFamilies.oswaldBold,
     fontSize: fontSizes.xl,
-    color: colors.danger,
+    color: ownerLight.danger,
     marginBottom: spacing.lg,
   },
   errorMsg: {
-    color: colors.danger,
+    color: ownerLight.danger,
     fontFamily: fontFamilies.interMedium,
     fontSize: fontSizes.md,
     marginVertical: spacing.lg,

@@ -22,7 +22,12 @@
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
+import {
+  buildEmailSender,
+  renderEmailLayout,
+  resolveEmailBranding,
+  sendResendEmail as sendBrandedEmail,
+} from '../_shared/email.ts';
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -161,14 +166,11 @@ serve(async (req) => {
   const sessionName = stRow?.name ?? "session";
   const sessionTime = formatTime(entry.scheduled_start);
 
-  let businessName: string | null = null;
-  let replyToEmail: string | null = null;
-  const { data: tenantRow } = await adminClient.from("tenants").select("name").eq("id", tenantId).maybeSingle();
-  businessName = (tenantRow as { name?: string } | null)?.name ?? null;
-  if (familyRow?.primary_location_id) {
-    const { data: locRow } = await adminClient.from("locations").select("email").eq("id", familyRow.primary_location_id).maybeSingle();
-    replyToEmail = (locRow as { email?: string | null } | null)?.email ?? null;
-  }
+  const branding = await resolveEmailBranding(adminClient, {
+    tenantId,
+    locationId: familyRow?.primary_location_id ?? null,
+    fallbackBusinessName: "Clubhouse",
+  });
 
   // ── Best-effort: push + email ──────────────────────────────────────────────
   const results = await Promise.allSettled([
@@ -199,29 +201,35 @@ serve(async (req) => {
     // Email
     parentEmail && RESEND_API_KEY
       ? (async () => {
-          const emailHtml = `
-<!DOCTYPE html>
-<html>
-<body style="font-family: sans-serif; background: #0e0e0e; color: #f5f5f5; padding: 32px;">
-  <div style="max-width: 480px; margin: 0 auto; background: #1a1a1a; border-radius: 12px; padding: 32px; border: 1px solid #333;">
-    <h2 style="color: #f1e5ad; margin-top: 0;">A spot opened up! 🎉</h2>
-    <p>${escapeHtml(kidFirst)} is next on the waitlist for:</p>
-    <p style="font-size: 18px; font-weight: bold; color: #f1e5ad;">
-      ${escapeHtml(sessionName)}<br>
-      <span style="font-size: 14px; font-weight: normal; color: #aaa;">${escapeHtml(sessionTime)}</span>
-    </p>
-    <p>You have <strong style="color: #f1e5ad;">2 hours</strong> to claim this spot before it moves to the next family.</p>
-    <p>Open the Ballpark app to claim your spot.</p>
-    <p style="font-size: 12px; color: #666;">This notification was sent because your family is on the waitlist. If you no longer need the spot, you can leave the waitlist in the app.</p>
-  </div>
-</body>
-</html>`;
+          const emailHtml = renderEmailLayout({
+            theme: branding.theme,
+            businessName: branding.businessName,
+            logoUrl: branding.logoUrl,
+            locationName: branding.locationName,
+            eyebrow: "Waitlist Spot Available",
+            heading: "A spot opened up!",
+            paragraphs: [
+              `${kidFirst} is next on the waitlist for an open session:`,
+            ],
+            details: [
+              { label: "Athlete", value: kidFirst },
+              { label: "Session", value: sessionName, tone: "accent" },
+              { label: "When", value: sessionTime, emphasize: true },
+              { label: "Claim Window", value: `${CLAIM_WINDOW_HOURS} hours`, tone: "warning" },
+            ],
+            callout: {
+              title: "Act Quickly",
+              text: `You have ${CLAIM_WINDOW_HOURS} hours to claim this spot in the mobile app before it moves to the next family.`,
+              tone: "warning",
+            },
+            footerNote: `Sent because your family is on the waitlist at ${branding.businessName}. Leave the waitlist anytime in the app.`,
+          });
 
-          const sender = buildEmailSender({ businessName, replyToEmail });
+          const sender = buildEmailSender({ businessName: branding.businessName, replyToEmail: branding.replyToEmail });
           const result = await sendBrandedEmail({
             to: parentEmail,
             subject: `Spot available! Claim ${sessionName} for ${kidFirst}`,
-            text: `Spot available! Claim ${sessionName} for ${kidFirst}`,
+            text: `A spot opened up for ${kidFirst}: ${sessionName} on ${sessionTime}. You have ${CLAIM_WINDOW_HOURS} hours to claim this spot in the app.`,
             html: emailHtml,
             ...sender,
           });

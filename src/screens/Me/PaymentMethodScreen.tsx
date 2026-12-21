@@ -325,6 +325,10 @@ export default function PaymentMethodScreen({ navigation }: Props) {
         setPhase('success');
         // Refresh membership in background — clears payment_failed_at banner.
         void refreshMembership();
+        // Refresh booking eligibility and active membership caches so the Book
+        // tab unlocks immediately once payment recovers.
+        void queryClient.invalidateQueries({ queryKey: ['booking_eligibility'] });
+        void queryClient.invalidateQueries({ queryKey: ['active_membership'] });
         // Invalidate the family query so ProfileScreen's card row shows the
         // new card details immediately without requiring the parent to leave
         // and return to the Me tab.
@@ -342,7 +346,7 @@ export default function PaymentMethodScreen({ navigation }: Props) {
       });
 
     return () => { mounted = false; };
-  }, [phase, refreshMembership]);
+  }, [phase, refreshMembership, queryClient, user?.id]);
 
   // ── Loading ───────────────────────────────────────────────────────────────
   if (phase === 'loading') {
@@ -361,7 +365,7 @@ export default function PaymentMethodScreen({ navigation }: Props) {
       <SafeAreaView style={styles.safe} edges={['bottom']}>
         <StripeProvider
           publishableKey={STRIPE_PUBLISHABLE_KEY}
-          stripeAccountId={setupData.stripeAccountId}
+          stripeAccountId={setupData.stripeAccountId || undefined}
         >
           <PaymentSheetPresenter
             setup={setupData}

@@ -1,13 +1,13 @@
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
-import { PacksContent } from './PacksContent';
+import { PacksContent, type PackAthleteOption } from './PacksContent';
 import type { SessionPackRow } from '@/lib/sessionPacksUtils';
 
 export default async function PacksPage() {
   const { tenantId } = await requireOwnerContext();
   const supabase = createServiceClient();
 
-  const [packsRes, typesRes, bookingsRes] = await Promise.all([
+  const [packsRes, typesRes, bookingsRes, athletesRes] = await Promise.all([
     supabase
       .from('memberships')
       .select(`
@@ -31,6 +31,15 @@ export default async function PacksPage() {
       .eq('tenant_id', tenantId)
       .eq('status', 'completed')
       .order('scheduled_start', { ascending: false })
+      .limit(1000),
+    supabase
+      .from('kids')
+      .select(`
+        id, first_name, last_name, family_id,
+        families!inner(parent_first_name, parent_last_name, parent_email, parent_phone, tenant_id)
+      `)
+      .eq('families.tenant_id', tenantId)
+      .order('first_name', { ascending: true })
       .limit(1000),
   ]);
 
@@ -80,7 +89,29 @@ export default async function PacksPage() {
     durationMinutes: t.duration_minutes, basePriceCents: t.base_price_cents,
   }));
 
+  type AthleteQueryRow = {
+    id: string;
+    first_name: string;
+    last_name: string | null;
+    family_id: string;
+    families: {
+      parent_first_name: string;
+      parent_last_name: string | null;
+      parent_email: string;
+      parent_phone: string | null;
+    };
+  };
+
+  const athletes: PackAthleteOption[] = ((athletesRes.data ?? []) as unknown as AthleteQueryRow[]).map(a => ({
+    kidId: a.id,
+    familyId: a.family_id,
+    athleteName: [a.first_name, a.last_name].filter(Boolean).join(' '),
+    parentName: [a.families.parent_first_name, a.families.parent_last_name].filter(Boolean).join(' '),
+    parentEmail: a.families.parent_email,
+    parentPhone: a.families.parent_phone ?? null,
+  }));
+
   const loadError = packsRes.error ? 'Unable to load session packs right now. Please retry.' : null;
 
-  return <PacksContent packs={packs} sessionTypes={sessionTypes} tenantId={tenantId} initialError={loadError} />;
+  return <PacksContent packs={packs} sessionTypes={sessionTypes} athletes={athletes} tenantId={tenantId} initialError={loadError} />;
 }

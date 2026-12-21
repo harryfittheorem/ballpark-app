@@ -92,6 +92,8 @@ const DETAIL_LABELS: Record<string, string> = {
   source_workflow_name: "Source workflow",
   target_workflow_name: "Target workflow",
   branch_name: "Branch path taken",
+  outcome: "Branch outcome",
+  step_id: "Step ID",
   evaluation_summary: "Condition evaluation",
   contact_tags: "Contact tags evaluated",
   expected_tags: "Expected tags",
@@ -101,6 +103,16 @@ const DETAIL_LABELS: Record<string, string> = {
   deferred_by_window: "Deferred to advance window",
   rendered_subject: "Email subject",
   rendered_body: "Message content",
+  recipient_phone: "Recipient number",
+  matched_contact: "Matched contact",
+  contact_fallback: 'Used "there" fallback',
+  delivery_status: "Delivery status",
+  provider_sid: "Provider SID",
+  warnings: "Warnings",
+  blocked_reasons: "Blocked reason(s)",
+  media_count: "Attachments",
+  inbound_body: "Inbound reply",
+  replied_to_workflow_id: "Replied-to workflow ID",
   skip_reason: "Skip / block reason",
   attempt_id: "Delivery attempt ID",
   channel: "Notification channel",
@@ -247,6 +259,7 @@ export default function WorkflowExecutionLogsTab({
       "advance_window",
       "time_window",
       "trigger_payload",
+      "matched_thread_id",
     ]);
     for (const [k, v] of Object.entries(raw)) {
       if (hiddenKeys.has(k) || v === null || v === undefined || v === "") continue;
@@ -544,6 +557,11 @@ export default function WorkflowExecutionLogsTab({
                       <div className="cg-pathway-step-foot">
                         <span className="cg-pathway-date">
                           {formatPathwayDateTime(step.executedOn, timezone)}
+                          {step.stepId && (
+                            <span className="cg-pathway-step-id" style={{ marginLeft: 8, opacity: 0.7, fontFamily: "monospace", fontSize: 11 }}>
+                              ID: {step.stepId}
+                            </span>
+                          )}
                         </span>
                         <div className="cg-pathway-row-actions">
                           <button
@@ -609,6 +627,11 @@ export default function WorkflowExecutionLogsTab({
                         </span>
                         {row.result && row.result !== row.status && (
                           <small className="cg-pathway-outcome-hint">{row.result}</small>
+                        )}
+                        {row.stepId && (
+                          <small className="cg-pathway-step-id" style={{ opacity: 0.7, fontFamily: "monospace", fontSize: 11 }}>
+                            Step ID: {row.stepId}
+                          </small>
                         )}
                       </div>
                     </td>
@@ -741,6 +764,12 @@ export default function WorkflowExecutionLogsTab({
                 <dt>Step type</dt>
                 <dd>{friendlyStepTypeLabel(selectedRow.actionType)}</dd>
               </div>
+              {selectedRow.stepId && (
+                <div>
+                  <dt>Step ID</dt>
+                  <dd style={{ fontFamily: "monospace", fontSize: 12 }}>{selectedRow.stepId}</dd>
+                </div>
+              )}
               <div>
                 <dt>Executed on</dt>
                 <dd>{formatPathwayDateTime(selectedRow.executedOn, timezone)}</dd>

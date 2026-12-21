@@ -2,7 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, CheckCircle2, ShieldCheck } from "lucide-react";
-import type { LeadFormField, LeadFormSurface, PublicLeadFormSafeView } from "@/lib/crm/forms-types";
+import {
+  parseAllowlistedTrackingParams,
+  sanitizeLeadAttribution,
+  sanitizeTrackingUrl,
+  TRACKING_STORAGE_KEY,
+} from "@/lib/crm/attribution";
+import type { LeadAttribution, LeadFormField, LeadFormSurface, PublicLeadFormSafeView } from "@/lib/crm/forms-types";
 
 interface PublicLeadFormClientProps {
   form: PublicLeadFormSafeView;
@@ -39,6 +45,50 @@ export default function PublicLeadFormClient({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<{ title: string; message: string; redirectUrl?: string | null } | null>(null);
+  const [parentAttribution, setParentAttribution] = useState<Partial<LeadAttribution> | null>(null);
+  const [isTestMode, setIsTestMode] = useState(false);
+
+  // Capture allowlisted tracking parameters from parent page (when embedded cross-origin)
+  // or persist across landing pages via sessionStorage (when hosted).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    setIsTestMode(params.get("test") === "1");
+
+    const ownTracking = parseAllowlistedTrackingParams(params);
+    if (Object.keys(ownTracking).length > 0) {
+      try {
+        const existingRaw = window.sessionStorage.getItem(TRACKING_STORAGE_KEY);
+        const existing = existingRaw ? (JSON.parse(existingRaw) as Partial<LeadAttribution>) : {};
+        window.sessionStorage.setItem(
+          TRACKING_STORAGE_KEY,
+          JSON.stringify({
+            ...existing,
+            ...ownTracking,
+            landing_page: sanitizeTrackingUrl(window.location.href),
+          })
+        );
+      } catch {
+        // Ignore storage errors in privacy-restricted frames.
+      }
+    }
+
+    if (window.parent && window.parent !== window) {
+      const handleMessage = (event: MessageEvent) => {
+        if (event.source !== window.parent) return;
+        const data = event.data as { type?: string; slug?: string; attribution?: Record<string, unknown> } | null;
+        if (!data || data.type !== "clubhouse:form:attribution") return;
+        if (data.slug && data.slug !== form.slug) return;
+        if (data.attribution && typeof data.attribution === "object") {
+          setParentAttribution(sanitizeLeadAttribution(data.attribution));
+        }
+      };
+      window.addEventListener("message", handleMessage);
+      window.parent.postMessage({ type: "clubhouse:form:ready", slug: form.slug }, "*");
+      return () => window.removeEventListener("message", handleMessage);
+    }
+    return undefined;
+  }, [form.slug]);
 
   // Auto-resize embedded iframe via postMessage
   useEffect(() => {
@@ -87,19 +137,41 @@ export default function PublicLeadFormClient({
     }
 
     const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : new URLSearchParams();
-    const attribution = {
-      utm_source: params.get("utm_source") || undefined,
-      utm_medium: params.get("utm_medium") || undefined,
-      utm_campaign: params.get("utm_campaign") || undefined,
-      utm_term: params.get("utm_term") || undefined,
-      utm_content: params.get("utm_content") || undefined,
-      referrer: typeof document !== "undefined" ? document.referrer || undefined : undefined,
-      page_url: typeof window !== "undefined" ? window.location.href : undefined,
-    };
+    const ownTracking = parseAllowlistedTrackingParams(params);
+    let storedTracking: Partial<LeadAttribution> = {};
+    if (typeof window !== "undefined") {
+      try {
+        const raw = window.sessionStorage.getItem(TRACKING_STORAGE_KEY);
+        if (raw) storedTracking = sanitizeLeadAttribution(JSON.parse(raw) as Record<string, unknown>);
+      } catch {
+        storedTracking = {};
+      }
+    }
+    const sanitizedSelfUrl = typeof window !== "undefined" ? sanitizeTrackingUrl(window.location.href) : undefined;
+    const sanitizedReferrer = typeof document !== "undefined" ? sanitizeTrackingUrl(document.referrer) : undefined;
+    // Parent-page tracking (received via postMessage in cross-origin embed) takes precedence over the iframe's own URL.
+    const attribution: LeadAttribution = sanitizeLeadAttribution({
+      ...storedTracking,
+      ...ownTracking,
+      referrer: sanitizedReferrer,
+      landing_page: sanitizedSelfUrl,
+      page_url: sanitizedSelfUrl,
+      ...(parentAttribution || {}),
+      form_id: form.id,
+      form_slug: form.slug,
+      form_name: form.name,
+      capture_surface: embedded ? "embedded" : "hosted",
+      submitted_at: new Date().toISOString(),
+      ...(isTestMode ? { is_test: true } : {}),
+    });
 
     try {
+      const qs = new URLSearchParams();
+      if (preview) qs.set("preview", "1");
+      if (isTestMode) qs.set("test", "1");
+      const querySuffix = qs.size > 0 ? `?${qs.toString()}` : "";
       const res = await fetch(
-        `/api/crm/forms/public/${encodeURIComponent(form.slug)}${preview ? "?preview=1" : ""}`,
+        `/api/crm/forms/public/${encodeURIComponent(form.slug)}${querySuffix}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -364,6 +436,24 @@ export default function PublicLeadFormClient({
           <p style={{ fontSize: 13, color: surfaceStyles.muted, margin: "8px 0 0", lineHeight: 1.5 }}>
             {form.subheadline}
           </p>
+        )}
+
+        {isTestMode && (
+          <div
+            role="status"
+            style={{
+              marginTop: 12,
+              padding: "8px 12px",
+              borderRadius: 10,
+              border: "1px solid rgba(240,184,108,0.45)",
+              background: "rgba(240,184,108,0.12)",
+              color: "#f0b86c",
+              fontSize: 12,
+              lineHeight: 1.45,
+            }}
+          >
+            <strong>Test verification mode:</strong> Submissions here verify CRM attribution and contact capture, and are automatically excluded from ROAS reporting.
+          </div>
         )}
 
         {done ? (

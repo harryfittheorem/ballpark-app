@@ -19,7 +19,7 @@ export function parentNames(value: string): { first: string; last: string } {
 }
 
 export const CHECKOUT_AGE_MISSING =
-  'Add the athlete’s age after their name, like Lucas · 11. Nothing was texted and the waiver was not signed.';
+  'Add the athlete’s birthday before texting the checkout link. Nothing was texted and the waiver was not signed.';
 
 export function textCheckoutOutcome(sent: {
   status: number;

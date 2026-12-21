@@ -65,14 +65,14 @@ export default async function EditMembershipPlanPage({
   return (
     <StaffPage>
       <StaffPageHeader
-        back={{ href: "/admin/memberships/plans", label: "Back to plans" }}
+        back={{ href: "/admin/memberships/plans?view=upgrades", label: "Back to plans" }}
         eyebrow={row.name}
         title="Edit Plan"
         description={
           <>
             Update the name, type, price, description, display order, or weekly
             session allowance. Active/inactive status is toggled from the{" "}
-            <Link href="/admin/memberships/plans" className="text-gold underline-offset-4 hover:underline">
+            <Link href="/admin/memberships/plans?view=upgrades" className="text-gold underline-offset-4 hover:underline">
               plans list
             </Link>
             .

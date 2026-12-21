@@ -87,9 +87,11 @@ interface KPICardProps {
 const metricDescriptions: Record<string, string> = {
   'MRR': 'Monthly recurring revenue. Reporting period: current calendar month as of today. When Stripe is connected, this comes live from active Stripe subscriptions (EFT members only). When not connected, it is calculated from the most recent billing events in the database. Not a bank payout, cash balance, or guarantee of future collections.',
   'Collected Today': 'Recorded paid payments processed today. Click to inspect today’s transactions in Billing.',
-  'Collected (MTD)': 'Recorded collections since the start of the current month. Open transaction history to inspect individual payments.',
+  'Collected (MTD)': 'Gross recorded paid payments collected since the start of the current calendar month. Click to open the Collected Payments drawer.',
+  'Refunded (MTD)': 'Total full and partial refunds recorded since the start of the current calendar month. Click to open the Refunded Transactions drawer.',
+  'Net Collected (MTD)': 'Net collections for the current calendar month: Gross Collected (MTD) minus Refunds (MTD) and Active or Lost Disputes (MTD). Won disputes are excluded. Click to open the reconciliation breakdown.',
   'Auto-Pay Rate': 'Percentage of scheduled EFT (auto-pay) charges that collected successfully this month. Calculated as: successful charges ÷ total attempted charges × 100. A failed charge that is retried counts each attempt separately. Does not include one-time card charges or pack purchases.',
-  'Past Due': 'Outstanding failed payments in the existing billing report. Open Failed Payments to review available recovery actions.',
+  'Past Due': 'Outstanding failed and overdue payment balances awaiting recovery. Click to open the Outstanding Payments drawer.',
   'Revenue Today': 'Scheduled base value of confirmed and completed sessions today, not cash collected today.',
   "Today's Sessions": "Bookings scheduled for today, including cancelled sessions and no-shows. Open the schedule for each booking's status.",
   'Active Members': 'Current active membership summary for this view; Today counts distinct families with active memberships.',
@@ -114,6 +116,22 @@ const metricDescriptions: Record<string, string> = {
   'Clicks': 'Inline link clicks reported by Meta for this account and window. Missing clicks are unavailable, not zero.',
   'Reach': 'Unique accounts reached for this exact window. Reach is never added across days, campaigns, or ads.',
   'Frequency': 'Impressions divided by reach for this same window. Unavailable when reach is unavailable.',
+  'Ad Spend': 'Total Meta ad spend across all active ads in the selected date window, including ads with zero conversions.',
+  'Leads': 'Unique CRM leads captured in the selected date window and attributed to Meta ads. Meta-reported lead actions are shown separately for comparison.',
+  'New Customers': 'Distinct new paying customers acquired from leads captured in this date window. Pre-existing paying customers are excluded.',
+  'Conversion Rate': 'Percentage of attributed CRM leads from this cohort that became paying customers.',
+  'ROAS': 'Return on ad spend: total net revenue collected from this lead cohort divided by total ad spend. Initial revenue is counted once; leads stay in their capture cohort even when they pay later.',
+  'Initial Revenue': 'Net upfront revenue collected on first payment from new customers in this lead cohort, after refunds and disputes.',
+  'Revenue / Customer (LTV)': 'Realized lifetime value to date: total net revenue collected divided by new paying customers in this cohort.',
+  'Acquisition Cost (CAC)': 'Customer acquisition cost: total ad spend divided by new paying customers in this cohort.',
+  'Median Speed to Lead': 'Median time from lead capture to the first outbound phone call. Uses median so a single late call does not skew the number.',
+  'Called in < 5 Min': 'Share of evaluated leads that received their first outbound call within 5 minutes of capture.',
+  'First Human Touch': 'Median time from lead capture to the first outbound call or manual staff SMS, excluding automated workflow texts.',
+  'First Automated SMS': 'Median time from lead capture to the first automated workflow SMS, tracked separately from human outreach.',
+  'Leads Called': 'Percentage of leads in this cohort that received at least one outbound phone call.',
+  'Answer Rate': 'Percentage of outbound calls where the lead answered and connected.',
+  'Avg. Attempts (Unbooked)': 'Average number of outbound calls placed to leads that have not booked an appointment yet.',
+  'Avg. Call Duration': 'Average duration of connected outbound calls with leads in this cohort.',
 };
 
 export function KPICard({ label, value, unit, delta, deltaLabel, deltaInvert = false, icon: Icon, color = 'default', href, onClick, active = false }: KPICardProps) {
@@ -592,6 +610,7 @@ export function OOverlay({ open = true, children, zIndex = 200, variant = 'modal
   variant?: 'modal' | 'drawer';
   onClick?: React.MouseEventHandler<HTMLDivElement>;
   role?: string;
+  'aria-hidden'?: boolean | 'true' | 'false';
   'aria-modal'?: boolean | 'true' | 'false';
   'aria-label'?: string;
   'aria-labelledby'?: string;

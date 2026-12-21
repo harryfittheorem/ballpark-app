@@ -47,6 +47,7 @@ import {
   type LeadFormTemplate,
   type LeadFormsSnapshot,
 } from "@/lib/crm/forms-types";
+import { META_DYNAMIC_URL_PARAMS } from "@/lib/crm/attribution";
 import type { MetaLeadAdsSnapshot } from "@/lib/crm/meta-lead-ads-types";
 import { generateQrSvg } from "@/lib/crm/qr-svg";
 import { readJsonResponse } from "@/lib/crm/safe-json";
@@ -389,9 +390,22 @@ export default function CRMLeadCaptureStudio({
     const qs = preview ? "?preview=1" : "";
     const directUrl = `${origin}/forms/${embedForm.slug}${qs}`;
     const iframeUrl = `${origin}/forms/${embedForm.slug}?embed=1${preview ? "&preview=1" : ""}`;
-    const snippet = `<iframe src="${iframeUrl}" style="width:100%;border:0;min-height:560px" title="${embedForm.name.replace(/"/g, "&quot;")}" loading="lazy"></iframe>\n<script src="${origin}/embed/auto-resize.js" async></script>`;
+    const snippet = `<iframe src="${iframeUrl}" data-clubhouse-form="${embedForm.slug}" style="width:100%;border:0;min-height:560px" title="${embedForm.name.replace(/"/g, "&quot;")}" loading="lazy"></iframe>\n<script src="${origin}/embed/auto-resize.js" async></script>`;
+    const testVerifyParams = new URLSearchParams({
+      ...(preview ? { preview: "1" } : {}),
+      test: "1",
+      utm_source: "meta",
+      utm_medium: "paid_social",
+      utm_campaign: "Test_Verification_Campaign",
+      utm_term: "Test_Ad_Set",
+      utm_content: "Test_Ad",
+      fb_campaign_id: "120200000001",
+      fb_adset_id: "120200000002",
+      fb_ad_id: "120200000003",
+    });
+    const testVerifyUrl = `${origin}/forms/${embedForm.slug}?${testVerifyParams.toString()}`;
     const qrSvg = generateQrSvg(directUrl, { size: 220 });
-    return { directUrl, iframeUrl, snippet, qrSvg };
+    return { directUrl, iframeUrl, snippet, testVerifyUrl, qrSvg };
   }, [embedForm, origin, preview]);
 
   const downloadQrSvg = () => {
@@ -2036,7 +2050,7 @@ export default function CRMLeadCaptureStudio({
 
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12, fontWeight: 700 }}>
-                <span>Auto-Resizing Iframe Snippet</span>
+                <span>Auto-Resizing &amp; Attribution-Aware Embed Snippet</span>
                 <button
                   type="button"
                   onClick={() => void copyText("iframe", embedInfo.snippet)}
@@ -2062,6 +2076,55 @@ export default function CRMLeadCaptureStudio({
               >
                 {embedInfo.snippet}
               </pre>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12, fontWeight: 700 }}>
+                <span>Meta Dynamic URL Parameters (Paste in Ads Manager → URL Parameters)</span>
+                <button
+                  type="button"
+                  onClick={() => void copyText("meta_params", META_DYNAMIC_URL_PARAMS)}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "none", border: 0, color: "var(--lcs-accent)", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
+                >
+                  {copiedKey === "meta_params" ? <Check size={13} /> : <Copy size={13} />}
+                  {copiedKey === "meta_params" ? "Copied" : "Copy Parameters"}
+                </button>
+              </div>
+              <pre
+                style={{
+                  margin: 0,
+                  padding: 10,
+                  borderRadius: 10,
+                  border: "1px solid var(--lcs-border)",
+                  background: "var(--lcs-surface-1)",
+                  color: "var(--lcs-text-2)",
+                  fontSize: 11,
+                  overflowX: "auto",
+                  whiteSpace: "pre-wrap",
+                  wordBreak: "break-all",
+                }}
+              >
+                {META_DYNAMIC_URL_PARAMS}
+              </pre>
+              <div style={{ fontSize: 11, color: "var(--lcs-text-2)", lineHeight: 1.5 }}>
+                <strong>Existing installations &amp; multi-page websites:</strong> Include <code>&lt;script src=&quot;{origin}/embed/auto-resize.js&quot; async&gt;&lt;/script&gt;</code> on your landing pages and embed pages. It captures allowlisted UTMs and Meta IDs on landing, preserves them across pages in <code>sessionStorage</code>, and forwards only sanitized tracking fields (never arbitrary query strings or personal data) into the cross-origin iframe.
+              </div>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "10px 12px", borderRadius: 10, border: "1px solid var(--lcs-border)", background: "var(--lcs-surface-1)" }}>
+              <div style={{ fontSize: 12, color: "var(--lcs-text-2)", lineHeight: 1.4 }}>
+                <strong style={{ color: "var(--lcs-text-1)" }}>Verify attribution without counting in ROAS</strong>
+                <div>Opens this form in test mode with sample Meta parameters so you can check the contact&apos;s attribution history safely.</div>
+              </div>
+              <a
+                href={embedInfo.testVerifyUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="lcs-btn lcs-btn-accent"
+                style={{ whiteSpace: "nowrap", textDecoration: "none" }}
+              >
+                Open Test Form ↗
+              </a>
             </div>
 
             <div className="lcs-sources-grid">

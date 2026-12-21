@@ -3,7 +3,7 @@ import type { CRMContext } from "./http";
 import { assertUUID, literal, localSQL } from "./local";
 import { applyUtmParameters, htmlToPlainText, parseEmailList } from "./workflow-email";
 import { explicitMessage } from "./messaging";
-import { resolveCustom, type CustomDefinition, type CustomValue } from "./custom-data";
+import { resolveCustom, type CustomDefinition, type CustomScalar, type CustomValue } from "./custom-data";
 import { resolveBulkMergeText, type BulkMergeContext } from "./bulk-messaging-types";
 import type { WorkflowSmsAttachment } from "./suite-types";
 import { extractMediaUrls } from "./sms-attachments";
@@ -13,8 +13,20 @@ import {
   validateAdvanceWindow,
   validateWaitStep,
 } from "./wait-window";
+import {
+  classifyReplyIntent,
+  replyKeywordsMatch,
+} from "./reply-match";
+
+import {
+  formatMergeWarnings,
+  resolveWorkflowMessageText,
+  subjectAliasesForMerge,
+  validateWorkflowMergeTokens,
+} from "./workflow-merge";
 
 export { computeWaitResumeAt, nextWorkflowWindowStart, validateAdvanceWindow, validateWaitStep };
+export { formatMergeWarnings, resolveWorkflowMessageText, subjectAliasesForMerge, validateWorkflowMergeTokens };
 
 export type ClaimedWorkflowSms = {
   run_id: string;
@@ -78,120 +90,6 @@ export type AdvanceWorkflowsSummary = {
   failed: number;
 };
 
-const SAFE_BUILTINS = new Set(["contact.name", "contact.first_name", "location.name"]);
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const KEY_RE = /^[a-z][a-z0-9_]{0,63}$/;
-
-function parseTokenRef(rawInner: string): { ref: string; fallback?: string } {
-  const pipeIdx = rawInner.indexOf("|");
-  if (pipeIdx < 0) return { ref: rawInner.trim() };
-  return {
-    ref: rawInner.slice(0, pipeIdx).trim(),
-    fallback: rawInner.slice(pipeIdx + 1).trim(),
-  };
-}
-
-function tokenDisplayLabel(ref: string, definitions?: CustomDefinition[]): string {
-  if (ref.startsWith("custom.")) {
-    const customRef = ref.slice(7);
-    const def = (definitions ?? []).find(d => d.id === customRef || d.key === customRef);
-    if (def?.label) return def.label;
-  }
-  return ref;
-}
-
-function formatMergeWarnings(warnings: string[]): string {
-  if (!warnings.length) return "";
-  const unique = [...new Set(warnings)];
-  return `Warning: unset merge token(s): ${unique.join(", ")}`;
-}
-
-/** Validate workflow template wording for safe merge tokens (mirrors crm_suite_validate_tokens). */
-export function validateWorkflowMergeTokens(
-  text: string,
-  definitions?: CustomDefinition[],
-): { valid: boolean; errors: string[] } {
-  const errors: string[] = [];
-  if (/\[[^\]]*\]/.test(text)) {
-    errors.push("Bracket placeholders are not allowed; use safe merge tokens.");
-  }
-  const stripped = text.replace(/\{\{[^{}]+\}\}/g, "");
-  if (/\{\{|\}\}/.test(stripped)) {
-    errors.push("Malformed, unclosed, or nested merge token.");
-  }
-  const re = /\{\{([^{}]+)\}\}/g;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(text)) !== null) {
-    const { ref } = parseTokenRef(match[1]);
-    if (SAFE_BUILTINS.has(ref)) continue;
-    if (ref.startsWith("custom.")) {
-      const customRef = ref.slice(7);
-      if (!UUID_RE.test(customRef) && !KEY_RE.test(customRef)) {
-        errors.push(`Invalid custom merge token: ${ref}`);
-        continue;
-      }
-      if (definitions) {
-        const found = definitions.find(
-          d => !d.archived && (d.id === customRef || d.key === customRef),
-        );
-        if (!found) errors.push(`Unknown or archived custom field: ${ref}`);
-      }
-      continue;
-    }
-    errors.push(`Unknown merge token: ${ref}`);
-  }
-  return { valid: errors.length === 0, errors };
-}
-
-/**
- * Resolve merge tokens for a workflow message in contact/opportunity/location context.
- * Supports optional inline fallback values via `{{token|default value}}`.
- * Unset, empty, or unknown merge tokens substitute their fallback (or empty string)
- * and emit a run warning instead of blocking workflow SMS/email delivery.
- */
-export function resolveWorkflowMessageText(
-  template: string,
-  ctx: BulkMergeContext & { opportunityId?: string },
-): { ok: boolean; text: string; errors: string[]; warnings: string[] } {
-  if (!template) return { ok: false, text: "", errors: ["Message wording is empty."], warnings: [] };
-  const warnings: string[] = [];
-
-  const replaced = template.replace(/\{\{([^{}]+)\}\}/g, (_full, rawInner: string) => {
-    const { ref, fallback } = parseTokenRef(rawInner);
-    const bareToken = `{{${ref}}}`;
-    let resolved = resolveBulkMergeText(bareToken, ctx);
-
-    if (
-      (resolved.errors.length > 0 || /\{\{|\}\}/.test(resolved.text)) &&
-      ctx.opportunityId &&
-      ref.startsWith("custom.")
-    ) {
-      resolved = resolveCustom(bareToken, ctx.definitions ?? [], ctx.values ?? [], {
-        location: ctx.locationId,
-        contact: ctx.contactId,
-        opportunity: ctx.opportunityId,
-      });
-    }
-
-    if (resolved.errors.length === 0 && !/\{\{|\}\}/.test(resolved.text) && resolved.text !== "") {
-      return resolved.text;
-    }
-
-    const label = tokenDisplayLabel(ref, ctx.definitions);
-    if (fallback) {
-      warnings.push(`${label} (used fallback)`);
-      return fallback;
-    }
-    warnings.push(`${label} (blanked)`);
-    return "";
-  });
-
-  // Strip any stray/empty {{}} braces and normalize extra horizontal spacing while preserving newlines.
-  const text = replaced.replace(/\{\{[^{}]*\}\}/g, "").replace(/[ \t]{2,}/g, " ").trim();
-  if (!text) return { ok: false, text: "", errors: ["Message wording is empty."], warnings };
-  return { ok: true, text, errors: [], warnings };
-}
-
 export type WorkflowRunnerDeps = {
   advanceAll?: (locationId: string | null, preview: boolean) => Promise<{ locations_processed: number; pending_sms_count: number }>;
   claimPendingSms?: (locationId: string | null, limit: number, workerId: string, preview: boolean) => Promise<ClaimedWorkflowSms[]>;
@@ -207,6 +105,9 @@ export function evaluateCustomerRepliedTrigger(
   filters: {
     replied_to_workflow_id?: string | null;
     contains_phrases?: string[];
+    positive_keywords?: string[];
+    negative_keywords?: string[];
+    reply_intent?: "any" | "positive" | "negative" | null;
     contact_has_tags?: string[];
   } | undefined,
   inbound: {
@@ -225,12 +126,17 @@ export function evaluateCustomerRepliedTrigger(
       return false;
     }
   }
-  const phrases = (f.contains_phrases || []).map(p => p.trim().toLowerCase()).filter(Boolean);
-  if (phrases.length > 0) {
-    const bodyLower = String(inbound.messageBody || "").toLowerCase();
-    if (!phrases.some(p => bodyLower.includes(p))) {
-      return false;
-    }
+  if (!replyKeywordsMatch(inbound.messageBody, {
+    phrases: f.contains_phrases || [],
+    positive: f.positive_keywords || [],
+    negative: f.negative_keywords || [],
+  })) {
+    return false;
+  }
+  const wanted = f.reply_intent === "positive" || f.reply_intent === "negative" ? f.reply_intent : "any";
+  if (wanted !== "any") {
+    const intent = classifyReplyIntent(inbound.messageBody, f.positive_keywords || [], f.negative_keywords || []);
+    if (intent !== wanted) return false;
   }
   const reqTags = (f.contact_has_tags || []).map(t => t.trim().toLowerCase()).filter(Boolean);
   if (reqTags.length > 0) {
@@ -333,17 +239,54 @@ async function defaultClaimPendingSms(
   return Array.isArray(data) ? (data as ClaimedWorkflowSms[]) : [];
 }
 
+async function mergeSubjectIds(locationId: string, contactId: string, threadId: string, preview: boolean): Promise<string[]> {
+  const ids = subjectAliasesForMerge({ locationId, contactId, threadId, opportunityId: threadId });
+  try {
+    if (preview) {
+      const raw = await localSQL(
+        `SELECT jsonb_build_object(
+          'family_id', (SELECT family_id::text FROM crm_threads WHERE id='${assertUUID(threadId)}'::uuid AND location_id='${assertUUID(locationId)}'::uuid),
+          'opportunities', COALESCE((SELECT jsonb_agg(id::text) FROM crm_sales_opportunities WHERE location_id='${assertUUID(locationId)}'::uuid AND (thread_id='${assertUUID(threadId)}'::uuid OR contact_id=${literal(contactId)}#>>'{}')), '[]'::jsonb)
+        );`,
+      );
+      const extra = (raw || {}) as { family_id?: string | null; opportunities?: string[] };
+      if (extra.family_id) {
+        ids.add(extra.family_id);
+        ids.add(`family:${extra.family_id}`);
+      }
+      for (const id of extra.opportunities || []) ids.add(id);
+    } else {
+      const db = await serviceClient();
+      const [threadRes, oppRes] = await Promise.all([
+        db.from("crm_threads").select("family_id").eq("id", threadId).eq("location_id", locationId).maybeSingle(),
+        db.from("crm_sales_opportunities").select("id").eq("location_id", locationId).or(`thread_id.eq.${threadId},contact_id.eq.${contactId}`),
+      ]);
+      const familyId = threadRes.data?.family_id ? String(threadRes.data.family_id) : "";
+      if (familyId) {
+        ids.add(familyId);
+        ids.add(`family:${familyId}`);
+      }
+      for (const row of oppRes.data || []) ids.add(String(row.id));
+    }
+  } catch {
+    // Subject aliases still include the contact, thread, and location ids.
+  }
+  return [...ids].filter(Boolean);
+}
+
 async function defaultLoadCustomData(
   locationId: string,
   contactId: string,
   threadId: string,
   preview: boolean,
 ): Promise<{ definitions: CustomDefinition[]; values: CustomValue[] }> {
+  const subjects = await mergeSubjectIds(locationId, contactId, threadId, preview);
   if (preview) {
+    const subjectList = subjects.map(id => `${literal(id)}#>>'{}'`).join(", ");
     const raw = await localSQL(
       `SELECT jsonb_build_object(
         'definitions', COALESCE((SELECT jsonb_agg(data||jsonb_build_object('id',id,'version',version)) FROM crm_custom_catalog WHERE location_id='${assertUUID(locationId)}'::uuid AND kind='definition'), '[]'::jsonb),
-        'values', COALESCE((SELECT jsonb_agg(to_jsonb(v)-'location_id') FROM crm_custom_values v WHERE v.location_id='${assertUUID(locationId)}'::uuid AND v.subject_id IN (${literal(locationId)}#>>'{}', ${literal(contactId)}#>>'{}', ${literal(threadId)}#>>'{}')), '[]'::jsonb)
+        'values', COALESCE((SELECT jsonb_agg(to_jsonb(v)-'location_id') FROM crm_custom_values v WHERE v.location_id='${assertUUID(locationId)}'::uuid AND v.subject_id IN (${subjectList})), '[]'::jsonb)
       );`,
     );
     const obj = (raw || {}) as { definitions?: CustomDefinition[]; values?: CustomValue[] };
@@ -356,7 +299,7 @@ async function defaultLoadCustomData(
       .from("crm_custom_values")
       .select("definition_id, subject_id, value, version")
       .eq("location_id", locationId)
-      .in("subject_id", [locationId, contactId, threadId]),
+      .in("subject_id", subjects),
   ]);
   const definitions: CustomDefinition[] = (defsRes.data || []).map(row => ({
     ...(row.data as Record<string, unknown>),
@@ -501,6 +444,7 @@ export async function advanceWorkflowsAcrossLocations(
         locationName: item.location_name,
         locationId: item.location_id,
         contactId: item.contact_id,
+        threadId: item.thread_id,
         opportunityId: item.thread_id,
         definitions: custom.definitions,
         values: custom.values,

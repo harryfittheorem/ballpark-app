@@ -17,9 +17,10 @@
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { getTenantName } from '@/lib/supabase/ownerQueries';
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import { buildEmailSender, renderEmailLayout, resolveEmailBranding, sendResendEmail } from '@/lib/email';
 import {
   claimIdempotencyKey,
   completeIdempotencyKey,
@@ -42,6 +43,8 @@ function clientErr(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function handlePost(req: Request, hold: IdempotencyHold) {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
@@ -52,19 +55,110 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
     return clientErr(403, 'Forbidden');
   }
 
+  const tenantId = readTenantId(session);
+  if (!tenantId) {
+    return clientErr(403, 'No tenant in session');
+  }
+
   const body = await req.json().catch(() => ({})) as {
     parentEmail?: string;
     parentName?: string;
     kidName?: string;
+    membershipId?: string;
+    familyId?: string;
+    kidId?: string;
     subject?: string;
     message?: string;
     idempotencyKey?: string;
   };
 
-  const { parentEmail, parentName, kidName, subject, message } = body;
+  const { parentEmail, parentName, kidName, membershipId, familyId, kidId, subject, message } = body;
 
-  if (!parentEmail || !parentName || !subject?.trim() || !message?.trim()) {
+  if (!parentEmail?.trim() || !parentName?.trim() || !subject?.trim() || !message?.trim()) {
     return clientErr(400, 'parentEmail, parentName, subject, and message are required');
+  }
+
+  const normalizedRequestedEmail = parentEmail.trim().toLowerCase();
+
+  // Verify the recipient belongs to a family or membership inside this tenant
+  // so this endpoint cannot be used as an open email relay.
+  const serviceClient = createServiceClient();
+  let verifiedMembershipId: string | null = null;
+  let verifiedRecipientEmail: string | null = null;
+
+  if (membershipId) {
+    if (!UUID_RE.test(membershipId)) {
+      return clientErr(400, 'Invalid membershipId');
+    }
+    const { data: mem, error: memErr } = await serviceClient
+      .from('memberships')
+      .select('id, family_id, families!inner(id, tenant_id, parent_email)')
+      .eq('id', membershipId)
+      .eq('tenant_id', tenantId)
+      .maybeSingle();
+    if (memErr) return clientErr(500, 'Unable to verify membership recipient');
+    if (!mem) return clientErr(404, 'Membership not found in this facility');
+    const rawFam = (mem as unknown as {
+      families: { id: string; parent_email: string | null } | Array<{ id: string; parent_email: string | null }>;
+    }).families;
+    const fam = Array.isArray(rawFam) ? rawFam[0] : rawFam;
+    const famEmail = (fam?.parent_email ?? '').trim();
+    if (!famEmail || famEmail.toLowerCase() !== normalizedRequestedEmail) {
+      return clientErr(400, 'Recipient email does not match the family on this membership');
+    }
+    verifiedMembershipId = mem.id as string;
+    verifiedRecipientEmail = famEmail;
+  } else if (familyId) {
+    if (!UUID_RE.test(familyId)) {
+      return clientErr(400, 'Invalid familyId');
+    }
+    const { data: fam, error: famErr } = await serviceClient
+      .from('families')
+      .select('id, parent_email')
+      .eq('id', familyId)
+      .eq('tenant_id', tenantId)
+      .maybeSingle();
+    if (famErr) return clientErr(500, 'Unable to verify family recipient');
+    if (!fam) return clientErr(404, 'Family not found in this facility');
+    const famEmail = ((fam.parent_email as string | null) ?? '').trim();
+    if (!famEmail || famEmail.toLowerCase() !== normalizedRequestedEmail) {
+      return clientErr(400, 'Recipient email does not match this family');
+    }
+    verifiedRecipientEmail = famEmail;
+  } else if (kidId) {
+    if (!UUID_RE.test(kidId)) {
+      return clientErr(400, 'Invalid kidId');
+    }
+    const { data: kidRow, error: kidErr } = await serviceClient
+      .from('kids')
+      .select('id, families!inner(id, tenant_id, parent_email)')
+      .eq('id', kidId)
+      .eq('families.tenant_id', tenantId)
+      .maybeSingle();
+    if (kidErr) return clientErr(500, 'Unable to verify player family recipient');
+    if (!kidRow) return clientErr(404, 'Player not found in this facility');
+    const rawFam = (kidRow as unknown as {
+      families: { id: string; parent_email: string | null } | Array<{ id: string; parent_email: string | null }>;
+    }).families;
+    const fam = Array.isArray(rawFam) ? rawFam[0] : rawFam;
+    const famEmail = (fam?.parent_email ?? '').trim();
+    if (!famEmail || famEmail.toLowerCase() !== normalizedRequestedEmail) {
+      return clientErr(400, 'Recipient email does not match this player family');
+    }
+    verifiedRecipientEmail = famEmail;
+  } else {
+    const { data: fam, error: famErr } = await serviceClient
+      .from('families')
+      .select('id, parent_email')
+      .eq('tenant_id', tenantId)
+      .ilike('parent_email', normalizedRequestedEmail)
+      .limit(1)
+      .maybeSingle();
+    if (famErr) return clientErr(500, 'Unable to verify family recipient');
+    if (!fam?.parent_email) {
+      return clientErr(404, 'Recipient email does not match any family in this facility');
+    }
+    verifiedRecipientEmail = (fam.parent_email as string).trim();
   }
 
   const userScope = session.user.id;
@@ -81,11 +175,11 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
     hold.key = scopedIdemKey;
   }
 
-  const dedupeKey = `member-message-dedupe:${userScope}:${parentEmail.trim().toLowerCase()}:${subject.trim().toLowerCase()}`;
+  const dedupeKey = `member-message-dedupe:${userScope}:${verifiedRecipientEmail.toLowerCase()}:${subject.trim().toLowerCase()}`;
   const dedupeCheck = inspectActionLimit(dedupeKey, 1, DEDUPE_MS);
   if (!dedupeCheck.allowed) {
     if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
-    return rateLimitResponse(dedupeCheck, `Duplicate message to ${parentEmail}`);
+    return rateLimitResponse(dedupeCheck, `Duplicate message to ${verifiedRecipientEmail}`);
   }
 
   const userLimit = consumeActionLimit(`member-message-user:${userScope}`, 15, TEN_MINUTES_MS);
@@ -97,34 +191,41 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   const resendKey = process.env.RESEND_API_KEY;
 
   if (!resendKey) {
+    if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
     console.warn('[owner/members/message] RESEND_API_KEY not configured — skipping email delivery');
     return clientErr(500, 'Email is not configured for this environment');
   }
 
-  const tenantId = readTenantId(session);
-  const businessName = tenantId ? await getTenantName(supabase, tenantId) : 'Your facility';
+  const businessName = await getTenantName(supabase, tenantId);
+  const branding = await resolveEmailBranding(serviceClient, {
+    tenantId,
+    businessNameOverride: businessName,
+  });
 
-  const html = `
-    <div style="font-family:sans-serif;max-width:600px;margin:0 auto;color:#2D2B2A">
-      <div style="background:#2D2B2A;padding:24px;text-align:center">
-        <span style="color:#F1E5AD;font-size:20px;font-weight:700">&#9971; Infinite Hitting</span>
-      </div>
-      <div style="padding:32px">
-        <p>Hi ${parentName},</p>
-        <p style="white-space:pre-wrap">${message.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>
-        <p>— The ${kidName ? `Infinite Hitting Coaching Team (re: ${kidName})` : 'Infinite Hitting Coaching Team'}</p>
-      </div>
-      <div style="background:#F6F4F1;padding:16px;text-align:center;font-size:12px;color:#888">
-        Infinite Hitting Performance &middot; You're receiving this because you're a member.
-      </div>
-    </div>
-  `;
+  const trimmedKidName = kidName?.trim() || '';
+  const signOff = trimmedKidName
+    ? `— The ${branding.businessName} Coaching Team (re: ${trimmedKidName})`
+    : `— The ${branding.businessName} Coaching Team`;
 
-  const sender = buildEmailSender({ businessName });
+  const html = renderEmailLayout({
+    theme: branding.theme,
+    businessName: branding.businessName,
+    logoUrl: branding.logoUrl,
+    eyebrow: 'Message from Your Coaching Team',
+    heading: subject.trim(),
+    paragraphs: [
+      `Hi ${parentName.trim()},`,
+      message.trim(),
+      signOff,
+    ],
+    footerNote: `${branding.businessName} · You're receiving this because you're a member.`,
+  });
+
+  const sender = buildEmailSender({ businessName: branding.businessName, replyToEmail: branding.replyToEmail });
   const result = await sendResendEmail({
-    to: parentEmail,
+    to: verifiedRecipientEmail,
     subject: subject.trim(),
-    text: message,
+    text: message.trim(),
     html,
     ...sender,
   });
@@ -135,7 +236,50 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   }
 
   consumeActionLimit(dedupeKey, 1, DEDUPE_MS);
-  const payload = { ok: true };
+
+  const sentAtIso = new Date().toISOString();
+  const senderLabel = session.user.email || 'Staff';
+  let savedId = `msg:${sentAtIso}`;
+
+  if (verifiedMembershipId) {
+    try {
+      const { data: inserted, error: insertErr } = await serviceClient
+        .from('membership_admin_events')
+        .insert({
+          tenant_id: tenantId,
+          membership_id: verifiedMembershipId,
+          event_type: 'message_email',
+          note: JSON.stringify({
+            subject: subject.trim(),
+            body: message.trim(),
+            to: verifiedRecipientEmail,
+          }),
+          created_by: senderLabel,
+        })
+        .select('id')
+        .single();
+      if (insertErr) {
+        console.error('[owner/members/message] message history insert error:', insertErr.message);
+      } else if (inserted?.id) {
+        savedId = `admin:${inserted.id as string}`;
+      }
+    } catch (persistErr) {
+      console.error('[owner/members/message] message history persist error:', persistErr instanceof Error ? persistErr.message : String(persistErr));
+    }
+  }
+
+  const payload = {
+    ok: true,
+    messageRecord: {
+      id: savedId,
+      channel: 'email' as const,
+      dateIso: sentAtIso,
+      subject: subject.trim(),
+      body: message.trim(),
+      sender: senderLabel,
+      direction: 'out' as const,
+    },
+  };
   if (scopedIdemKey) completeIdempotencyKey(scopedIdemKey, 200, payload, TEN_MINUTES_MS);
   return NextResponse.json(payload);
 }
