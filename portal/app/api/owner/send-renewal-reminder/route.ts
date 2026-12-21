@@ -1,3 +1,4 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -28,7 +29,7 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   }
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'super_admin') {
+  if (role !== 'owner' && role !== 'super_admin' && !agentTarget(session?.user?.id)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
@@ -48,7 +49,7 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
   }
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   const tenantScope = tenantId ?? session.user.id;
   const normalizedEmail = parentEmail.trim().toLowerCase();
 

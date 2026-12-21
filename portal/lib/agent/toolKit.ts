@@ -1,3 +1,5 @@
+import {AssistantAccessError} from './accessContext';
+import {execution} from './requestScope';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AssistantContext } from '@/lib/assistant/context';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -17,7 +19,7 @@ import { policyDenial, type CapabilityGroup } from './scopes';
 export interface DelegatedContext {
   ctx: AssistantContext;
   grant: ActiveGrant;
-  origin: string;
+  origin: string; source?:'mcp'|'ask_or_jump';
 }
 
 export interface AgentTool {
@@ -42,9 +44,7 @@ export const WRITE_PROPS = {
 };
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export const owners = (ctx: AssistantContext) => ctx.role === 'owner';
-export const ownerOrAdmin = (ctx: AssistantContext) => ctx.role === 'owner' || ctx.role === 'admin';
-export const locationStaff = (ctx: AssistantContext) => ctx.role !== 'hq';
+export {superAdminOnly,ownerOrSuperAdmin,adminOrAbove,frontDeskOrAbove,coachOrAbove,coachPersonalOnly} from './policy';
 
 export function reqStr(args: Record<string, unknown>, key: string, max = 500): string {
   const value = args[key];
@@ -83,6 +83,7 @@ export const daysAgo = (n: number, timeZone = LOCATION_TIME_ZONE) => {
 
 export function deny(d: DelegatedContext, group: CapabilityGroup, amountCents?: number | null) {
   const reason = policyDenial({ capability_groups: d.grant.capabilityGroups, limits: d.grant.limits }, group, amountCents);
+  if(reason&&execution.getStore())throw new AssistantAccessError(403,reason);
   if (reason) throw new ToolInputError(reason);
 }
 

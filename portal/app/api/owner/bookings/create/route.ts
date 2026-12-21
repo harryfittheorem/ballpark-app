@@ -1,3 +1,5 @@
+import { execution } from '@/lib/agent/requestScope';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { NextResponse } from 'next/server';
 import { requireSchedulingLocation } from '@/lib/scheduling';
 import { formatPortalBookingError } from '@/lib/bookingEntitlement';
@@ -22,7 +24,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Choose a valid start and end time.' }, { status: 422 });
   }
   try {
-    const { client, tenantId } = await requireSchedulingLocation(location_id, false, req);
+    const agent=execution.getStore();
+    const delegated=!walkIn&&agent?.name==='create_booking'&&agent.ctx.effectiveLocationIds.includes(location_id)?agent.ctx:null;
+    const { client, tenantId } = delegated?{client:createServiceClient(),tenantId:delegated.tenantId!}:await requireSchedulingLocation(location_id, false, req);
     const targetDates = [walkIn ? new Date().toISOString() : new Date(start).toISOString()];
     const pauseGuard = await checkPausedMembershipBookingBlock(tenantId, kid_id, targetDates);
     if (pauseGuard.blocked) {
@@ -36,7 +40,8 @@ export async function POST(req: Request) {
     };
     const { data, error } = walkIn
       ? await client.rpc('create_staff_walkin', sharedParams)
-      : await client.rpc('create_staff_booking', {
+      : await client.rpc(delegated?'agent_create_staff_booking':'create_staff_booking', {
+        ...(delegated?{p_actor:delegated.userId}:{}),
         ...sharedParams, p_coach_id: body.coach_id || null,
         p_scheduled_start: new Date(start).toISOString(), p_scheduled_end: new Date(end).toISOString(),
       });

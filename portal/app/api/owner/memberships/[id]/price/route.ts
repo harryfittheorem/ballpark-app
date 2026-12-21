@@ -1,3 +1,4 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/owner/memberships/[id]/price
  *
@@ -92,9 +93,9 @@ export async function POST(
   if (!session) return clientErr(401, 'Unauthorized');
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'admin') return clientErr(403, 'Forbidden');
+  if (role !== 'owner' && role !== 'admin' && !agentTarget(session?.user?.id)) return clientErr(403, 'Forbidden');
 
-  const tenantId = readTenantId(session) ?? process.env.PORTAL_TENANT_ID ?? '';
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session) ?? process.env.PORTAL_TENANT_ID ?? '';
   if (!tenantId) return clientErr(403, 'No tenant in token — re-authenticate');
 
   const body = await req.json().catch(() => ({})) as {

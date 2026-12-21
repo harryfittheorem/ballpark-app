@@ -1,3 +1,4 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * GET /api/stripe/mrr
  *
@@ -33,9 +34,9 @@ export async function GET(req: NextRequest) {
   if (!session) return clientErr(401, 'Unauthorized');
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'admin') return clientErr(403, 'Forbidden');
+  if (role !== 'owner' && role !== 'admin' && !agentTarget(session?.user?.id)) return clientErr(403, 'Forbidden');
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) return clientErr(401, 'No tenant in session');
 
   const stripeKey = process.env.STRIPE_SECRET_KEY;

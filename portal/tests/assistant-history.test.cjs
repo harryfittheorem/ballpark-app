@@ -14,6 +14,7 @@ require.extensions['.ts'] = require.extensions['.tsx'] = (mod,file) => mod._comp
   compilerOptions:{ module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true }
 }).outputText,file);
 
+const scopeMigration=fs.readFileSync(path.join(root,'../docs/agent-delegation/isolated/location-scope.sql'),'utf8');
 function isolated(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'ask-test-'));
   const db = path.join(dir,'db');
@@ -37,15 +38,17 @@ function isolated(t) {
     ${migration('20261204000002_fix_super_admin_tenant_id_in_jwt.sql')}
     ${migration('20261204000003_assistant_learning.sql')}
     ${migration('20261229010000_assistant_threads.sql')}`);
+  sql(fs.readFileSync(path.join(__dirname,'agent-scope-fixture.sql'),'utf8')+migration('20261206000000_agent_delegation.sql'));
+  sql.restart=()=>run('pg_ctl',['-D',db,'-l',path.join(dir,'log'),'-m','fast','-w','restart']);
   return sql;
 }
 const quote = v => v === null ? 'null' : `'${String(v).replaceAll("'","''")}'`;
 function adapter(sql) {
   return {
     rpc(name,args) {
-      assert.equal(name,'assistant_history');
+      assert.equal(name,'agent_assistant_history');
       const values = Object.values(args).map(v=>quote(v && typeof v==='object'?JSON.stringify(v):v));
-      return {data: JSON.parse(sql(`set role service_role; select assistant_history(${values.join(',')})`))};
+      return {data: JSON.parse(sql(`set role service_role; select agent_assistant_history(${values.join(',')})`))};
     },
     from(table) {
       assert.equal(table,'assistant_interactions');
@@ -68,8 +71,9 @@ test('private SQL and handlers: resume, page, role and location changes, no book
       ('${legacy}','${user}','${tenant}','owner','Old question','old answer','answered'),
       (gen_random_uuid(),'${user}','${tenant}','owner','Old question','different answer','answered');`);
   assert.equal(sql("select has_function_privilege('authenticated','assistant_history(uuid,uuid,text,uuid,boolean,jsonb)','EXECUTE')"),'f');
-  const ctx = {userId:user,tenantId:tenant,role:'owner',isStaff:false,coachId:null};
-  require('@/lib/assistant/context').assistantContextFromCookies = async()=>ctx;
+  sql(scopeMigration);
+  const ctx = {effectiveLocationIds:[site,sql(`select id from locations where id<>'${site}'`)],userId:user,tenantId:tenant,role:'owner',isStaff:false,coachId:null};
+  require('@/lib/assistant/context').requestContext = async()=>ctx;
   require('@/lib/supabase/serviceClient').createServiceClient = ()=>adapter(sql);
   const agent = require('@/lib/assistant/agent');
   agent.assistantConfigured = ()=>true;
@@ -113,7 +117,7 @@ test('private SQL and handlers: resume, page, role and location changes, no book
   ctx.userId=other;assert.deepEqual((await get()).tasks,[]);assert.ok((await detail()).error);
   assert.equal((await post('next',thread,8)).status,403);
   ctx.userId=user;ctx.tenantId=randomUUID();assert.ok((await detail()).error);ctx.tenantId=tenant;
-  sql(`insert into staff_locations values('${user}','${site}')`);
+  sql(`insert into staff_locations values('${user}','${site}','${tenant}')`);
   assert.deepEqual((await get()).tasks,[]);assert.ok((await detail()).error);
   sql(`update auth.users set raw_user_meta_data='{"app_role":"admin","tenant_slug":"demo"}'`);
   assert.ok((await get()).error);ctx.role='admin';assert.deepEqual((await get()).tasks,[]);
@@ -158,12 +162,13 @@ test('keyboard palette: paging, reload, long conversation, late response, separa
       posts.push(JSON.parse(opts.body));
       return new Promise(resolve=>{reply=()=>resolve(Response.json({thread:'id0',scope,turns:[{...turn('LATE RESPONSE'),result:{...turn('ok').result,actions:[{tool:'create_booking',status:'succeeded',title:'Book'}]}}]}));});
     }
-    if(!params.has('history')) return Response.json({enabled:true,suggestions:[]});
+    if(!params.has('history')) return Response.json({enabled:true,suggestions:[],members:[],pages:[dest],role:'admin',effectiveRole:'admin',recentKey:'fixture',locations:[{name:'A'}]});
     if(params.has('thread')) return Response.json(detail(params.get('thread')));
     const offset=Number(params.get('offset')),end=offset+(params.has('all')?20:5);
     return Response.json({scope,tasks:tasks.slice(offset,end),more:end<tasks.length});
   };
   const dest={label:'Today',href:'/admin',section:'Home'};
+  require('@/components/navigation/commandSearch').recordRecentPage('fixture',dest.href);
   const render=open=>act(async()=>{root.render(React.createElement(AskOrJump,{open,role:'admin',destinations:[dest],recentHrefs:[dest.href],quickActions:[dest],features:[],paymentPausedCount:0,onClose(){},onNavigate(){}}));});
   const input=()=>document.querySelector('input');
   const text=()=>document.body.textContent;
@@ -191,4 +196,73 @@ test('keyboard palette: paging, reload, long conversation, late response, separa
   await click('New conversation');await submit();assert.equal(posts.length,2);assert.equal(posts[1].thread,undefined);
   assert.equal(posts[1].version,0);assert.notEqual(posts[0].request,posts[1].request);
   await act(async()=>reply());
+});
+
+test('live assignments, restart, rerun, role and active changes, staff booking and one debit',t=>{
+ const sql=isolated(t);
+ const [tenant,other,a,b,c,owner,staff,coach,f,k,type,req,hq]=Array.from({length:13},()=>randomUUID());
+ sql(`insert into tenants values('${tenant}','local'),('${other}','other');
+ insert into locations values('${a}','${tenant}',true,'A'),('${b}','${tenant}',true,'B'),('${c}','${other}',true,'C');
+ insert into auth.users values('${owner}','{"app_role":"owner","tenant_slug":"local"}'),('${staff}','{}'),('${hq}','{}');
+ insert into super_admins values('${hq}');
+ insert into coaches values('${coach}','${staff}','${tenant}',true,'{"preset":"staff"}','${a}');
+ insert into staff_locations values('${staff}','${b}','${tenant}');`);
+ sql(scopeMigration);
+ const live=u=>JSON.parse(sql(`set role service_role;select agent_live_access('${u}')`)||'null');
+ const sites=u=>live(u).locations.map(l=>l.id).sort();
+ const parent=randomUUID(),unknown=randomUUID(),admin=randomUUID();
+ sql(`insert into auth.users values('${parent}','{}'),('${unknown}','{"app_role":"owner","tenant_slug":"local"}'),('${admin}','{"app_role":"admin","tenant_slug":"local"}');
+ insert into families values('${parent}',gen_random_uuid(),'${tenant}','parent','${b}');`);
+ assert.equal(live(parent),null);assert.equal(live(unknown),null);assert.deepEqual(sites(admin),[]);
+ sql(`insert into staff_locations values('${admin}','${a}','${tenant}')`);assert.deepEqual(sites(admin),[a]);
+ sql(`update locations set is_active=false where id='${a}'`);assert.deepEqual(sites(admin),[]);
+ sql(`update locations set is_active=true where id='${a}'`);
+ assert.deepEqual(sites(owner),[a,b].sort());assert.deepEqual(sites(hq),[a,b,c].sort());
+ sql(`insert into staff_locations values('${owner}','${a}','${tenant}')`);assert.deepEqual(sites(owner),[a]);
+ sql(`delete from staff_locations where user_id='${owner}'`);sql.restart();sql(scopeMigration);assert.deepEqual(sites(owner),[]);assert.equal(live(unknown),null);
+ sql(`insert into staff_locations values('${owner}','${b}','${tenant}')`);assert.deepEqual(sites(owner),[b]);
+ assert.deepEqual(sites(staff),[a,b].sort());
+ sql(`insert into families values(null,'${f}','${tenant}','parent','${a}');insert into kids values('${k}','${f}');
+ insert into session_types values('${type}','${tenant}',true,'private',30);insert into memberships values(gen_random_uuid(),'${k}','otc',3);`);
+ const start=sql("select now()+interval '1 day'");
+ const book=`set role service_role;select agent_create_staff_booking('${staff}','${k}','${a}','${type}','${start}','${start}'::timestamptz+interval '30 min',p_request_id=>'${req}')`;
+ assert.equal(sql(book),sql(book));assert.equal(sql('select sessions_remaining from memberships'),'2');assert.equal(sql('select count(*) from booking_credit_debits'),'1');
+ sql(`update coaches set capabilities='{"preset":"instructor"}'`);assert.deepEqual(sites(staff),[a]);assert.throws(()=>sql(book),/PERMISSION_DENIED/);
+ sql('update coaches set is_active=false');assert.equal(live(staff),null);
+ sql(`update auth.users set banned_until=now()+interval '1 day' where id='${owner}'`);assert.equal(live(owner),null);
+});
+
+test('connector UI: five role views, locked scope, team audit, create and hide a one-time fixture',async t=>{
+  const {JSDOM}=require('jsdom');
+  const dom=new JSDOM('<div id="root"></div>',{pretendToBeVisual:true,url:'https://club.example'});
+  const {window}=dom;
+  Object.assign(global,{window,document:window.document,IS_REACT_ACT_ENVIRONMENT:true});
+  const React=require('react'),{act}=React;
+  const {createRoot}=require('react-dom/client');
+  const {AppRouterContext}=require('next/dist/shared/lib/app-router-context.shared-runtime');
+  const {ConnectedAgents}=require('@/components/agents/ConnectedAgents');
+  const root=createRoot(document.querySelector('#root'));
+  t.after(async()=>{await act(()=>root.unmount());dom.window.close();});
+  const button=label=>[...document.querySelectorAll('button')].find(b=>b.textContent===label);
+  let submitted;
+  global.fetch=async (url,opts)=>{assert.equal(url,'/api/agents/tokens');submitted=JSON.parse(opts.body);return Response.json({accessToken:'fixture-only',expiresAt:'2027-01-01',mcpUrl:'https://club.example/api/mcp'})};
+  for(const role of ['super_admin','owner','admin','staff','instructor']){
+    const manager=!['staff','instructor'].includes(role),hq=role==='super_admin';
+    const actor={effectiveRole:role,allowedLocations:[{id:'a',name:'Plano'}],allLocations:hq,manager};
+    const data={actor,permittedGroups:manager?['read','payments']:['read'],myConnections:[],managedConnections:[],operations:[{id:'1',effective_role:role,connection:'Ask or jump',status:'blocked',command:'transaction_refund',covered_location_ids:['a']}]};
+    await act(()=>root.render(React.createElement(AppRouterContext.Provider,{value:{refresh(){}}},React.createElement(ConnectedAgents,{key:role,data}))));
+    assert.equal(!!button(hq?'All Users / All Locations':'Team Tokens'),manager);
+    const locked=document.querySelector('fieldset input:disabled');assert.ok(locked.checked);
+    assert.deepEqual([...document.querySelectorAll('option')].map(el=>el.value),['7','30','90']);
+    const input=document.querySelector('input:not([type=checkbox])');
+    await act(()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(input,'Test');input.dispatchEvent(new window.Event('input',{bubbles:true}))});
+    await act(()=>button('Create token').click());
+    assert.equal(submitted.read_only,true);assert.deepEqual(submitted.location_ids,['a']);
+    assert.match(document.body.textContent,/fixture-only/);
+    await act(()=>button('Hide token').click());assert.doesNotMatch(document.body.textContent,/fixture-only/);
+    await act(()=>button('Audit Log').click());assert.match(document.body.textContent,/Ask or jump/);
+    const status=document.querySelector('select[aria-label=Status]');
+    await act(()=>{status.value='succeeded';status.dispatchEvent(new window.Event('change',{bubbles:true}))});
+    assert.doesNotMatch(document.body.textContent,/transaction_refund/);
+  }
 });

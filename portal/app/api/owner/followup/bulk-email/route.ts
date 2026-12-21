@@ -1,3 +1,4 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -51,7 +52,7 @@ export async function GET(req: Request) {
   if (!session) return NextResponse.json({ error: 'Unauthenticated' }, { status: 401 });
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'super_admin') {
+  if (role !== 'owner' && role !== 'super_admin' && !agentTarget(session?.user?.id)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
@@ -61,7 +62,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Invalid follow-up category' }, { status: 400 });
   }
 
-  const tenantScope = readTenantId(session) ?? session.user.id;
+  const tenantScope = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session) ?? session.user.id;
   const now = Date.now();
   return NextResponse.json(
     {
@@ -80,7 +81,7 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   if (!session) return NextResponse.json({ error: 'Unauthenticated' }, { status: 401 });
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'super_admin') {
+  if (role !== 'owner' && role !== 'super_admin' && !agentTarget(session?.user?.id)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
@@ -99,7 +100,7 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
     return NextResponse.json({ error: 'No recipients provided' }, { status: 400 });
   }
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   const tenantScope = tenantId ?? session.user.id;
 
   // Idempotency-Key lock so double-clicks / retries cannot send duplicate batches.

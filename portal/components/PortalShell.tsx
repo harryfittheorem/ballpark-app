@@ -46,6 +46,7 @@ const COACH_BASE_NAV: NavSection = {
     { label: 'Inbox', href: '/coach/inbox', icon: MessageSquare },
     { label: 'My Sessions', href: '/coach/sessions', icon: ClipboardCheck },
     { label: 'Assignments', href: '/coach/assignments', icon: BookOpen },
+    {label:'Agent Connectors',href:'/coach/agents',icon:Sparkles},
   ],
 };
 

@@ -1,3 +1,4 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * Owner portal — insert a coach→family message on behalf of a coach.
  *
@@ -41,10 +42,10 @@ export async function POST(req: Request) {
     return clientErr(401, "unauthorized", "Sign in again.");
   }
   const role = readAppRole(session);
-  if (role !== "owner" && role !== "super_admin") {
+  if (role !== "owner" && role !== "super_admin" && !agentTarget(session?.user?.id)) {
     return clientErr(403, "forbidden", "Owner role required.");
   }
-  const jwtTenantId = readTenantId(session);
+  const jwtTenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!jwtTenantId) {
     return clientErr(403, "no_tenant", "No tenant in session.");
   }

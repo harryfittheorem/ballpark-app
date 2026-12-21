@@ -41,6 +41,9 @@ const saleArgs = { family_id: FAMILY, location_id: LOCATION, items: [{ item_type
 
 function fakeDb() {
   const tables = {
+    families:[{id:FAMILY,tenant_id:TENANT,primary_location_id:LOCATION}],products:[{id:'p',tenant_id:TENANT}],
+    memberships:[{id:MEMBERSHIP,tenant_id:TENANT,family_id:FAMILY}],payment_events:[{id:FAMILY,tenant_id:TENANT,family_id:FAMILY}],
+    crm_threads:[{id:MEMBERSHIP,tenant_id:TENANT,location_id:LOCATION}],crm_suite_records:[{id:LOCATION,tenant_id:TENANT,location_id:LOCATION}],
     agent_operations: [], agent_grants: [], agent_clients: [],
     locations: [
       { id: LOCATION, tenant_id: TENANT, name: 'Clearwater', stripe_account_id: 'acct_test', stripe_onboarding_status: 'connected' },
@@ -56,6 +59,7 @@ function fakeDb() {
       select() { return api; },
       insert(row) {
         op = 'insert';
+        if(Array.isArray(row)){tables[table].push(...row);inserted=row;return api;}
         const dup = table === 'agent_operations' && tables[table].some(r => r.actor_user_id === row.actor_user_id && r.idempotency_key === row.idempotency_key);
         if (!dup) { inserted = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...row }; tables[table].push(inserted); }
         else inserted = { error: { code: '23505' } };
@@ -74,7 +78,7 @@ function fakeDb() {
       maybeSingle() { return Promise.resolve(run(true)); },
     };
     function run(one) {
-      if (op === 'insert') return inserted.error ? { data: null, error: inserted.error } : { data: inserted, error: null };
+      if (op === 'insert') return inserted.error?.code ? { data: null, error: inserted.error } : { data: inserted, error: null };
       const found = apply();
       if (op === 'update') found.forEach(r => Object.assign(r, patch));
       return { data: one ? found[0] ?? null : found, error: null };
@@ -84,11 +88,12 @@ function fakeDb() {
   return { tables, client: { from: query } };
 }
 
-const ctxFor = (role, extra = {}) => ({ userId: 'user-1', email: `${role}@example.test`, role, tenantId: role === 'hq' ? null : TENANT, userClient: null, coachId: role === 'coach' ? 'coach-1' : null, isStaff: false, ...extra });
+const ctxFor = (role, extra = {}) => ({ userId: 'user-1', email: `${role}@example.test`, role, tenantId: role === 'hq' ? null : TENANT, userClient: null, coachId: role === 'coach' ? 'coach-1' : null, isStaff:false,effectiveRole:role==='hq'?'super_admin':role==='coach'?extra.isStaff?'staff':'instructor':role,network:role==='hq',tenantWide:role==='owner',effectiveLocationIds:[LOCATION],allowedLocations:[{id:LOCATION,name:'Clearwater',tenantId:TENANT}],...extra });
 
 let db, calls;
 beforeEach(() => {
   db = fakeDb();
+  db.client.rpc=async()=>({data:{effectiveRole:'owner',tenantId:TENANT,coachId:null,tenantWide:true,locations:[{id:LOCATION,tenantId:TENANT}]}});
   calls = [];
   serviceClient.createServiceClient = () => db.client;
   respond(() => ({ status: 200, body: { ok: true } }));
@@ -136,7 +141,7 @@ async function askWithCall(role, name, args, ctxExtra = {}) {
   } finally { global.fetch = realFetch; }
 }
 
-const strip = rows => rows.map(({ id, grant_id, client_label, created_at, updated_at, completed_at, lease_until, idempotency_key, authorization_basis, ...rest }) => ({
+const strip = rows => rows.map(({ source,id, grant_id, client_label, created_at, updated_at, completed_at, lease_until, idempotency_key, authorization_basis, ...rest }) => ({
   ...rest,
   // Authority is evaluated the same way; only the connection's id and name differ.
   authority: { mechanism: authorization_basis.mechanism, role: authorization_basis.current_role, tenant: authorization_basis.current_tenant, groups: authorization_basis.capability_groups, limits: authorization_basis.owner_limits },
@@ -171,14 +176,14 @@ test('the MCP route lists and calls tools through the same helpers the assistant
   assert.ok(MAX_STEPS >= 16, 'multi-step tasks such as enrolment can finish');
 });
 
-test('a newly registered tool appears in Ask or jump with no other change', () => {
+test('unmapped tools are denied on both surfaces', () => {
   const extra = { name: 'parity_probe_tool', title: 'Parity probe', kind: 'read', group: 'read', description: 'Probe tool registered only by this test.', inputSchema: { type: 'object', properties: { q: { type: 'string' } } }, run: async () => ({ probe: true }) };
   EXTENDED_TOOLS.push(extra);
   try {
     for (const role of ['owner', 'admin', 'coach', 'hq']) {
-      assert.ok(describeAgentTools(ctxFor(role)).some(t => t.name === extra.name), `MCP ${role}`);
+      assert.ok(!describeAgentTools(ctxFor(role)).some(t => t.name === extra.name), `MCP ${role}`);
       const model = modelToolsFor(ctxFor(role)).find(t => t.name === extra.name);
-      assert.deepEqual(model?.input_schema, extra.inputSchema, `Ask or jump ${role}`);
+      assert.equal(model, undefined, `Ask or jump ${role}`);
     }
   } finally { EXTENDED_TOOLS.splice(EXTENDED_TOOLS.indexOf(extra), 1); }
 });
@@ -228,7 +233,7 @@ test('role refusals are identical on both paths', async () => {
   const viaMcp = await mcpCall({ ...mcpContext('coach'), ctx: ctxFor('coach') }, 'pos_checkout_saved_card', saleArgs);
   const viaAsk = await askWithCall('coach', 'pos_checkout_saved_card', saleArgs);
   assert.equal(viaAsk.toolResult.content, viaMcp.text); assert.equal(viaAsk.toolResult.is_error, true);
-  assert.match(viaMcp.text, /not available to this account/);
+  assert.match(viaMcp.text, /role or connection/);
   assert.equal(calls.length, 0);
 });
 
@@ -236,10 +241,10 @@ test('scope refusals (a narrowed connection) are identical on both paths', async
   askGrantSettings({ groups: ['read'] });
   const viaMcp = await mcpCall(mcpContext('owner', { groups: ['read'] }), 'pos_checkout_saved_card', saleArgs);
   const viaAsk = await askWithCall('owner', 'pos_checkout_saved_card', saleArgs);
-  assert.match(viaMcp.text, /limited by its owner/);
+  assert.match(viaMcp.text, /role or connection/);
   assert.equal(viaAsk.toolResult.content, viaMcp.text);
-  assert.equal(viaAsk.result.actions[0].status, 'refused');
-  assert.equal(calls.length, 0); assert.equal(db.tables.agent_operations.length, 0);
+  assert.equal(viaAsk.toolResult.is_error,true);
+  assert.equal(calls.length, 0); assert.deepEqual(db.tables.agent_operations.map(o=>o.status),['blocked','blocked']);
 });
 
 test('owner payment-limit refusals are identical on both paths', async () => {
@@ -266,16 +271,17 @@ test('emergency stop and revocation apply to Ask or jump exactly as to external 
   askGrantSettings({ stopped: true });
   respond(() => { throw new Error('must not dispatch'); });
   const stopped = await askWithCall('owner', 'pos_checkout_saved_card', { ...saleArgs, idempotencyKey: 'stop-1' });
-  assert.equal(JSON.parse(stopped.toolResult.content).status, 'blocked');
+  assert.equal(stopped.toolResult.is_error,true);assert.equal(db.tables.agent_operations.at(-1).status,'blocked');
   db.tables.agent_grants.forEach(g => { g.stopped_at = null; g.revoked_at = new Date().toISOString(); });
   const revoked = await askWithCall('owner', 'pos_checkout_saved_card', { ...saleArgs, idempotencyKey: 'stop-2' });
-  assert.equal(JSON.parse(revoked.toolResult.content).status, 'cancelled');
+  assert.equal(revoked.toolResult.is_error,true);assert.equal(db.tables.agent_operations.at(-1).status,'blocked');
   assert.equal(db.tables.agent_grants.filter(g => g.label === ASK_OR_JUMP_LABEL).length, 1, 'a revoked Ask or jump grant is never silently replaced');
   assert.equal(calls.length, 0);
 });
 
 test('payment tools name the sale location when it is not connected to Stripe, on both paths', async () => {
-  const args = { ...saleArgs, location_id: UNCONNECTED };
+  Object.assign(db.tables.locations[0],{name:'Tampa',stripe_account_id:null,stripe_onboarding_status:null});
+  const args = { ...saleArgs };
   const viaMcp = await mcpCall(mcpContext('owner'), 'pos_checkout_saved_card', args);
   const viaAsk = await askWithCall('owner', 'pos_checkout_saved_card', args);
   assert.match(viaMcp.text, /Tampa is not connected to Stripe/);
@@ -416,9 +422,10 @@ for (const [role, date, time, savedStart, savedEnd] of [
 ]) test(`Ask ${role} confirms and links only the saved Central day ${date}`, async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-10T12:00Z') });
   Object.assign(db.tables.locations[0], { name: 'Plano Training Center', timezone: 'America/Chicago' });
-  db.tables.kids = [{ id: FAMILY, first_name: 'MCP', last_name: 'Test', 'families.tenant_id': TENANT, families: { primary_location_id: LOCATION } }];
+  db.tables.kids = [{ id: FAMILY,family_id:FAMILY, first_name: 'MCP', last_name: 'Test', 'families.tenant_id': TENANT, families: { primary_location_id: LOCATION } }];
   db.tables.session_types = [{ id: MEMBERSHIP, name: 'Lesson', type_category: 'private', duration_minutes: 30, tenant_id: TENANT, is_active: true }];
   db.tables.scheduling_location_rules = [{ tenant_id: TENANT, location_id: LOCATION, capacity_source: 'manual', lesson_capacity: 1, approved_at: date }];
+  db.client.rpc=async()=>({data:{effectiveRole:role,tenantId:TENANT,coachId:null,tenantWide:role==='owner',locations:[{id:LOCATION,tenantId:TENANT}]}});
   const userClient = { ...db.client, rpc: async () => ({ data: true }) };
   const booking = { id: UNCONNECTED, tenant_id: TENANT, location_id: LOCATION, status: 'confirmed', scheduled_start: savedStart, scheduled_end: savedEnd };
   respond(() => ({ status: 200, body: { ok: true, booking } }));
@@ -437,4 +444,195 @@ for (const [role, date, time, savedStart, savedEnd] of [
   assert.deepEqual(denied.result.links, []);
   assert.doesNotMatch(denied.result.answer, /Confirmed:/);
   assert.equal(calls.length, 1);
+});
+
+const {resolveAccessContext}=require('@/lib/agent/accessContext');
+const {tiers,ranks}=require('@/lib/agent/policy');
+const {issuance,authority,permittedGroups}=require('@/lib/agent/connectors');
+const {jump}=require('@/lib/assistant/jump');
+const {scopedUrl}=require('@/lib/agent/scopedFetch');
+const A={id:LOCATION,name:'Plano',tenantId:TENANT};
+const B={id:UNCONNECTED,name:'Dallas',tenantId:TENANT};
+const C={id:'55555555-5555-4555-8555-555555555555',name:'North',tenantId:'tenant-2'};
+function principal(effectiveRole,locations=[A],bounds=null,settings={}){
+  const role=['staff','instructor'].includes(effectiveRole)?'coach':effectiveRole;
+  const tenantId=role==='super_admin'?null:TENANT;
+  const live={effectiveRole,tenantId,locations,coachId:role==='coach'?'coach-1':null,tenantWide:false};
+  db.client.rpc=async()=>({data:live});
+  const d=mcpContext(role);
+  Object.assign(d.grant,{tenantId,locationIds:bounds,tokenPrefix:'cha_12345678',...settings});
+  d.ctx=resolveAccessContext(d.grant.userId,db.client,role,tenantId,live,d.grant);
+  return d;
+}
+test('all five principals have exact named tiers and matching schemas; narrow HQ cannot run network operations',()=>{
+  assert.equal(new Set(tiers.flat()).size,164);
+  for(const role of Object.keys(ranks)){
+    const {ctx}=principal(role);
+    const list=describeAgentTools(ctx);
+    assert.deepEqual(list.map(t=>t.name).sort(),tiers.slice(0,ranks[role]+1).flat().filter(n=>n!=='get_my_sessions'||ctx.role==='coach').sort());
+    assert.deepEqual(modelToolsFor(ctx).slice(0,-1).map(t=>[t.name,t.input_schema]),list.map(t=>[t.name,t.inputSchema]));
+    assert.equal(permittedGroups(ctx).includes('admin'),ranks[role]>=2);
+    assert.equal(permittedGroups(ctx).includes('payments'),ranks[role]>=2);
+  }
+  const {ctx}=principal('super_admin',[A,B,C],[C.id]);
+  assert.ok(!describeAgentTools(ctx).some(t=>tiers[4].includes(t.name)));
+  assert.deepEqual(ctx.effectiveLocationIds,[C.id]);
+  assert.throws(()=>principal('owner',[],null),/authorized locations/);
+  assert.throws(()=>principal('owner',[B],[A.id]),/authorized locations/);
+  assert.deepEqual(principal('owner',[B],[A.id,B.id]).ctx.effectiveLocationIds,[B.id]);
+});
+test('sibling and nested targets are blocked before dispatch; read-only and live removal apply immediately',async()=>{
+  const d=principal('owner');
+  db.tables.families.push({id:B.id,tenant_id:TENANT,primary_location_id:B.id});
+  db.tables.kids=[{id:B.id,family_id:B.id}];
+  db.tables.memberships.push({id:B.id,family_id:B.id,tenant_id:TENANT});
+  db.tables.bookings=[{id:B.id,location_id:B.id,tenant_id:TENANT}];
+  for(const input of [{locationId:B.id},{kid_id:B.id},{bookingId:B.id},{membership_id:B.id},{fields:{recipients:[{family_id:B.id}]}},{location_id:C.id},{kid_id:'missing'}]){
+    const r=await mcpCall(d,'get_location_overview',input);
+    assert.equal(r.data.code,'location_scope_denied');assert.equal(r.data.status,403);assert.equal(r.data.transient,false);
+  }
+  d.grant.readOnly=true;
+  assert.ok(describeAgentTools(d.ctx).every(t=>t.annotations.readOnlyHint||['connection_info','operation_status','operation_list'].includes(t.name)));
+  for(const name of ['create_booking','operation_cancel','operation_reconcile','emergency_stop','connection_revoke'])assert.equal((await mcpCall(d,name,{})).data.code,'forbidden');
+  const info=(await mcpCall(d,'connection_info',{})).data;
+  assert.equal(info.read_only,true);assert.deepEqual(info.allowed_location_ids,[A.id]);
+  db.client.rpc=async()=>({data:{effectiveRole:'owner',tenantId:TENANT,coachId:null,locations:[]}});
+  assert.equal((await mcpCall(d,'connection_info',{})).data.code,'location_scope_denied');
+  assert.equal(calls.length,0);
+  assert.ok(db.tables.agent_operations.every(o=>o.actor_user_id===d.ctx.userId&&o.token_prefix===d.grant.tokenPrefix&&o.effective_role==='owner'&&o.location_id===A.id&&o.source==='mcp'));
+});
+test('staff cannot call destructive tools via either principal and denials are audited',async()=>{
+  const d=principal('staff');
+  for(const name of ['announcement_delete','transaction_refund','crm_bulk_message']){
+    for(const source of ['mcp','ask_or_jump']){
+      const r=await mcpCall({...d,source},name,{});assert.equal(r.data.code,'forbidden');
+      const o=db.tables.agent_operations.at(-1);assert.equal(o.source,source);assert.equal(o.status,'blocked');assert.equal(o.effective_role,'staff');
+    }
+  }
+  assert.equal(calls.length,0);
+});
+test('creation limits and management distinguish visibility from control',()=>{
+  const {ctx}=principal('admin');
+  const input={location_ids:[A.id],capability_groups:['read'],expires_days:7,read_only:true};
+  assert.ok(issuance(ctx,input));
+  for(const p of [{location_ids:null},{location_ids:[]},{location_ids:[B.id]},{read_only:1},{expires_days:180},{max_amount:-1},{capability_groups:['unsupported']}])assert.equal(issuance(ctx,{...input,...p}),null);
+  const g={user_id:'peer',tenant_id:TENANT,location_ids:null};
+  const peer={tenantId:TENANT,effectiveRole:'admin',locations:[A,B]};
+  assert.deepEqual(authority(ctx,g,peer),{show:true,canManage:false,overlap:[A.id]});
+  assert.ok(authority(ctx,{...g,location_ids:[A.id]},peer).canManage);
+  assert.ok(!authority(ctx,g,{...peer,locations:[A],effectiveRole:'owner'}).canManage);
+  assert.ok(!authority(ctx,g,{...peer,tenantId:C.tenantId}).show);
+  assert.ok(!issuance(principal('staff').ctx,{...input,max_amount:10}));
+});
+test('Jump filters members, pages and suggestions using live scope; report predicates precede pagination',async()=>{
+  db.tables.families=[A,B,C].map(l=>({id:l.id,primary_location_id:l.id,tenant_id:l.tenantId,parent_first_name:'Pat',kids:[{id:l.id,first_name:'Athlete',last_name:l.name}]}));
+  const old=db.client.from;
+  db.client.from=t=>{const q=old(t);q.range=()=>q;return q};
+  for(const role of Object.keys(ranks)){
+    const {ctx}=principal(role,role==='super_admin'?[A,B,C]:[A]);
+    const results=await jump(ctx,'athlete');
+    assert.equal(results.members.length,role==='instructor'?0:role==='super_admin'?3:1);
+    if(role!=='super_admin')assert.equal((await jump(ctx,'Dallas')).members.length,0);
+    assert.ok(results.pages.some(p=>p.href===`/${ctx.role}/agents`));
+    if(role==='admin'||ctx.role==='coach')assert.ok(!results.pages.some(p=>p.href.startsWith('/owner')||p.href.startsWith('/hq')));
+    if(role==='super_admin')assert.equal(results.pages.filter(p=>p.section==='Locations').length,3);
+  }
+  for(const [table,field] of [['families','primary_location_id'],['bookings','location_id'],['memberships','agent_home.primary_location_id'],['locations','id']]){
+    const url=scopedUrl(new URL(`https://fixture.invalid/rest/v1/${table}?limit=1&select=id`),[A.id]);
+    assert.equal(url.searchParams.get(field),`in.(${A.id})`);
+  }
+});
+test('HQ omitted and explicit locations route each report to its own tenant',async()=>{
+ const d=principal('super_admin',[A,B,C]);
+ const q=require('@/lib/supabase/ownerQueries');
+ const scope=require('@/lib/agent/requestScope').execution;
+ const old=q.getOwnerKPIs;
+ q.getOwnerKPIs=async (_,tenant)=>({tenant,id:scope.getStore().ctx.effectiveLocationIds[0]});
+ try{
+  const results=(await mcpCall(d,'get_location_overview',{})).data.results;
+  assert.deepEqual(results.map(r=>r.kpis),[A,B,C].map(l=>({tenant:l.tenantId,id:l.id})));
+  for(const l of [A,B,C])assert.equal((await mcpCall(d,'get_location_overview',{location_id:l.id})).data.scope,l.name);
+ } finally{q.getOwnerKPIs=old}
+});
+
+test('header creation stores no raw token; stop, resume, revocation and OAuth consent persist bounds',async()=>{
+ const {createHeaderTokenConnection,resolveAccessToken,revokeGrant,setStopped,createGrantWithCode}=require('@/lib/agent/grants');
+ const {ctx}=principal('admin');
+ const input={...issuance(ctx,{location_ids:[A.id],read_only:true}),userId:ctx.userId,tenantId:ctx.tenantId,label:'Test',clientName:'Test',origin:'https://fixture.invalid'};
+ const {accessToken,grantId}=await createHeaderTokenConnection(input);
+ const resolve=()=>resolveAccessToken(accessToken,input.origin);
+ assert.equal(JSON.stringify(db.tables).includes(accessToken),false);
+ assert.equal(db.tables.agent_tokens[0].token_prefix,accessToken.slice(0,12));
+ assert.equal((await resolve()).readOnly,true);
+ await setStopped(grantId,ctx.userId,true);assert.equal((await resolve()).stopped,true);
+ await setStopped(grantId,ctx.userId,false);assert.equal((await resolve()).stopped,false);
+ await revokeGrant(grantId,ctx.userId,'fixture');await assert.rejects(resolve,e=>e.status===401);
+ const verifier='s'.repeat(52);
+ const oauth=await createGrantWithCode({...input,clientId:'fixture',redirectUri:'https://fixture.invalid',codeChallenge:require('@/lib/agent/tokens').pkceChallenge(verifier),resource:'https://fixture.invalid/api/mcp'});
+ const row=db.tables.agent_grants.find(g=>g.id===oauth.grantId);
+ assert.deepEqual(row.location_ids,[A.id]);assert.equal(row.role_at_creation,'admin');
+ const {exchangeCode,rotateRefresh}=require('@/lib/agent/grants');
+ const pair=await exchangeCode({code:oauth.code,clientId:'fixture',redirectUri:input.origin,origin:input.origin,verifier});
+ assert.deepEqual((await resolveAccessToken(pair.access_token,input.origin)).locationIds,[A.id]);
+ const rotated=await rotateRefresh({refreshToken:pair.refresh_token,clientId:'fixture',origin:input.origin});
+ assert.deepEqual((await resolveAccessToken(rotated.access_token,input.origin)).locationIds,[A.id]);
+ row.location_ids=null;
+ const legacy=await resolveAccessToken(rotated.access_token,input.origin);
+ assert.equal(legacy.locationIds,null);
+ assert.deepEqual(resolveAccessContext(ctx.userId,db.client,'admin',TENANT,{effectiveRole:'admin',tenantId:TENANT,locations:[B]},legacy).effectiveLocationIds,[B.id]);
+});
+
+test('staff Ask dispatches booking immediately and reports forbidden actions plainly',async t=>{
+  const date='2026-12-21',time='15:22',savedStart='2026-12-21T21:22:00.000Z',savedEnd='2026-12-21T21:52:00.000Z';
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-10T12:00Z') });
+  Object.assign(db.tables.locations[0], { name: 'Plano Training Center', timezone: 'America/Chicago' });
+  db.tables.kids = [{ id: FAMILY,family_id:FAMILY, first_name: 'MCP', last_name: 'Test', 'families.tenant_id': TENANT, families: { primary_location_id: LOCATION } }];
+  db.tables.session_types = [{ id: MEMBERSHIP, name: 'Lesson', type_category: 'private', duration_minutes: 30, tenant_id: TENANT, is_active: true }];
+  db.tables.scheduling_location_rules = [{ tenant_id: TENANT, location_id: LOCATION, capacity_source: 'manual', lesson_capacity: 1, approved_at: date }];
+  db.client.rpc=async()=>({data:{effectiveRole:"staff",tenantId:TENANT,coachId:"coach-1",tenantWide:false,locations:[{id:LOCATION,tenantId:TENANT}]}});
+  const userClient = { ...db.client, rpc: async () => ({ data: true }) };
+  const booking = { id: UNCONNECTED, tenant_id: TENANT, location_id: LOCATION, status: 'confirmed', scheduled_start: savedStart, scheduled_end: savedEnd };
+  respond(() => ({ status: 200, body: { ok: true, booking } }));
+  const args = { kidId: FAMILY, sessionTypeId: MEMBERSHIP, date, time };
+  const { result } = await askWithCall('coach', 'create_booking', args, { userClient,isStaff:true });
+  assert.equal(calls.length, 1, JSON.stringify(result.actions));
+  assert.equal(calls[0].body.scheduled_start, savedStart);
+  assert.equal(calls[0].body.scheduled_end, savedEnd);
+  assert.equal(result.actions[0].status,'succeeded');
+  const op=db.tables.agent_operations[0];
+  assert.deepEqual([op.source,op.effective_role,op.location_id],['ask_or_jump','staff',LOCATION]);
+  for(const name of ['announcement_delete','transaction_refund']){
+    const blocked=await askWithCall('coach',name,{}, {userClient,isStaff:true});
+    assert.match(blocked.result.answer,/does not allow/);assert.equal(db.tables.agent_operations.at(-1).status,'blocked');
+  }
+  assert.equal(calls.length,1);
+});
+
+test('owner/admin omitted site: real query builders filter schedule, family and KPI sources before pagination',async t=>{
+ const {createClient}=require('@supabase/supabase-js');
+ const {execution}=require('@/lib/agent/requestScope');
+ const {scopedTransport}=require('@/lib/agent/scopedFetch');
+ const original=serviceClient.createServiceClient;
+ serviceClient.createServiceClient=()=>execution.getStore()?createClient('https://fixture.invalid','fixture',{...scopedTransport(),auth:{persistSession:false},realtime:{transport:require('ws')}}):original();
+ const calls=[];
+ t.mock.method(global,'fetch',async input=>{
+   const url=new URL(input),table=url.pathname.split('/').pop();
+   calls.push({table,q:url.searchParams});
+   const records={families:[{id:FAMILY,parent_first_name:'Pat'}],kids:[{id:FAMILY,family_id:FAMILY,first_name:'Sam'}],bookings:[{id:FAMILY,kids:{first_name:'Sam',family_id:FAMILY}}],locations:[A],memberships:[{id:FAMILY,kid_id:FAMILY,status:'active',amount_cents:100}]};
+   return Response.json(records[table]||[]);
+ });
+ for(const role of ['owner','admin']){
+  const d=principal(role);
+  for(const [name,args] of [['get_schedule',{}],['find_members',{name:'Sam'}],['get_location_overview',{}]]){
+    const r=await mcpCall(d,name,args);
+    assert.equal(r.isError,false,r.text);assert.equal(r.data.scope,'Plano');
+    if(name==='get_schedule')assert.equal(r.data.schedule.bookings.length,1);
+    if(name==='find_members')assert.equal(r.data.matches.length,1);
+    if(name==='get_location_overview')assert.equal(r.data.kpis.activeMembers,1);
+  }
+ }
+ for(const [table,column] of Object.entries({families:'primary_location_id',kids:'agent_home.primary_location_id',memberships:'agent_home.primary_location_id',bookings:'location_id',payment_events:'agent_home.primary_location_id'})){
+   const reads=calls.filter(c=>c.table===table);assert.ok(reads.length,table);
+   for(const {q} of reads)assert.equal(q.get(column),`in.(${A.id})`);
+ }
 });

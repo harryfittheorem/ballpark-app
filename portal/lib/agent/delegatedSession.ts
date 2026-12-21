@@ -44,12 +44,12 @@ function memoryStore(): DelegatedCookieStore {
 interface Minted { accessToken: string; refreshToken: string; mintedAt: number; expiresAt: number; userId: string }
 
 /**
- * Minted sessions are reused for at most 5 minutes. A role, tenant or
+ * Minted sessions are reused for at most 30 seconds. A role, tenant or
  * location change (or account removal) therefore takes effect for agents
- * within 5 minutes even without revocation; revocation and emergency stop
+ * within 30 seconds even without revocation; revocation and emergency stop
  * take effect immediately because they are checked on every request.
  */
-export const DELEGATED_SESSION_REUSE_MS = 5 * 60_000;
+export const DELEGATED_SESSION_REUSE_MS = 30_000;
 const minted = new Map<string, Minted>();
 
 function anonClient() {
@@ -87,6 +87,15 @@ export async function forgetDelegatedSession(grantId: string) {
   const entry = minted.get(grantId);
   minted.delete(grantId);
   await endSession(entry);
+}
+
+// Local cache eviction complements live database authorization on every instance.
+export async function forgetActorSessions(userId:string) {
+  await Promise.all([...minted].filter(([,session])=>session.userId===userId).map(([id])=>forgetDelegatedSession(id)));
+}
+export async function forgetCoachSessions(coachId:string){
+  const {data}=await createServiceClient().from('coaches').select('user_id').eq('id',coachId).maybeSingle();
+  if(data?.user_id)await forgetActorSessions(data.user_id);
 }
 
 export class DelegationError extends Error {

@@ -1,3 +1,4 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/owner/members/message
  *
@@ -55,7 +56,7 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
     return clientErr(403, 'Forbidden');
   }
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) {
     return clientErr(403, 'No tenant in session');
   }

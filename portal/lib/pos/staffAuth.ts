@@ -1,3 +1,4 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 import { NextResponse } from 'next/server';
 import { getRequestAuth } from '@/lib/supabase/requestAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
@@ -42,7 +43,7 @@ export async function requireStaffPosAuth(req?: Request): Promise<StaffPosAuthRe
     return { ok: false, response: NextResponse.json({ error: 'Forbidden — staff access required' }, { status: 403 }) };
   }
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) {
     return { ok: false, response: NextResponse.json({ error: 'Missing tenant context' }, { status: 401 }) };
   }

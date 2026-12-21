@@ -1,3 +1,4 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 import { getStaffRequestAuth } from '@/lib/staffRequestAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { assertUUID, fixtureLocation, fixtureTenant, literal, localSQL, previewReady } from './local';
@@ -25,7 +26,7 @@ export async function crmContext(request: Request): Promise<CRMContext> {
   const client = auth?.client;
   const user = auth?.user ?? null;
   const session = auth?.session ?? null;
-  const role = readAppRole(session), tenantId = readTenantId(session);
+  const role = readAppRole(session), tenantId = agentTarget(user?.id)?.tenantId ?? readTenantId(session);
   // A Supabase session id survives token refresh, but changes on a new login.
   // getRequestAuth verifies the token via getUser(); an arbitrary browser cookie is not identity.
   let sessionId: string | undefined;

@@ -798,13 +798,16 @@ export type StaffFamilyContact = {
 export async function getStaffFamilyDirectory(
   supabase: SupabaseClient,
   tenantId: string,
+  locationIds?:string[],
 ): Promise<StaffFamilyContact[]> {
-  const { data: families, error } = await supabase
+  if(locationIds&&!locationIds.length)return [];
+  const directory = supabase
     .from('families')
     .select('id, parent_first_name, parent_last_name, parent_phone, parent_email')
     .eq('tenant_id', tenantId)
     .order('parent_last_name');
-
+  const {data:families,error}=await (locationIds?directory.in('primary_location_id',locationIds):directory);
+  if(error&&locationIds)throw new Error('Member search unavailable.');
   if (error || !families) return [];
 
   const familyIds = families.map(f => f.id);

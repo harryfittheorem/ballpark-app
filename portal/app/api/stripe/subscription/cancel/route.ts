@@ -1,3 +1,4 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/stripe/subscription/cancel
  *
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest) {
   if (!session) return clientErr(401, 'Unauthorized');
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'admin') return clientErr(403, 'Forbidden');
+  if (role !== 'owner' && role !== 'admin' && !agentTarget(session?.user?.id)) return clientErr(403, 'Forbidden');
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!supabaseUrl) return clientErr(500, 'NEXT_PUBLIC_SUPABASE_URL not configured');
@@ -50,7 +51,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const tenant = readTenantId(session);
+  const tenant = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenant) return clientErr(403, 'No tenant in session');
   if (body.immediate !== true) {
     const { data: membership, error } = await supabase.from('memberships').select('plan_type, stripe_subscription_id')

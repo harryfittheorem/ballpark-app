@@ -27,3 +27,7 @@ Delegated sessions must be minted single-flight per grant, and a replaced sessio
 Non-2xx responses from non-replay-safe handlers become `needs_reconciliation` unless the body carries an explicit "nothing was done" flag (`rateLimited: true` or `notPerformed: true`); only then are they `failed`. Never infer "nothing happened" from status code alone.
 **Why:** billing-lock 503s and rate-limit 429s were shown as uncertain in the acceptance run, but a bare 5xx/429 can still follow a partial provider effect.
 **How to apply:** when a handler refuses before any side effect with a 5xx, add `notPerformed: true` to its JSON.
+
+Preserve tenant-wide access for verified existing unassigned owners only. A previously restricted owner remains blocked after the last assignment is removed until reassigned.
+**Why:** the user explicitly distinguished a removed assignment from an owner who was never restricted.
+**How to apply:** keep the distinction per user and tenant across restarts and migrations. Never infer broad access from an empty lookup or error.

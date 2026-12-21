@@ -1,3 +1,4 @@
+import { execution } from './requestScope';
 import type { CapabilityGroup } from './scopes';
 import type { DispatchResult } from './dispatch';
 
@@ -159,12 +160,16 @@ export function redirectResult(target: string, success?: RegExp): DispatchResult
 
 /** Run an allow-listed server action. Must run inside runDelegated(). */
 export async function runAction(name: string, input: unknown, _operationId: string): Promise<DispatchResult> {
+  const record = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
+  const scope=execution.getStore();
+  if(scope&&[record.locationId,record.location_id].some(id=>id!=null&&(typeof id!=='string'||!scope.ctx.effectiveLocationIds.includes(id))))return {status:403,body:{error:'location_scope_denied',notPerformed:true}};
+
   const spec = actionFor(name);
   if (!spec) return { status: 403, body: { error: 'That operation is not available to agents.' } };
   const mod = await spec.load();
   const fn = mod[spec.fn] as Fn | undefined;
   if (typeof fn !== 'function') return { status: 405, body: { error: 'Operation not supported' } };
-  const record = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
+
   const missing = (spec.ids ?? []).filter(key => typeof record[key] !== 'string' || !UUID_RE.test(record[key] as string));
   if (missing.length) return { status: 422, body: { error: `${missing.join(', ')} must be an id returned by a Clubhouse tool.` } };
   try {

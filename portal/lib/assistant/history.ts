@@ -15,8 +15,8 @@ interface Page {
   tasks?: { id: string; title: string; activity: string }[]; more?: boolean;
 }
 export async function history(ctx: AssistantContext, args: Record<string, unknown>) {
-  const { data, error } = await createServiceClient().rpc('assistant_history', {
-    p_user: ctx.userId, p_tenant: ctx.tenantId, p_role: ctx.role, p_coach: ctx.coachId, p_staff: ctx.isStaff, p_args: args,
+  const { data, error } = await createServiceClient().rpc('agent_assistant_history', {
+    p_user: ctx.userId, p_tenant: ctx.tenantId, p_role: ctx.role, p_coach: ctx.coachId, p_staff: ctx.isStaff, p_args: {...args,agent_scope:ctx.effectiveLocationIds},
   });
   // Only a missing history function permits the pre-migration chat path.
   if (error?.code === 'PGRST202') return null;

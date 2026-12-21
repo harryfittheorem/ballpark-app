@@ -1,3 +1,4 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/admin/promo-codes/validate
  *
@@ -31,7 +32,7 @@ export async function POST(req: NextRequest) {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return err(401, 'Unauthorized');
   const role = readAppRole(session);
-  if (role !== 'admin' && role !== 'owner') return err(403, 'Forbidden');
+  if (role !== 'admin' && role !== 'owner' && !agentTarget(session?.user?.id)) return err(403, 'Forbidden');
 
   let body: { code?: string; plan_name?: string };
   try {

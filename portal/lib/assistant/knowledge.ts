@@ -32,6 +32,7 @@ export async function rateInteraction(ctx: AssistantContext, id: string, rating:
 
 /** Approved answers for this person's location plus network-wide ones from HQ. */
 export async function approvedKnowledge(ctx: AssistantContext, limit = 40): Promise<KnowledgeEntry[]> {
+  if(!ctx.network&&!ctx.tenantWide||ctx.grant?.capabilityGroups)return [];
   let query = db().from('assistant_knowledge').select('id, tenant_id, question, answer, created_at').eq('active', true);
   query = ctx.tenantId ? query.or(`tenant_id.is.null,tenant_id.eq.${ctx.tenantId}`) : query.is('tenant_id', null);
   const { data, error } = await query.order('created_at', { ascending: false }).limit(limit);
@@ -39,7 +40,7 @@ export async function approvedKnowledge(ctx: AssistantContext, limit = 40): Prom
   return (data ?? []).map(row => ({ id: row.id, question: row.question, answer: row.answer, scope: row.tenant_id ? 'location' : 'network', createdAt: row.created_at }));
 }
 
-export function canReview(ctx: AssistantContext) { return ctx.role === 'owner' || ctx.role === 'hq'; }
+export function canReview(ctx: AssistantContext) { return ctx.tenantWide || ctx.network; }
 
 /** Owners review their location; HQ reviews every location and writes network-wide answers. */
 export async function reviewQueue(ctx: AssistantContext): Promise<ReviewItem[]> {

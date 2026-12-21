@@ -1,4 +1,5 @@
 'use server';
+import { execution } from '@/lib/agent/requestScope';
 
 import { schedulingActor } from '@/lib/scheduling';
 import type { CheckInBooking } from './CheckInBoard';
@@ -42,6 +43,8 @@ export async function fetchCheckInRoster(start: string, end: string): Promise<Ch
   const { client } = await schedulingActor();
   const { data, error } = await client.rpc('get_staff_checkin_roster', { p_start: start, p_end: end });
   if (error) throw error;
+  const scope=execution.getStore();
+  if(scope)return (data??[]).filter((row:{location_id:string})=>scope.ctx.effectiveLocationIds.includes(row.location_id));
   return data ?? [];
 }
 

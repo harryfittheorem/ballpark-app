@@ -1,10 +1,17 @@
+import {agentTarget} from '@/lib/agent/requestScope';
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { getRequestAuth } from '@/lib/supabase/requestAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
 
 /** Service-role readers must never infer an owner's tenant from environment config. */
-export const requireOwnerContext = cache(async () => {
+export async function requireOwnerContext(){
+  const {user,client,session}=await getRequestAuth();
+  const target=agentTarget(user?.id);
+  if(target?.tenantId&&user&&session&&session.user.id===user.id)return {user,client,session,tenantId:target.tenantId};
+  return ownerPageContext();
+}
+const ownerPageContext = cache(async () => {
   const { client, user, session } = await getRequestAuth();
   if (!user) redirect('/login?reason=unauthenticated');
   const role = readAppRole(session);

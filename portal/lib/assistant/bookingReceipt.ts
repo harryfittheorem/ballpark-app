@@ -19,7 +19,8 @@ export async function bookingReceipt(ctx: AssistantContext, outcome: unknown) {
   const zone = data.timezone || 'America/Chicago';
   const query = new URLSearchParams({ view: 'calendar', span: 'day', date: locationDay(booking.scheduled_start, zone), location: booking.location_id, booking: booking.id });
   const href = `/${ctx.role}/calendar?${query}`;
-  if (!isAllowedHref(ctx, href)) return null;
+  if (ctx.effectiveLocationIds&&!ctx.effectiveLocationIds.includes(booking.location_id))return null;
+  if (!isAllowedHref(ctx, `/${ctx.role}/calendar`)&&!isAllowedHref(ctx,`/${ctx.role}/schedule`)) return null;
   const when = bookingTime(booking.scheduled_start, booking.scheduled_end, zone);
   return { href, text: `${response.series ? 'First session confirmed' : 'Confirmed'}: ${when} (${zone}) · ${data.name}` };
 }

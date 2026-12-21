@@ -1,3 +1,4 @@
+import { scopedTransport } from '@/lib/agent/scopedFetch';
 /**
  * Supabase client that authenticates with the service-role key.
  * Use only in server-side code where you need to bypass RLS
@@ -17,6 +18,7 @@ export function createServiceClient() {
   }
 
   return _createClient(url, key, {
+    ...scopedTransport(),
     auth: { persistSession: false },
   });
 }

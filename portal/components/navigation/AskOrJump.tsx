@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, CornerDownLeft, History, LayoutDashboard, LayoutGrid, MessageCircleQuestion, Search, Sparkles, X, Zap } from 'lucide-react';
 import { fuzzyScore, rankByQuery } from './commandSearch';
-import { playerHref } from '@/lib/playerLinks';
+import {readRecentPages,recordRecentPage} from './commandSearch';
 import { AssistantThread } from './AssistantThread';
 
 import { useAssistantTasks, type PaletteMode } from './useAssistantTasks';
@@ -90,20 +90,24 @@ export function AskOrJump(props: PaletteProps) {
   return props.open ? <Palette key={`${props.role}:${epoch}`} {...props} /> : null;
 }
 
-function Palette({ open, onClose, role, destinations, quickActions = [], recentHrefs = [], features, paymentPausedCount, onNavigate }: PaletteProps) {
+function Palette({ open, onClose, role, quickActions: shortcuts = [], paymentPausedCount, onNavigate }: PaletteProps) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [guide, setGuide] = useState<number | null>(null);
   const [mode, setMode] = useState<PaletteMode>('jump');
-  const [assistant, setAssistant] = useState<{ enabled: boolean; suggestions: string[] } | null>(null);
+  const [assistant, setAssistant] = useState<{ enabled:boolean;suggestions:string[];pages:FeatureDestination[];recentKey:string;effectiveRole:string;tenantWide:boolean;locations:{id:string;name:string}[];members:MemberHit[];role:string;network:boolean } | null>(null);
   const tasks = useAssistantTasks(mode);
   const { turns, notice, locked } = tasks.chat;
   const [fromHistory, setFromHistory] = useState(false);
-  const [families, setFamilies] = useState<FamilyRecipient[] | null>(null);
+  const [site,setSite]=useState('');
+  const destinations=assistant?.pages??[];
+  const features=destinations;
+  const quickActions=shortcuts.filter(a=>destinations.some(p=>p.href===a.href));
+  const recentHrefs=assistant?readRecentPages(assistant.recentKey):[];
   const [memberState, setMemberState] = useState<'idle' | 'loading' | 'error'>('idle');
   const dialog = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const guides = useMemo(() => guidesFor(role, paymentPausedCount), [role, paymentPausedCount]);
+  const guides = useMemo(() => assistant?guidesFor(role,paymentPausedCount).filter(g=>assistant.tenantWide||g.prompt==='Find a member'||role==='coach'):[], [assistant,role,paymentPausedCount]);
 
   useEffect(() => {
     if (!open) return;
@@ -111,24 +115,22 @@ function Palette({ open, onClose, role, destinations, quickActions = [], recentH
     return () => cancelAnimationFrame(frame);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Assistant availability and team-approved suggestions (role-scoped by the server).
-  useEffect(() => {
-    if (!open || assistant) return;
-    fetch('/api/assistant', { cache: 'no-store' })
-      .then(response => response.ok ? response.json() : null)
-      .then(data => setAssistant(data ? { enabled: !!data.enabled, suggestions: Array.isArray(data.suggestions) ? data.suggestions : [] } : { enabled: false, suggestions: [] }))
-      .catch(() => setAssistant({ enabled: false, suggestions: [] }));
-  }, [open, assistant]);
-
-  // Member search uses the existing owner family directory (tenant-scoped by the server).
-  useEffect(() => {
-    if (!open || role !== 'owner' || families || memberState !== 'idle') return;
+  useEffect(()=>{
+    const controller=new AbortController();
+    const term=mode==='jump'?query.trim():'';
     setMemberState('loading');
-    fetch('/api/owner/families', { cache: 'no-store' })
-      .then(response => response.ok ? response.json() : Promise.reject(new Error(String(response.status))))
-      .then((data: FamilyRecipient[]) => { setFamilies(Array.isArray(data) ? data : []); setMemberState('idle'); })
-      .catch(() => setMemberState('error'));
-  }, [open, role, families, memberState]);
+    setAssistant(prev=>prev?{...prev,members:[]}:null);
+    const load=()=>fetch(`/api/assistant?q=${encodeURIComponent(term)}`,{cache:'no-store',signal:controller.signal})
+      .then(async r=>{if(!r.ok)throw Error();return r.json()})
+      .then(data=>{if(controller.signal.aborted)return;
+        if(data.role!==role){onClose();return}
+        const path=window.location.pathname;
+        if(!term&&data.pages.some((p:FeatureDestination)=>p.href===path))recordRecentPage(data.recentKey,path);
+        setAssistant(prev=>{if(prev&&prev.recentKey!==data.recentKey){queueMicrotask(onClose);return null}return data});setMemberState('idle')})
+      .catch(()=>{if(!controller.signal.aborted){setAssistant(null);setMemberState('error')}});
+    const timer=term?setTimeout(load,220):undefined; if(!term)void load();
+    return ()=>{clearTimeout(timer);controller.abort()};
+  },[mode==='jump'?query:'',role,mode]);
 
   const byLabel = (label: string) => destinations.find(item => item.label === label);
   const term = query.trim().toLowerCase();
@@ -151,20 +153,13 @@ function Palette({ open, onClose, role, destinations, quickActions = [], recentH
       const picks = starters.map(label => pages.find(page => page.label === label)).filter((page): page is PageHit => !!page);
       return [...conversations, ...(picks.length ? picks : pages).slice(0, 5)];
     }
-    const memberHits: MemberHit[] = [];
-    for (const family of families ?? []) {
-      for (const kid of family.kids) {
-        if (!`${kid.kidName} ${family.parentName}`.toLowerCase().includes(term)) continue;
-        const href = playerHref({ kidId: kid.kidId });
-        if (href) memberHits.push({ label: kid.kidName, href, section: 'Members', detail: family.parentName ? `Parent · ${family.parentName}` : 'Player profile', member: true });
-      }
-    }
+    const memberHits=assistant?.members??[];
     const pageHits = rankByQuery([...pages, ...actions], term, page => ({ label: page.label, extra: `${page.section} ${page.href.replaceAll('-', ' ').replaceAll('/', ' ')}` }));
     const found = [...memberHits.slice(0, 6), ...pageHits.slice(0, 10)];
     if (!assistant?.enabled || !tasks.list.scope) return found;
     const ask: PageHit = { label: `Ask: “${query.trim()}”`, href: ASK_HREF, section: 'Assistant', detail: 'Answers from your live data · authorized changes run immediately', kind: 'ask' };
     return QUESTION_LIKE.test(term) || !found.length ? [ask, ...found] : [...found, ask];
-  }, [destinations, quickActions, recentHrefs, families, term, query, assistant, tasks.list, mode]);
+  }, [destinations, quickActions, recentHrefs, term, query, assistant, tasks.list, mode]);
 
   const featureHits = useMemo(() => features.filter(item =>
     fuzzyScore(term, `${item.label} ${item.section} ${item.group ?? ''} ${item.href.replaceAll('-', ' ')}`) > 0), [features, term]);
@@ -179,7 +174,7 @@ function Palette({ open, onClose, role, destinations, quickActions = [], recentH
   useEffect(() => { if (open) document.getElementById(`gx-jump-${active}`)?.scrollIntoView({ block: 'nearest' }); }, [active, open]);
 
   if (!open) return null;
-  const go = (href: string) => { onClose(); onNavigate(href); };
+  const go = (href: string) => { if(!assistant)return; if(destinations.some(p=>p.href===href))recordRecentPage(assistant.recentKey,href);onClose(); onNavigate(href); };
   const switchMode = (next: PaletteMode) => {
     if (next !== 'ask') tasks.clear();
     setMode(next); setQuery(''); setGuide(null); input.current?.focus();
@@ -217,7 +212,7 @@ function Palette({ open, onClose, role, destinations, quickActions = [], recentH
           }
         }}
       >
-        <div className="gx-command-signal"><i aria-hidden="true" /><span>Clubhouse · Ask or jump</span><span>Pages{role === 'owner' ? ' · members' : ''} · {assistant?.enabled ? 'assistant' : 'guided questions'}</span></div>
+        <div className="gx-command-signal"><i aria-hidden="true" /><span>Ask or jump · {assistant?.effectiveRole.replace('_',' ')} · {assistant?.network?'All Locations':assistant?.locations.map(l=>l.name).join(', ')}</span><span>Pages{assistant&&assistant.effectiveRole!=='instructor' ? ' · members' : ''} · {assistant?.enabled ? 'assistant' : 'guided questions'}</span></div>
         <div className="gx-command-input">
           <Sparkles size={20} strokeWidth={1.4} aria-hidden="true" />
           <input
@@ -245,6 +240,7 @@ function Palette({ open, onClose, role, destinations, quickActions = [], recentH
           <button type="button" className="gx-iconbutton" aria-label="Close ask or jump" onClick={onClose}><X size={16} /></button>
         </div>
 
+        {assistant?.network&&<select className="ui-input" aria-label="Open a location" value={site} onChange={e=>{setSite(e.target.value);if(e.target.value)go(`/hq/agents/location?location_id=${e.target.value}`)}}><option value="">Open location overview and schedule…</option>{assistant.locations.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select>}
         <div className="gx-command-modes" role="group" aria-label="Ask or jump mode">
           {mode !== 'jump'
             ? <button type="button" onClick={() => switchMode(mode === 'ask' && fromHistory ? 'history' : 'jump')}><ArrowLeft size={12} />{mode === 'ask' && fromHistory ? 'Back to tasks' : 'Back to search'}</button>
@@ -369,8 +365,8 @@ function Palette({ open, onClose, role, destinations, quickActions = [], recentH
           )}
           </>
         )}
-        {role === 'owner' && memberState === 'error' && <p className="gx-command-note" role="status">Member search is unavailable right now. Page search still works.</p>}
-        <div className="gx-command-footer"><span><kbd>↑ ↓</kbd> move</span><span><CornerDownLeft size={10} aria-hidden="true" /> open</span><span><kbd>Esc</kbd> close</span><span className="gx-footer-note">{assistant?.enabled ? 'Authorized changes and messages run immediately.' : 'Opens pages only. Nothing is changed or sent.'}</span></div>
+        {role === 'owner' && memberState === 'error' && <p className="gx-command-note" role="status">Member search is unavailable right now. Reopen Ask or jump.</p>}
+        <div className="gx-command-footer"><span><kbd>↑ ↓</kbd> move</span><span><CornerDownLeft size={10} aria-hidden="true" /> open</span><span><kbd>Esc</kbd> close</span><span className="gx-footer-note">Authorized changes and messages run immediately.</span></div>
       </div>
     </div>
   );

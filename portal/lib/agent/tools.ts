@@ -1,3 +1,6 @@
+import { allowedTool, actionGroup, networkTool } from './policy';
+import { scopedExecution } from './scopedExecution';
+import { AssistantAccessError } from './accessContext';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AssistantContext } from '@/lib/assistant/context';
 import type { ActionProposal } from '@/lib/assistant/actions';
@@ -25,7 +28,7 @@ import { CAPABILITY_GROUPS } from './scopes';
  */
 
 import {
-  WRITE_PROPS, UUID, owners, ownerOrAdmin, locationStaff, reqStr, optStr, reqId, isoDay, today, daysAgo, deny, write, read,
+  WRITE_PROPS, UUID, adminOrAbove, ownerOrSuperAdmin, reqStr, optStr, reqId, isoDay, today, daysAgo, deny, write, read,
   type DelegatedContext, type AgentTool,
 } from './toolKit';
 import { EXTENDED_TOOLS } from './extendedTools';
@@ -124,6 +127,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     description: 'Who this agent acts for, their current role and location, what the connection allows, owner-chosen limits, expiry and emergency-stop state.',
     inputSchema: { type: 'object', properties: {} },
     run: async d => ({
+      effective_role:d.ctx.effectiveRole,allowed_location_ids:d.ctx.effectiveLocationIds,locations:d.ctx.allowedLocations,read_only:!!d.grant.readOnly,capability_groups:d.grant.capabilityGroups,
       acting_for: { user_id: d.ctx.userId, email: d.ctx.email, current_role: d.ctx.role, location: d.ctx.tenantId },
       agent: { client: d.grant.clientName, connection_label: d.grant.label, grant_id: d.grant.id },
       access: d.grant.capabilityGroups ? d.grant.capabilityGroups.map(g => CAPABILITY_GROUPS[g]) : 'Full delegation: everything this person’s account can currently do',
@@ -168,7 +172,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     inputSchema: { type: 'object', properties: { status: { type: 'string', enum: ['running', 'succeeded', 'failed', 'blocked', 'needs_reconciliation', 'cancelled', 'queued'] }, this_connection_only: { type: 'boolean' }, cursor: { type: 'string' }, limit: { type: 'number' } } },
     run: async (d, args) => {
       const limit = Math.max(1, Math.min(50, Number(args.limit) || 20));
-      const page = await listOperations(d.ctx.userId, { status: optStr(args, 'status', 30), grantId: args.this_connection_only ? d.grant.id : undefined, before: optStr(args, 'cursor', 40), limit });
+      const page = await listOperations(d.ctx.userId, { status: optStr(args, 'status', 30), grantId: d.grant.id, before: optStr(args, 'cursor', 40), limit });
       return { operations: page.operations.map(opView), next_cursor: page.next_cursor };
     },
   },
@@ -196,7 +200,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 
   // ── CRM ──
   {
-    name: 'crm_overview', title: 'CRM conversations, pipeline and workflows', kind: 'read', group: 'read', allowed: locationStaff,
+    name: 'crm_overview', title: 'CRM conversations, pipeline and workflows', kind: 'read', group: 'read', allowed: adminOrAbove,
     description: 'Authorized CRM locations, conversations (consent, stage, revision), opportunities by stage, workflows with draft and published versions, workflow runs, and stage names. Pass thread_id for one conversation’s recent message statuses.',
     inputSchema: { type: 'object', properties: { ...LOCATION_PROP, thread_id: { type: 'string' }, search: { type: 'string', description: 'Filter conversations by parent or athlete name.' } } },
     run: async (d, args) => {
@@ -208,14 +212,14 @@ export const AGENT_TOOLS: AgentTool[] = [
       const search = optStr(args, 'search', 80)?.toLowerCase();
       const threads = (body.state?.threads ?? []).filter(t => !search || `${t.parent} ${t.athlete}`.toLowerCase().includes(search));
       return {
-        locations: body.locations, location_id: body.location_id,
+        locations: d.ctx.allowedLocations, location_id: body.location_id,
         ...(threadId ? crmStateSummary(crm, threadId) as Record<string, unknown> : { location: (crmStateSummary(crm) as { location?: unknown }).location, conversations: threads.slice(0, 100).map(t => threadSummary(t)), conversations_total: threads.length }),
         suite: 'unavailable' in (suite as object) ? suite : suiteSummary(suite),
       };
     },
   },
   {
-    name: 'crm_send_text', title: 'Text a CRM contact', kind: 'write', group: 'messaging', allowed: locationStaff,
+    name: 'crm_send_text', title: 'Text a CRM contact', kind: 'write', group: 'messaging', allowed: adminOrAbove,
     description: 'Queue an SMS for CRM delivery. A STOP/DND or policy refusal is terminal: report it immediately, never retry. Queued is not sent.',
     inputSchema: { type: 'object', properties: { ...LOCATION_PROP, thread_id: { type: 'string' }, text: { type: 'string' }, send_at: { type: 'string', description: 'Optional ISO time to schedule instead of sending now.' }, ...WRITE_PROPS }, required: ['thread_id', 'text'] },
     run: async (d, args) => {
@@ -257,7 +261,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     },
   },
   {
-    name: 'crm_create_opportunity', title: 'Create a CRM opportunity', kind: 'write', group: 'crm', allowed: locationStaff,
+    name: 'crm_create_opportunity', title: 'Create a CRM opportunity', kind: 'write', group: 'crm', allowed: adminOrAbove,
     description: 'Create a lead/opportunity (adult contact + athlete) in the pipeline. The CRM detects duplicates by source_id and phone; it never links a family by guessing.',
     inputSchema: { type: 'object', properties: { ...LOCATION_PROP, adult_name: { type: 'string' }, athlete_name: { type: 'string' }, age: { type: 'integer', minimum:1, maximum:120 }, phone: { type: 'string' }, program: { type: 'string' }, source: { type: 'string', description: 'e.g. walk-in, phone, website, referral, meta' }, source_id: { type: 'string', description: 'Optional external id for duplicate detection.' }, recipient_timezone: { type: 'string' }, ...WRITE_PROPS }, required: ['adult_name', 'athlete_name', 'age', 'phone'] },
     run: suiteWrite('intake', a => [`New opportunity for ${String(a.athlete_name ?? '')}`], a => ({
@@ -267,7 +271,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     })),
   },
   {
-    name: 'crm_move_stage', title: 'Move an opportunity to a pipeline stage', kind: 'write', group: 'crm', allowed: locationStaff,
+    name: 'crm_move_stage', title: 'Move an opportunity to a pipeline stage', kind: 'write', group: 'crm', allowed: adminOrAbove,
     description: 'Change an opportunity’s pipeline stage with a reason and next action. Stage-triggered workflows run only under their own published rules and consent checks.',
     inputSchema: { type: 'object', properties: { ...LOCATION_PROP, thread_id: { type: 'string', description: 'The opportunity’s thread_id from crm_overview.' }, stage: { type: 'string' }, reason: { type: 'string' }, next_action: { type: 'string' }, due_at: { type: 'string' }, owner: { type: 'string' }, ...WRITE_PROPS }, required: ['thread_id', 'stage', 'reason'] },
     run: suiteWrite('move_stage', a => [`Move ${String(a.thread_id)} to ${String(a.stage)}`], a => ({
@@ -276,7 +280,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     }), a => `crm-thread:${String(a.thread_id)}`),
   },
   {
-    name: 'crm_workflow_save', title: 'Create or edit a workflow draft', kind: 'write', group: 'crm', allowed: locationStaff,
+    name: 'crm_workflow_save', title: 'Create or edit a workflow draft', kind: 'write', group: 'crm', allowed: adminOrAbove,
     description: 'Save a workflow draft (new when id is omitted). Drafts never run; publish to activate. Trigger: lead_created, stage_changed, tag_changed, booking, attendance or enrollment.',
     inputSchema: { type: 'object', properties: { ...LOCATION_PROP, id: { type: 'string' }, name: { type: 'string' }, trigger: { type: 'string', enum: ['lead_created', 'stage_changed', 'tag_changed', 'booking', 'attendance', 'enrollment'] }, steps: STEP_SCHEMA, reentry: { type: 'string', description: 'never (default) or another supported re-entry rule' }, filters: { type: 'object', properties: { source: { type: 'string' }, program: { type: 'string' }, stage: { type: 'string' } } }, authority: { type: 'string', enum: ['draft', 'delegated'], description: '"draft" = messages wait for staff; "delegated" = approved SMS steps send automatically.' }, approved_sms: { type: 'boolean' }, ...WRITE_PROPS }, required: ['name', 'trigger', 'steps'] },
     run: suiteWrite('workflow_save', a => [`${a.id ? 'Edit' : 'Create'} workflow draft “${String(a.name)}”`], a => {
@@ -287,31 +291,31 @@ export const AGENT_TOOLS: AgentTool[] = [
     }, a => a.id ? `crm-workflow:${String(a.id)}` : null),
   },
   {
-    name: 'crm_workflow_validate', title: 'Validate / simulate a workflow', kind: 'write', group: 'crm', allowed: locationStaff,
+    name: 'crm_workflow_validate', title: 'Validate / simulate a workflow', kind: 'write', group: 'crm', allowed: adminOrAbove,
     description: 'Run the CRM’s validator and a no-side-effect simulation of a workflow against one conversation. Nothing is sent.',
     inputSchema: { type: 'object', properties: { ...LOCATION_PROP, id: { type: 'string' }, thread_id: { type: 'string' }, ...WRITE_PROPS }, required: ['id', 'thread_id'] },
     run: suiteWrite('workflow_simulate', a => [`Simulate workflow ${String(a.id)}`], a => ({ id: reqId(a, 'id'), thread_id: reqId(a, 'thread_id') })),
   },
   {
-    name: 'crm_workflow_publish', title: 'Publish (activate) a workflow', kind: 'write', group: 'crm', allowed: locationStaff,
+    name: 'crm_workflow_publish', title: 'Publish (activate) a workflow', kind: 'write', group: 'crm', allowed: adminOrAbove,
     description: 'Publish the current draft as a new version so it runs on new triggers. The CRM validates steps and consent rules; already-enrolled runs stay pinned to their version.',
     inputSchema: { type: 'object', properties: { ...LOCATION_PROP, id: { type: 'string' }, ...WRITE_PROPS }, required: ['id'] },
     run: suiteWrite('workflow_publish', a => [`Publish workflow ${String(a.id)}`], a => ({ id: reqId(a, 'id') }), a => `crm-workflow:${String(a.id)}`),
   },
   {
-    name: 'crm_workflow_pause', title: 'Pause, resume or retire a workflow', kind: 'write', group: 'crm', allowed: locationStaff,
+    name: 'crm_workflow_pause', title: 'Pause, resume or retire a workflow', kind: 'write', group: 'crm', allowed: adminOrAbove,
     description: 'pause_new stops new enrollments; pause_outbound holds not-yet-sent messages (already-sent messages are not recalled). Set both true to retire it.',
     inputSchema: { type: 'object', properties: { ...LOCATION_PROP, id: { type: 'string' }, pause_new: { type: 'boolean' }, pause_outbound: { type: 'boolean' }, ...WRITE_PROPS }, required: ['id', 'pause_new', 'pause_outbound'] },
     run: suiteWrite('workflow_pause', a => [`Workflow ${String(a.id)}: new runs ${a.pause_new ? 'paused' : 'on'}, outreach ${a.pause_outbound ? 'held' : 'on'}`], a => ({ id: reqId(a, 'id'), pause_new: a.pause_new === true, pause_outbound: a.pause_outbound === true }), a => `crm-workflow:${String(a.id)}`),
   },
   {
-    name: 'crm_workflow_enroll', title: 'Enroll a contact in a workflow', kind: 'write', group: 'crm', allowed: locationStaff,
+    name: 'crm_workflow_enroll', title: 'Enroll a contact in a workflow', kind: 'write', group: 'crm', allowed: adminOrAbove,
     description: 'Enroll one conversation in a published workflow. The CRM refuses duplicate enrollment and applies re-entry and consent rules.',
     inputSchema: { type: 'object', properties: { ...LOCATION_PROP, id: { type: 'string' }, thread_id: { type: 'string' }, ...WRITE_PROPS }, required: ['id', 'thread_id'] },
     run: suiteWrite('workflow_enroll', a => [`Enroll ${String(a.thread_id)} in workflow ${String(a.id)}`], a => ({ id: reqId(a, 'id'), thread_id: reqId(a, 'thread_id') }), a => `crm-thread:${String(a.thread_id)}`),
   },
   {
-    name: 'crm_workflow_remove', title: 'Remove a contact from a workflow', kind: 'write', group: 'crm', allowed: locationStaff,
+    name: 'crm_workflow_remove', title: 'Remove a contact from a workflow', kind: 'write', group: 'crm', allowed: adminOrAbove,
     description: 'Cancel a workflow run (from crm_overview workflow_runs). Its unsent steps are suppressed; anything already sent stays sent.',
     inputSchema: { type: 'object', properties: { ...LOCATION_PROP, run_id: { type: 'string' }, reason: { type: 'string' }, ...WRITE_PROPS }, required: ['run_id', 'reason'] },
     run: suiteWrite('run_cancel', a => [`Remove run ${String(a.run_id)} from its workflow`], a => ({ id: reqId(a, 'run_id'), reason: reqStr(a, 'reason', 300) }), a => `crm-run:${String(a.run_id)}`),
@@ -319,7 +323,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 
   // ── Payments ──
   {
-    name: 'payment_retry', title: 'Retry a failed membership payment', kind: 'write', group: 'payments', allowed: ownerOrAdmin,
+    name: 'payment_retry', title: 'Retry a failed membership payment', kind: 'write', group: 'payments', allowed: adminOrAbove,
     description: 'Charge the outstanding invoice on the membership’s saved card through the Stripe account of the family’s home location (refused, naming that location, when it is not connected). Returns the real result (paid, declined, needs customer authentication).',
     inputSchema: { type: 'object', properties: { membership_id: { type: 'string' }, ...WRITE_PROPS }, required: ['membership_id'] },
     run: async (d, args) => {
@@ -330,7 +334,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     },
   },
   {
-    name: 'payment_waive', title: 'Waive a failed payment', kind: 'write', group: 'payments', allowed: owners,
+    name: 'payment_waive', title: 'Waive a failed payment', kind: 'write', group: 'payments', allowed: ownerOrSuperAdmin,
     description: 'Mark a failed payment (payment_event id from get_failed_payments) as waived. No money moves.',
     inputSchema: { type: 'object', properties: { payment_event_id: { type: 'string' }, ...WRITE_PROPS }, required: ['payment_event_id'] },
     run: async (d, args) => {
@@ -339,7 +343,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     },
   },
   {
-    name: 'payment_change_billing_date', title: 'Change a membership billing date', kind: 'write', group: 'payments', allowed: owners,
+    name: 'payment_change_billing_date', title: 'Change a membership billing date', kind: 'write', group: 'payments', allowed: ownerOrSuperAdmin,
     description: 'Move a recurring membership’s billing day (1-28), permanently or for one cycle. Stripe proration follows the existing rules and is reported back.',
     inputSchema: { type: 'object', properties: { membership_id: { type: 'string' }, new_anchor_day: { type: 'number' }, change_type: { type: 'string', enum: ['permanent', 'one_time'] }, ...WRITE_PROPS }, required: ['membership_id', 'new_anchor_day', 'change_type'] },
     run: async (d, args) => {
@@ -348,7 +352,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     },
   },
   {
-    name: 'payment_reset_failures', title: 'Reset a membership’s payment-failure count', kind: 'write', group: 'payments', allowed: ownerOrAdmin,
+    name: 'payment_reset_failures', title: 'Reset a membership’s payment-failure count', kind: 'write', group: 'payments', allowed: adminOrAbove,
     description: 'Clear the failed-payment counter (e.g. after the family paid another way), with a note.',
     inputSchema: { type: 'object', properties: { membership_id: { type: 'string' }, note: { type: 'string' }, ...WRITE_PROPS }, required: ['membership_id'] },
     run: async (d, args) => {
@@ -357,7 +361,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     },
   },
   {
-    name: 'membership_activate', title: 'Activate a pending membership', kind: 'write', group: 'payments', allowed: ownerOrAdmin,
+    name: 'membership_activate', title: 'Activate a pending membership', kind: 'write', group: 'payments', allowed: adminOrAbove,
     description: 'Activate a pending membership using the family’s saved payment method (and optional promo code). Returns paid, requires customer authentication, or declined; a card setup alone is not treated as payment.',
     inputSchema: { type: 'object', properties: { membership_id: { type: 'string' }, promo_code: { type: 'string' }, ...WRITE_PROPS }, required: ['membership_id'] },
     run: async (d, args) => {
@@ -367,7 +371,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     },
   },
   {
-    name: 'pack_assign', title: 'Record a session-pack sale', kind: 'write', group: 'memberships', allowed: owners,
+    name: 'pack_assign', title: 'Record a session-pack sale', kind: 'write', group: 'memberships', allowed: ownerOrSuperAdmin,
     description: 'Create a session pack for an athlete (finding the family by email or creating it) and record the price. This records a sale taken outside Clubhouse; it does not charge a card.',
     inputSchema: { type: 'object', properties: { athlete_name: { type: 'string' }, email: { type: 'string' }, phone: { type: 'string' }, session_type_id: { type: 'string' }, sessions: { type: 'number' }, price_cents: { type: 'number' }, notes: { type: 'string' }, ...WRITE_PROPS }, required: ['athlete_name', 'email', 'session_type_id', 'sessions', 'price_cents'] },
     run: async (d, args) => {
@@ -380,7 +384,7 @@ export const AGENT_TOOLS: AgentTool[] = [
 
   // ── Reporting ──
   {
-    name: 'report_meta_ads', title: 'Meta (Facebook/Instagram) ads report', kind: 'read', group: 'read', allowed: locationStaff,
+    name: 'report_meta_ads', title: 'Meta (Facebook/Instagram) ads report', kind: 'read', group: 'read', allowed: ownerOrSuperAdmin,
     description: 'Live Meta ads results for an authorized location: spend, impressions, clicks, leads, CPL/CTR/CPC by day and by campaign (or ad set/ad with level+parent). Includes currency, account timezone, attribution, freshness and whether the window includes an incomplete day. No ROAS/CAC is inferred.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, from: { type: 'string', description: 'YYYY-MM-DD' }, to: { type: 'string', description: 'YYYY-MM-DD' }, level: { type: 'string', enum: ['campaign', 'adset', 'ad'] }, parent: { type: 'string', description: 'Campaign id (for adset) or ad set id (for ad).' } } },
     run: async (d, args) => {
@@ -395,7 +399,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     },
   },
   {
-    name: 'report_revenue_transactions', title: 'Revenue transactions', kind: 'read', group: 'read', allowed: owners,
+    name: 'report_revenue_transactions', title: 'Revenue transactions', kind: 'read', group: 'read', allowed: ownerOrSuperAdmin,
     description: 'Payment transactions between two dates (default last 30 days), with totals by type. Paged.',
     inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, offset: { type: 'number' }, limit: { type: 'number' } } },
     run: (d, args) => ownerRead(d, async (client, tenant) => {
@@ -406,13 +410,13 @@ export const AGENT_TOOLS: AgentTool[] = [
     }),
   },
   {
-    name: 'report_billing', title: 'Billing and collections', kind: 'read', group: 'read', allowed: owners,
+    name: 'report_billing', title: 'Billing and collections', kind: 'read', group: 'read', allowed: ownerOrSuperAdmin,
     description: 'Billing overview as on the Billing page: upcoming, failed and collected payments.',
     inputSchema: { type: 'object', properties: {} },
     run: d => ownerRead(d, async (client, tenant) => ({ ...(compact(await getBillingData(client, tenant)) as object), source: 'Billing page data' })),
   },
   {
-    name: 'report_retention', title: 'Retention, lifetime value and pauses', kind: 'read', group: 'read', allowed: owners,
+    name: 'report_retention', title: 'Retention, lifetime value and pauses', kind: 'read', group: 'read', allowed: ownerOrSuperAdmin,
     description: 'Lifetime value and pause analytics (last 90 days) as on the Retention page, plus cancellations since a date.',
     inputSchema: { type: 'object', properties: { cancellations_since: { type: 'string', description: 'YYYY-MM-DD, default 90 days ago' } } },
     run: (d, args) => ownerRead(d, async (client, tenant) => {
@@ -425,25 +429,25 @@ export const AGENT_TOOLS: AgentTool[] = [
     }),
   },
   {
-    name: 'report_packs', title: 'Expiring and low-balance packs', kind: 'read', group: 'read', allowed: owners,
+    name: 'report_packs', title: 'Expiring and low-balance packs', kind: 'read', group: 'read', allowed: ownerOrSuperAdmin,
     description: 'Session packs expiring soon and packs with few sessions left.',
     inputSchema: { type: 'object', properties: {} },
     run: d => ownerRead(d, async (client, tenant) => compact({ expiring: await getExpiringPacks(client, tenant), low_balance: await getLowBalancePacks(client, tenant), source: 'Expiring packs and Low-balance packs pages' })),
   },
   {
-    name: 'report_coach_hours', title: 'Coach hours', kind: 'read', group: 'read', allowed: owners,
+    name: 'report_coach_hours', title: 'Coach hours', kind: 'read', group: 'read', allowed: ownerOrSuperAdmin,
     description: 'Coaching hours and sessions per coach between two dates (default last 30 days).',
     inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' } } },
     run: async (d, args) => {
       deny(d, 'read');
       const from = isoDay(args.from, daysAgo(30)), to = isoDay(args.to, today());
-      const rows = await getCoachHours(d.ctx.userClient, d.ctx.tenantId ?? '', from, to);
+      const rows = await getCoachHours(createServiceClient(), d.ctx.tenantId ?? '', from, to);
       if (rows === null) throw new ToolInputError('Coach hours are not available right now.');
       return { window: { from, to }, rows, source: 'Coach hours page' };
     },
   },
   {
-    name: 'report_crm_cohorts', title: 'CRM lead and conversion report', kind: 'read', group: 'read', allowed: locationStaff,
+    name: 'report_crm_cohorts', title: 'CRM lead and conversion report', kind: 'read', group: 'read', allowed: ownerOrSuperAdmin,
     description: 'The CRM’s lead, response and conversion reports with definitions and exclusions, for a facility date range.',
     inputSchema: { type: 'object', properties: { ...LOCATION_PROP, date_from: { type: 'string' }, date_to: { type: 'string' }, source: { type: 'string' } } },
     run: async (d, args) => {
@@ -482,7 +486,7 @@ const EXECUTES = 'Executes immediately under your delegated authority (no confir
 
 function wrapPortalAction(name: string, title: string, description: string, inputSchema: JsonSchema): AgentTool {
   return {
-    name: name.replace(/^propose_/, ''), title, kind: 'write', group: null,
+    name: name.replace(/^propose_/, ''), title, kind: 'write', group: actionGroup(name.replace(/^propose_/,'')),
     description: EXECUTES + description.replace(/\b(Propose|Prepare)s?\b/g, 'Do').replace(/[^.]*confirm[^.]*\.\s*/gi, ' ').replace(/propose_/g, '').replace(/\s+/g, ' ').trim(),
     inputSchema: { ...inputSchema, properties: { ...(inputSchema.properties ?? {}), ...WRITE_PROPS } } as JsonSchema,
     run: async (d, args) => {
@@ -523,8 +527,9 @@ export function agentToolsFor(ctx: AssistantContext): AgentTool[] {
           if (!result.ok) throw new ToolInputError(result.error);
           return result.data;
         } });
-  const names = new Set(base.map(t => t.name));
-  return [...base, ...[...AGENT_TOOLS, ...EXTENDED_TOOLS].filter(t => !names.has(t.name) && (!t.allowed || t.allowed(ctx)))];
+  const all=[...base,...AGENT_TOOLS,...EXTENDED_TOOLS];
+  const names=new Set<string>();
+  return all.filter(t=>{if(names.has(t.name))throw new Error('Duplicate tool: '+t.name); names.add(t.name);return allowedTool(ctx,t)});
 }
 
 /**
@@ -534,7 +539,7 @@ export function agentToolsFor(ctx: AssistantContext): AgentTool[] {
  */
 export function describeAgentTools(ctx: AssistantContext, groups?: DelegatedContext['grant']['capabilityGroups']) {
   return agentToolsFor(ctx).filter(tool => !groups || !tool.group || groups.includes(tool.group)).map(tool => ({
-    name: tool.name, title: tool.title, description: tool.description, inputSchema: tool.inputSchema,
+    name: tool.name, title: tool.title, description: tool.description, inputSchema: tool.kind==='control'||networkTool(tool.name)?tool.inputSchema:{...tool.inputSchema,properties:{location_id:{type:'string'},...tool.inputSchema.properties},required:tool.inputSchema.required?.filter(k=>k!=='location_id'&&k!=='locationId')},
     annotations: { title: tool.title, readOnlyHint: tool.kind === 'read', destructiveHint: tool.kind !== 'read', idempotentHint: tool.kind !== 'write', openWorldHint: false },
   }));
 }
@@ -543,21 +548,24 @@ const UNSUCCESSFUL = new Set(['failed', 'blocked', 'needs_reconciliation', 'canc
 
 /** How a tool call is reported back to the caller (MCP client or Ask or jump's model). Same text, same error flag. */
 export function agentCallReply(result: AgentToolResult): { text: string; data: unknown; isError: boolean } {
-  if (!result.ok) return { text: result.error, data: null, isError: true };
+  if (!result.ok) return { text: result.error, data: result.code?{status:403,code:result.code,message:result.error,transient:false}:null, isError: true };
   const data = result.data as Record<string, unknown> | null;
   const failed = !!data && typeof data === 'object' && UNSUCCESSFUL.has(String(data.status ?? '')) && 'operation_id' in data;
   return { text: JSON.stringify(data, null, 1), data, isError: failed };
 }
 
-export type AgentToolResult = { ok: true; data: unknown } | { ok: false; error: string };
+export type AgentToolResult = { ok: true; data: unknown } | { ok: false; error: string; code?:string };
 
 export async function callAgentTool(d: DelegatedContext, name: string, args: unknown): Promise<AgentToolResult> {
-  const tool = agentToolsFor(d.ctx).find(t => t.name === name);
-  if (!tool) return { ok: false, error: `Tool "${name}" is not available to this account.` };
+  const bounded=d.grant.locationIds;
+  const sites=d.ctx.allowedLocations.filter(l=>(!bounded||bounded.includes(l.id))&&(!d.grant.tenantId||d.grant.tenantId===l.tenantId));
+  const ctx={...d.ctx,grant:d.grant,allowedLocations:sites,effectiveLocationIds:sites.map(l=>l.id).sort(),network:d.ctx.network&&!bounded&&!d.grant.tenantId,tenantWide:d.ctx.tenantWide&&sites.length===d.ctx.allowedLocations.length};
+  const tool = agentToolsFor(ctx).find(t => t.name === name);
   const input = args && typeof args === 'object' && !Array.isArray(args) ? args as Record<string, unknown> : {};
   try {
-    return { ok: true, data: await tool.run(d, input) };
+    return { ok: true, data: await scopedExecution(ctx,d.grant,d.source??'mcp',name,tool?.kind,input,(scoped,a)=>tool!.run({...d,ctx:scoped},a)) };
   } catch (error) {
+    if(error instanceof AssistantAccessError)return {ok:false,code:error.code,error:error.message};
     if (error instanceof ToolInputError) return { ok: false, error: error.message };
     console.error(`[agent] tool ${name} failed:`, error instanceof Error ? error.message : error);
     return { ok: false, error: error instanceof Error && /idempotencyKey/.test(error.message) ? error.message : 'The request could not be completed right now.' };

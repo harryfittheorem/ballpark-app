@@ -1,3 +1,4 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * GET /api/owner/membership-plans
  *
@@ -31,7 +32,7 @@ export async function GET() {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) return NextResponse.json({ error: 'No tenant in session' }, { status: 401 });
 
   const { data, error } = await supabase

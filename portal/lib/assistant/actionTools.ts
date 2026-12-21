@@ -422,7 +422,7 @@ export const ACTION_TOOLS: AssistantTool[] = [
       return proposal({
         type: 'invite_staff', title: 'Invite a team member',
         details: [{ label: 'Email', value: email }, { label: 'Role', value: role === 'instructor' ? 'Instructor (coach)' : 'Staff (front desk)' }],
-        confirmLabel: 'Send invite', endpoint: '/api/owner/settings/invite-staff', body: { email, role }, reviewHref: '/owner/settings',
+        confirmLabel: 'Send invite', endpoint: '/api/owner/settings/invite-staff', body: { email, role,locationId:ctx.effectiveLocationIds?.[0] }, reviewHref: '/owner/settings',
       });
     },
   },

@@ -1,3 +1,4 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/memberships/resume
  *
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest) {
   if (!user || !session || session.user?.id !== user.id) return clientErr(401, 'Unauthorized');
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'admin') return clientErr(403, 'Forbidden');
+  if (role !== 'owner' && role !== 'admin' && !agentTarget(session?.user?.id)) return clientErr(403, 'Forbidden');
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!supabaseUrl) return clientErr(500, 'NEXT_PUBLIC_SUPABASE_URL not configured');
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({})) as { membership_id?: string };
   if (!body.membership_id) return clientErr(400, 'membership_id is required');
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) return clientErr(403, 'Forbidden');
   const db = createServiceClient();
   const { data: mem, error: memErr } = await db.from('memberships')

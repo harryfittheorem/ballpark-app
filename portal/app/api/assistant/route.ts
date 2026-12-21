@@ -1,3 +1,4 @@
+import {jump} from '@/lib/assistant/jump';
 /**
  * Ask or jump assistant.
  *  GET  → whether the assistant is available, plus approved questions to suggest.
@@ -6,7 +7,7 @@
  *         signed-in person. Executed changes come back with their ledger status.
  */
 import { createHash } from 'node:crypto';
-import { AssistantAccessError, assistantContextFromBearer, assistantContextFromCookies, type AssistantContext } from '@/lib/assistant/context';
+import { requestContext, type AssistantContext } from '@/lib/assistant/context';
 import { askAssistant, assistantConfigured, AssistantUnavailableError, type AskTurn, type AskResult, type ExecutedAction } from '@/lib/assistant/agent';
 import { approvedKnowledge, canReview } from '@/lib/assistant/knowledge';
 import { checkRateLimit } from '@/lib/rateLimit';
@@ -20,17 +21,7 @@ export const maxDuration = 300;
 
 // Keep temporary context from crossing accounts on pre-migration portals.
 function temporaryScope(ctx: AssistantContext) {
-  return createHash('sha256').update(JSON.stringify([ctx.userId, ctx.tenantId, ctx.role, ctx.coachId, ctx.isStaff])).digest('hex');
-}
-
-async function assistantContextFromRequest(request: Request): Promise<AssistantContext> {
-  const authorization = request.headers.get('authorization');
-  if (authorization !== null) {
-    const token = authorization.match(/^Bearer ([^\s]+)$/i)?.[1];
-    if (!token) throw new AssistantAccessError(401, 'Please sign in again.');
-    return assistantContextFromBearer(token);
-  }
-  return assistantContextFromCookies();
+  return createHash('sha256').update(JSON.stringify([ctx.userId, ctx.tenantId, ctx.role, ctx.coachId, ctx.isStaff,ctx.effectiveRole,ctx.effectiveLocationIds])).digest('hex');
 }
 
 function taskError(status: number) {
@@ -40,7 +31,7 @@ function taskError(status: number) {
 
 export async function GET(request: Request) {
   try {
-    const ctx = await assistantContextFromRequest(request);
+    const ctx = await requestContext(request);
     const params = new URL(request.url).searchParams;
     if (params.has('history')) {
       const thread = params.get('thread');
@@ -51,13 +42,13 @@ export async function GET(request: Request) {
       return page.status ? taskError(page.status) : json(page);
     }
     const knowledge = await approvedKnowledge(ctx, 6);
-    return json({ enabled: assistantConfigured(), canReview: canReview(ctx), suggestions: knowledge.map(item => item.question).slice(0, 4) });
+    return json({ ...await jump(ctx,params.get('q')??''),enabled: assistantConfigured(), canReview: canReview(ctx), suggestions: knowledge.map(item => item.question).slice(0, 4) });
   } catch (error) { return failure(error); }
 }
 
 export async function POST(request: Request) {
   try {
-    const ctx = await assistantContextFromRequest(request);
+    const ctx = await requestContext(request);
     const limit = checkRateLimit(`assistant:${ctx.userId}`, 20, 5 * 60_000);
     if (!limit.allowed) return json({ error: `Too many questions. Try again in ${limit.retryAfterSec} seconds.` }, 429);
     const body = await request.json().catch(() => ({})) as Record<string, unknown>;

@@ -1,3 +1,4 @@
+import {forgetActorSessions} from '@/lib/agent/delegatedSession';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -46,6 +47,7 @@ export async function PATCH(req: Request) {
       const err = await res.json().catch(() => ({})) as { msg?: string };
       return NextResponse.json({ error: err.msg ?? 'Failed to ban user' }, { status: 502 });
     }
+    await forgetActorSessions(userId);
     return NextResponse.json({ success: true });
   }
 
@@ -59,6 +61,7 @@ export async function PATCH(req: Request) {
       const err = await res.json().catch(() => ({})) as { msg?: string };
       return NextResponse.json({ error: err.msg ?? 'Failed to unban user' }, { status: 502 });
     }
+    await forgetActorSessions(userId);
     return NextResponse.json({ success: true });
   }
 
@@ -101,6 +104,7 @@ export async function PATCH(req: Request) {
       }
     }
 
+    await forgetActorSessions(userId);
     return NextResponse.json({ success: true });
   }
 

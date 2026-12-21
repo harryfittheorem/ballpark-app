@@ -1,3 +1,4 @@
+import {execution} from '@/lib/agent/requestScope';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -16,10 +17,10 @@ export async function GET() {
       checked(db.from('payment_events').select('id,amount_cents,stripe_account_id,stripe_payment_intent_id,created_at')
         .eq('tenant_id', tenantId).eq('status', 'paid').not('billing_identity', 'is', null).order('created_at', { ascending: false }).limit(100)),
       checked(db.from('billing_adjustments').select('*').eq('tenant_id', tenantId).order('created_at', { ascending: false }).limit(100)),
-      checked(db.from('billing_reconciliation').select('*').eq('tenant_id', tenantId).order('observed_at', { ascending: false }).limit(100)),
+      execution.getStore()?Promise.resolve(null):checked(db.from('billing_reconciliation').select('*').eq('tenant_id', tenantId).order('observed_at', { ascending: false }).limit(100)),
       checked(db.from('billing_agreements').select('id,membership_id,stripe_account_id').eq('tenant_id', tenantId).limit(100)),
     ]);
-    return NextResponse.json({ payments, adjustments, issues, agreements });
+    return NextResponse.json({ payments, adjustments, issues, agreements, ...(issues===null?{notice:'Tenant-wide reconciliation issues are not available for individual locations.'}:{}) });
   } catch { return NextResponse.json({ error: 'Billing evidence unavailable; no figures should be treated as zero.' }, { status: 503 }); }
 }
 

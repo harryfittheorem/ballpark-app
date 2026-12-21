@@ -9,7 +9,7 @@ import { getSessionHint } from '@/lib/supabase/requestAuth';
 import { getRequestTenantName } from '@/lib/supabase/requestData';
 import { cookies } from 'next/headers';
 import { pickPortalLocation, PORTAL_LOCATION_COOKIE } from '@/lib/portalLocation';
-import { fetchActiveTenantLocations } from '@/lib/portalLocations';
+import { listPortalLocations } from '@/lib/portalLocations';
 
 export const metadata = { title: 'Owner Portal — Clubhouse by Infinite Hitting' };
 
@@ -18,7 +18,7 @@ function shellData(tenantId: string) {
   return Promise.all([
     getRequestTenantName(tenantId),
     getPaymentPausedCount(service, tenantId),
-    fetchActiveTenantLocations(service, tenantId).catch(() => []),
+    listPortalLocations().catch(() => []),
   ]);
 }
 

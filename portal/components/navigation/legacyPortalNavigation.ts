@@ -21,6 +21,7 @@ const ADMIN_NAV: NavSection[] = [
       { label: 'Staff CRM', href: '/admin/crm', icon: MessageSquare },
       { label: 'Promo Codes', href: '/admin/promo-codes', icon: Tag },
       { label: 'Settings', href: '/admin/settings', icon: Settings },
+      {label:'Agent Connectors',href:'/admin/agents',icon:Bot},
     ],
   },
 ];
@@ -81,7 +82,7 @@ const OWNER_NAV: NavSection[] = [
       { label: 'Payments', href: '/owner/payments', icon: CreditCard },
       { label: 'Settings', href: '/owner/settings', icon: Settings },
       { label: 'Assistant Learning', href: '/owner/assistant', icon: GraduationCap },
-      { label: 'Connected agents', href: '/owner/agents', icon: Bot },
+      { label: 'Agent Connectors', href: '/owner/agents', icon: Bot },
     ],
   },
 ];

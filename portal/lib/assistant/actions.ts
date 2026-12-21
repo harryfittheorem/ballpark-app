@@ -1,3 +1,4 @@
+import { execution } from '@/lib/agent/requestScope';
 import { randomUUID } from 'node:crypto';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import type { AssistantContext } from './context';
@@ -58,7 +59,7 @@ async function proposePortalAction(ctx: AssistantContext, request: ActionRequest
   const db = createServiceClient();
 
   if (request.type === 'cancel_booking') {
-    if (ctx.role !== 'owner' && ctx.role !== 'admin') throw new ActionScopeError('Only owners and admins can cancel bookings.');
+    if (!execution.getStore() && ctx.role !== 'owner' && ctx.role !== 'admin') throw new ActionScopeError('Only owners and admins can cancel bookings.');
     const { data } = await db.from('bookings')
       .select('id, scheduled_start, status, kids(first_name, last_name), session_types(name)')
       .eq('id', request.bookingId).eq('tenant_id', tenantId).maybeSingle();
@@ -81,7 +82,7 @@ async function proposePortalAction(ctx: AssistantContext, request: ActionRequest
   }
 
   if (request.type === 'member_email') {
-    if (ctx.role !== 'owner' && ctx.role !== 'admin') throw new ActionScopeError('Only owners and admins can email parents.');
+    if (!execution.getStore() && ctx.role !== 'owner' && ctx.role !== 'admin') throw new ActionScopeError('Only owners and admins can email parents.');
     const { data } = await db.from('kids')
       .select('id, first_name, last_name, families!inner(tenant_id, parent_first_name, parent_last_name, parent_email)')
       .eq('id', request.kidId).eq('families.tenant_id', tenantId).maybeSingle();
@@ -106,7 +107,7 @@ async function proposePortalAction(ctx: AssistantContext, request: ActionRequest
 
   if (request.type === 'create_booking') return proposeBooking(ctx, tenantId, request);
 
-  if (ctx.role !== 'owner') throw new ActionScopeError('Only owners can pause memberships.');
+  if (!execution.getStore() && ctx.role !== 'owner') throw new ActionScopeError('Only owners can pause memberships.');
   const { data } = await db.from('memberships')
     .select('id, plan_name, status, kid_id, pause_start, pause_end, kids(first_name, last_name)')
     .eq('id', request.membershipId).eq('tenant_id', tenantId).maybeSingle();
@@ -140,7 +141,7 @@ async function proposePortalAction(ctx: AssistantContext, request: ActionRequest
  * The booking endpoint and database re-check everything when confirmed.
  */
 async function proposeBooking(ctx: AssistantContext, tenantId: string, request: Extract<ActionRequest, { type: 'create_booking' }>): Promise<ActionProposal> {
-  if (ctx.role !== 'owner' && ctx.role !== 'admin') throw new ActionScopeError('Only owners and admins can create bookings.');
+  if (!execution.getStore() && ctx.role !== 'owner' && ctx.role !== 'admin') throw new ActionScopeError('Only owners and admins can create bookings.');
   const db = createServiceClient();
   const { data: kid, error: kidError } = await db.from('kids')
     .select('id, first_name, last_name, families!inner(tenant_id, primary_location_id)')
@@ -156,7 +157,7 @@ async function proposeBooking(ctx: AssistantContext, tenantId: string, request: 
     db.from('session_types').select('id, name, type_category, duration_minutes').eq('id', request.sessionTypeId).eq('tenant_id', tenantId).eq('is_active', true).maybeSingle(),
     db.from('scheduling_location_rules').select('lesson_capacity, rental_capacity, capacity_source, approved_at').eq('tenant_id', tenantId).eq('location_id', locationId).maybeSingle(),
     db.from('scheduling_resources').select('cage_number, purpose').eq('tenant_id', tenantId).eq('location_id', locationId).eq('is_active', true),
-    ctx.userClient.rpc('can_manage_booking_location', { p_tenant_id: tenantId, p_location_id: locationId }),
+    execution.getStore()?Promise.resolve({data:ctx.effectiveLocationIds.includes(locationId),error:null}):ctx.userClient.rpc('can_manage_booking_location', { p_tenant_id: tenantId, p_location_id: locationId }),
   ]);
   const failed = location.error ?? type.error ?? rule.error ?? resources.error;
   if (failed) throw new Error(failed.message);

@@ -1,3 +1,4 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * Owner portal — list families + kids in this tenant for the coach message
  * recipient picker. Uses the owner's session client so RLS (families_owner_select,
@@ -26,10 +27,10 @@ export async function GET() {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const role = readAppRole(session);
-  if (role !== "owner" && role !== "super_admin") {
+  if (role !== "owner" && role !== "super_admin" && !agentTarget(session?.user?.id)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) {
     return NextResponse.json({ error: "no_tenant" }, { status: 403 });
   }

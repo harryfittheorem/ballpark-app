@@ -1,3 +1,4 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * GET  /api/admin/promo-codes  — list all codes for the caller's tenant
  * POST /api/admin/promo-codes  — create a Stripe Coupon + PromotionCode, then insert DB row
@@ -72,8 +73,8 @@ async function requireAdmin() {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return { error: err(401, 'Unauthorized') };
   const role = readAppRole(session);
-  if (role !== 'admin' && role !== 'owner') return { error: err(403, 'Forbidden') };
-  const tenantId = readTenantId(session);
+  if (role !== 'admin' && role !== 'owner' && !agentTarget(session?.user?.id)) return { error: err(403, 'Forbidden') };
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) return { error: err(401, 'No tenant in session') };
   return { supabase, tenantId };
 }

@@ -1,3 +1,5 @@
+import { execution,auditFields,visible } from './requestScope';
+import { outside } from './accessContext';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import type { ActiveGrant } from './grants';
@@ -19,6 +21,7 @@ import type { DispatchResult } from './dispatch';
 export type OperationStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'blocked' | 'needs_reconciliation' | 'cancelled';
 
 export interface OperationRecord {
+  grant_id?:string; covered_location_ids?:string[];effective_role?:string;
   id: string;
   command: string;
   status: OperationStatus;
@@ -39,7 +42,7 @@ export interface OperationRecord {
 }
 
 export const LEASE_MS = 2 * 60_000;
-const SELECT = 'id, command, status, summary, result, error, attempts, reported_approval, authorization_basis, idempotency_key, target_key, created_at, updated_at, completed_at, client_label, lease_until, request';
+const SELECT = 'grant_id,effective_role,covered_location_ids,id, command, status, summary, result, error, attempts, reported_approval, authorization_basis, idempotency_key, target_key, created_at, updated_at, completed_at, client_label, lease_until, request';
 const db = (): SupabaseClient => createServiceClient() as unknown as SupabaseClient;
 
 const SENSITIVE = /^(email|phone|to|text|body|message|subject|note|notes|parent_email|parent_phone|parentEmail|parentPhone|adult_name|athlete_name|athleteName|contact_name|message_text|messageText|signature_image_data|signatureImageData|body_text|html|body_html|recipients|recipientEmail|test_emails|test_phones|client_secret|clientSecret|access_token|auth_token|token|app_password|cc|bcc|sent|endpoint|feedback|description)$/i;
@@ -239,7 +242,7 @@ export async function runOperation(input: RunInput): Promise<RunOutcome> {
   const key = validIdempotencyKey(input.idempotencyKey) ? `agent:${input.idempotencyKey}` : derivedIdempotencyKey(input.grant.id, input.command, input.args);
   const now = new Date();
   const insert = await client.from('agent_operations').insert({
-    tenant_id: input.tenantId, grant_id: input.grant.id, actor_user_id: input.grant.userId, client_label: input.grant.label,
+    ...auditFields(),tenant_id: input.tenantId, grant_id: input.grant.id, actor_user_id: input.grant.userId, client_label: input.grant.label,
     command: input.command, idempotency_key: key, target_key: input.targetKey ?? null, summary: input.summary,
     request: redact(input.args), status: 'running', attempts: 1,
     reported_approval: reportedApproval(input.approvalContext),
@@ -252,6 +255,7 @@ export async function runOperation(input: RunInput): Promise<RunOutcome> {
     if (insert.error?.code !== '23505') throw new Error('Could not record the operation');
     const { data } = await client.from('agent_operations').select(SELECT).eq('actor_user_id', input.grant.userId).eq('idempotency_key', key).single();
     const existing = data as OperationRecord;
+    if(execution.getStore()&&!visible(existing))outside();
     if (existing.command !== input.command) throw new Error('That idempotencyKey was already used for a different command.');
     const leaseLive = existing.lease_until && new Date(existing.lease_until).getTime() > Date.now();
     if (existing.status === 'running' && !leaseLive) {
@@ -278,7 +282,7 @@ async function execute(row: OperationRecord, input: Pick<RunInput, 'grant' | 'ta
   if (input.targetKey) {
     const { data: busy } = await client.from('agent_operations').select('id').eq('target_key', input.targetKey).eq('status', 'running')
       .neq('id', row.id).gt('lease_until', new Date().toISOString()).limit(1);
-    if (busy?.length) return finish(row.id, 'blocked', { blocked_by: busy[0].id }, 'Another operation is changing this record right now.');
+    if (busy?.length) return finish(row.id, 'blocked', {}, 'Another operation is changing this record right now.');
   }
   // Emergency stop and revocation are re-read immediately before dispatch.
   const { data: grant } = await client.from('agent_grants').select('stopped_at, revoked_at').eq('id', input.grant.id).maybeSingle();
@@ -341,6 +345,8 @@ export async function getOperation(userId: string, id: string): Promise<Operatio
 
 export async function listOperations(userId: string, filter: { status?: string; grantId?: string; before?: string; limit: number }) {
   let query = db().from('agent_operations').select(SELECT).eq('actor_user_id', userId).order('created_at', { ascending: false }).limit(filter.limit + 1);
+  const scope=execution.getStore();
+  if(scope)query=query.containedBy('covered_location_ids',scope.ctx.effectiveLocationIds).eq('effective_role',scope.ctx.effectiveRole);
   if (filter.status) query = query.eq('status', filter.status);
   if (filter.grantId) query = query.eq('grant_id', filter.grantId);
   if (filter.before) query = query.lt('created_at', filter.before);

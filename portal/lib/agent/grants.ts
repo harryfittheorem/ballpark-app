@@ -15,6 +15,7 @@ export function publicOrigin(request: Request): string {
 }
 
 export interface GrantRow {
+  read_only:boolean;
   id: string;
   client_id: string;
   user_id: string;
@@ -31,6 +32,7 @@ export interface GrantRow {
 }
 
 export interface ActiveGrant {
+  readOnly?:boolean; tokenPrefix?:string;
   id: string;
   clientId: string;
   clientName: string;
@@ -54,13 +56,13 @@ function toActive(row: GrantRow, clientName: string): ActiveGrant {
   return {
     id: row.id, clientId: row.client_id, clientName, userId: row.user_id, tenantId: row.tenant_id, label: row.label,
     capabilityGroups: row.capability_groups ? row.capability_groups.filter(isCapabilityGroup) : null,
-    locationIds: row.location_ids, limits: parseLimits(row.limits), stopped: Boolean(row.stopped_at), expiresAt: row.expires_at,
+    readOnly: row.read_only, locationIds: row.location_ids, limits: parseLimits(row.limits), stopped: Boolean(row.stopped_at), expiresAt: row.expires_at,
   };
 }
 
 export async function registerClient(input: { clientName: string; redirectUris: string[]; softwareId?: string | null }) {
   const { data, error } = await db().from('agent_clients')
-    .insert({ client_name: input.clientName, redirect_uris: input.redirectUris, software_id: input.softwareId ?? null })
+    .insert({ client_name: input.clientName, redirect_uris: input.redirectUris, software_id: input.softwareId==='clubhouse-ask-or-jump'?null:input.softwareId ?? null })
     .select('id, client_name, redirect_uris, created_at').single();
   if (error || !data) throw new Error('Client registration failed');
   return data as { id: string; client_name: string; redirect_uris: string[]; created_at: string };
@@ -75,13 +77,13 @@ export async function loadClient(clientId: string) {
 /** Create the delegation and a single-use authorization code. Caller has verified the person. */
 export async function createGrantWithCode(input: {
   clientId: string; userId: string; tenantId: string | null; label: string;
-  capabilityGroups: CapabilityGroup[] | null; limits: GrantLimits; expiresInDays: number;
+  locationIds:string[]|null; effectiveRole:string; readOnly:boolean; capabilityGroups: CapabilityGroup[] | null; limits: GrantLimits; expiresInDays: number;
   redirectUri: string; codeChallenge: string; resource: string;
 }): Promise<{ code: string; grantId: string }> {
   const client = db();
   const { data: grant, error } = await client.from('agent_grants').insert({
     client_id: input.clientId, user_id: input.userId, tenant_id: input.tenantId, label: input.label,
-    capability_groups: input.capabilityGroups, limits: input.limits,
+    location_ids:input.locationIds, role_at_creation:input.effectiveRole, read_only:input.readOnly, capability_groups: input.capabilityGroups, limits: input.limits,
     expires_at: new Date(Date.now() + input.expiresInDays * 86_400_000).toISOString(),
   }).select('id').single();
   if (error || !grant) throw new Error('Could not save the connection');
@@ -100,7 +102,7 @@ async function issueTokens(grantId: string, audience: string) {
   const refresh = newToken('chr');
   const now = Date.now();
   const { error } = await db().from('agent_tokens').insert([
-    { token_hash: hashToken(access), grant_id: grantId, kind: 'access', audience, expires_at: new Date(now + ACCESS_TTL_SECONDS * 1000).toISOString() },
+    { token_hash: hashToken(access), token_prefix:access.slice(0,12), grant_id: grantId, kind: 'access', audience, expires_at: new Date(now + ACCESS_TTL_SECONDS * 1000).toISOString() },
     { token_hash: hashToken(refresh), grant_id: grantId, kind: 'refresh', audience, expires_at: new Date(now + REFRESH_TTL_SECONDS * 1000).toISOString() },
   ]);
   if (error) throw new Error('Could not issue tokens');
@@ -115,7 +117,7 @@ async function issueTokens(grantId: string, audience: string) {
  */
 export async function createHeaderTokenConnection(input: {
   userId: string; tenantId: string | null; label: string; clientName: string;
-  capabilityGroups: CapabilityGroup[] | null; limits: GrantLimits; expiresInDays: number; origin: string;
+  locationIds:string[]|null; effectiveRole:string; readOnly:boolean; capabilityGroups: CapabilityGroup[] | null; limits: GrantLimits; expiresInDays: number; origin: string;
 }) {
   const client = db();
   const { data: registered, error: clientError } = await client.from('agent_clients')
@@ -124,11 +126,11 @@ export async function createHeaderTokenConnection(input: {
   const expiresAt = new Date(Date.now() + input.expiresInDays * 86_400_000).toISOString();
   const { data: grant, error } = await client.from('agent_grants').insert({
     client_id: registered.id, user_id: input.userId, tenant_id: input.tenantId, label: input.label,
-    capability_groups: input.capabilityGroups, limits: input.limits, expires_at: expiresAt,
+    location_ids:input.locationIds, role_at_creation:input.effectiveRole, read_only:input.readOnly, capability_groups: input.capabilityGroups, limits: input.limits, expires_at: expiresAt,
   }).select('id').single();
   if (error || !grant) throw new Error('Could not save the connection');
   const access = newToken('cha');
-  const { error: tokenError } = await client.from('agent_tokens').insert({ token_hash: hashToken(access), grant_id: grant.id, kind: 'access', audience: mcpResource(input.origin), expires_at: expiresAt });
+  const { error: tokenError } = await client.from('agent_tokens').insert({ token_hash: hashToken(access), token_prefix:access.slice(0,12), grant_id: grant.id, kind: 'access', audience: mcpResource(input.origin), expires_at: expiresAt });
   if (tokenError) throw new Error('Could not issue the token');
   return { grantId: grant.id as string, accessToken: access, expiresAt, mcpUrl: mcpResource(input.origin) };
 }
@@ -203,13 +205,14 @@ export async function resolveAccessToken(rawToken: string, origin: string): Prom
   if (!grant || grant.revoked_at) throw new AgentAuthError(401, 'invalid_token', 'This connection was revoked by its owner.');
   if (new Date(grant.expires_at).getTime() <= Date.now()) throw new AgentAuthError(401, 'invalid_token', 'This connection has expired. Reconnect the agent.');
   void client.from('agent_grants').update({ last_used_at: new Date().toISOString() }).eq('id', grant.id).then(() => undefined);
-  return toActive(grant, grant.agent_clients?.client_name ?? 'Agent');
+  return {...toActive(grant, grant.agent_clients?.client_name ?? 'Agent'),tokenPrefix:rawToken.slice(0,12)};
 }
 
 export async function revokeGrant(grantId: string, byUserId: string | null, reason: string) {
   const client = db();
   const now = new Date().toISOString();
-  await client.from('agent_grants').update({ revoked_at: now, revoked_by: byUserId, revoke_reason: reason.slice(0, 200) }).eq('id', grantId).is('revoked_at', null);
+  const {error}=await client.from('agent_grants').update({ revoked_at: now, revoked_by: byUserId, revoke_reason: reason.slice(0, 200) }).eq('id', grantId).is('revoked_at', null);
+  if(error)throw new Error('Could not revoke this connection.');
   await client.from('agent_tokens').update({ revoked_at: now }).eq('grant_id', grantId).is('revoked_at', null);
   // Queued work for this connection will not start after revocation.
   await client.from('agent_operations').update({ status: 'cancelled', error: 'Connection revoked', updated_at: now, completed_at: now })
@@ -218,7 +221,8 @@ export async function revokeGrant(grantId: string, byUserId: string | null, reas
 }
 
 export async function setStopped(grantId: string, byUserId: string, stopped: boolean) {
-  await db().from('agent_grants').update(stopped ? { stopped_at: new Date().toISOString(), stopped_by: byUserId } : { stopped_at: null, stopped_by: null }).eq('id', grantId);
+  const {error}=await db().from('agent_grants').update(stopped ? { stopped_at: new Date().toISOString(), stopped_by: byUserId } : { stopped_at: null, stopped_by: null }).eq('id', grantId);
+  if(error)throw new Error('Could not update this connection.');
   if (stopped) await forgetDelegatedSession(grantId);
 }
 

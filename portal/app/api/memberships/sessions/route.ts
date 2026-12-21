@@ -1,3 +1,4 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * PATCH /api/memberships/sessions
  *
@@ -32,7 +33,7 @@ export async function PATCH(req: Request, _ctx?: unknown, lookup?: UserLookup) {
     if (!ALLOWED_ROLES.has(appRole)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
-    const tenantId = readTenantId(session);
+    const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
     if (!tenantId && appRole !== 'super_admin') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }

@@ -1,3 +1,4 @@
+import {agentTarget} from '@/lib/agent/requestScope';
 import { cookies } from 'next/headers';
 import { getCoachCapabilities, readAppRole, readTenantId, type AppRole } from '@/lib/auth';
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
@@ -48,9 +49,12 @@ export async function requireChecklistUser(
   const meta = user.app_metadata?.app_role;
   if (role === 'parent' && typeof meta === 'string' && ['owner', 'admin', 'coach', 'super_admin'].includes(meta)) role = meta as AppRole;
 
+  const target=agentTarget(user.id);
+  if(target&&permission!=='hq')return {role:target.role,userId:user.id,tenantId:target.tenantId,isStaff:target.isStaff};
   if (role === 'super_admin') {
     const { data } = await createServiceClient().from('super_admins').select('id').eq('user_id', user.id).maybeSingle();
     if (!data) throw new ChecklistAuthError(403, 'HQ access could not be verified.');
+    if(target&&!target.network)throw new ChecklistAuthError(403,'No network access.');
     if (permission !== 'hq') throw new ChecklistAuthError(403, 'HQ edits the network checklist defaults.');
     return { userId: user.id, role: 'hq', tenantId: null, isStaff: false };
   }
@@ -80,6 +84,8 @@ export async function allowedLocations(actor: ChecklistActor): Promise<LocationT
     .eq('is_active', true)
     .order('name')
     .limit(100), 'locations').map(mapLocation);
+  const scoped=agentTarget(actor.userId);
+  if(scoped)return locations.filter(l=>scoped.effectiveLocationIds.includes(l.id));
   if (actor.role === 'owner') return locations;
   const grants = rowsOf(await db.from('staff_locations')
     .select('location_id')

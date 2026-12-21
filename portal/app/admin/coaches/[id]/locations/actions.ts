@@ -18,6 +18,8 @@
  *   a coach UUID from another tenant to a valid location.
  */
 
+import {forgetCoachSessions} from '@/lib/agent/delegatedSession';
+import {agentTarget} from '@/lib/agent/requestScope';
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -37,8 +39,8 @@ async function requireAdmin(): Promise<RequireAdminResult> {
   } = await supabase.auth.getSession();
   if (!session) redirect("/login?reason=unauthenticated");
   const role = readAppRole(session);
-  if (role !== "admin" && role !== "owner") redirect("/logout?reason=forbidden");
-  const tenantId = readTenantId(session);
+  if (role !== "admin" && role !== "owner" && !agentTarget(session.user.id)) redirect("/logout?reason=forbidden");
+  const tenantId = agentTarget(session.user.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) redirect("/logout?reason=no-tenant");
   return { supabase, tenantId, role, userId: session.user.id };
 }
@@ -142,6 +144,7 @@ export async function assignCoachToLocation(formData: FormData) {
     );
   }
 
+  await forgetCoachSessions(coachId);
   revalidatePath(`/admin/coaches/${coachId}/locations`);
   redirect(`/admin/coaches/${coachId}/locations?saved=1`);
 }
@@ -174,6 +177,7 @@ export async function removeCoachFromLocation(formData: FormData) {
     );
   }
 
+  await forgetCoachSessions(coachId);
   revalidatePath(`/admin/coaches/${coachId}/locations`);
   redirect(`/admin/coaches/${coachId}/locations?removed=1`);
 }

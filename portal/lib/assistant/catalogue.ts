@@ -109,7 +109,10 @@ export function featuresFor(ctx: AssistantContext): Feature[] {
   const base = ctx.role === 'hq' ? HQ
     : ctx.role === 'coach' ? coachFeatures(ctx)
     : staffFeatures(ctx.role);
-  return base.map(item => ({
+  const extra:Feature[]=ctx.role==='hq'?(ctx.allowedLocations??[]).map(l=>({label:`${l.name} · Overview and schedule`,section:'Locations',href:`/hq/agents/location?location_id=${l.id}`})):[];
+  const pages=[...(ctx.role==='hq'&&ctx.network===false?[]:base),...extra];
+  if(!pages.some(p=>p.href===`/${ctx.role}/agents`))pages.push({label:'Agent Connectors',section:'Settings',href:`/${ctx.role}/agents`});
+  return pages.filter(p=>!(ctx.role==='admin'&&(/^\/owner/.test(p.href)||/Assistant Learning|Payments & Payouts/.test(p.label)))&&!(p.href==='/owner/assistant'&&ctx.tenantWide===false)).map(item => ({
     ...item,
     about: item.href.includes('view=overview')
       ? 'Front desk today: conversations, callbacks and visits that need a person.'
@@ -122,7 +125,5 @@ export function featuresFor(ctx: AssistantContext): Feature[] {
 /** Only links to pages in the person's own catalogue (or player profiles for owners) may be shown. */
 export function isAllowedHref(ctx: AssistantContext, href: string): boolean {
   if (!href.startsWith('/') || href.startsWith('//')) return false;
-  if (ctx.role === 'owner' && /^\/owner\/players\/[0-9a-f-]{36}(\?membership=[0-9a-f-]{36})?(#[a-z-]+)?$/i.test(href)) return true;
-  const path = href.split(/[?#]/)[0];
-  return featuresFor(ctx).some(item => item.href.split('?')[0] === path);
+  return featuresFor(ctx).some(item=>item.href===href);
 }

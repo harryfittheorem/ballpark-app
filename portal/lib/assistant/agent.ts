@@ -1,3 +1,4 @@
+import {delegatedStoreFor} from '@/lib/agent/delegatedSession';
 import type { AssistantContext } from './context';
 import { bookingReceipt } from './bookingReceipt';
 import { isAllowedHref } from './catalogue';
@@ -129,7 +130,7 @@ const FINISH = {
 };
 
 export function systemPrompt(ctx: AssistantContext, knowledge: { question: string; answer: string; scope: string }[], now = new Date()) {
-  const who = ctx.role === 'hq' ? 'an HQ (franchisor) super admin, with network-wide access'
+  const who = ctx.role === 'hq' ? (ctx.network?'an HQ (franchisor) super admin, with network-wide access':'an HQ super admin limited to the named locations')
     : ctx.role === 'owner' ? 'a location owner'
     : ctx.role === 'admin' ? 'a location admin (front desk / manager)'
     : ctx.isStaff ? 'a coach with front-desk staff access' : 'a coach (instructor)';
@@ -138,6 +139,7 @@ export function systemPrompt(ctx: AssistantContext, knowledge: { question: strin
   const clock = now.toLocaleTimeString('en-US', { timeZone: LOCATION_TIME_ZONE, hour: 'numeric', minute: '2-digit' });
   return [
     'You are the Clubhouse assistant ("Ask or jump") inside the Infinite Hitting staff portal (baseball/softball hitting facilities: memberships, session packs, cage and lesson bookings, coaching, leads CRM, marketing, payments).',
+    `Live role: ${ctx.effectiveRole}. Authorized locations: ${ctx.allowedLocations?.map(l=>l.name+' ('+l.id+')').join(', ')}. Name the locations covered in figures. Refuse requests outside this scope in one sentence. Relay permission denials plainly and never retry them.`,
     `You are helping ${who}. Today is ${today} and it is ${clock} Central time (${LOCATION_TIME_ZONE}); "today", "this week" and "this month" mean the facility's calendar in that time zone, not UTC.`,
     'Your tools are the same Clubhouse MCP tools external agents use, with the same permission checks, operation ledger, idempotency and owner payment limit. They run as this signed-in person. The tenant, location and user always come from their session; you never choose them.',
     'Rules:',
@@ -239,8 +241,8 @@ export interface AskDeps {
 
 export async function askAssistant(ctx: AssistantContext, question: string, history: AskTurn[] = [], origin = '', deps: AskDeps = {}): Promise<AskResult> {
   const grant = await askOrJumpGrant(ctx.userId, ctx.tenantId);
-  const d: DelegatedContext = { ctx, grant, origin };
-  const store = deps.store ?? await sessionCookieStore();
+  const d: DelegatedContext = { ctx:{...ctx,grant}, grant, origin,source:'ask_or_jump' };
+  const store = deps.store ?? (ctx.bearer?(await delegatedStoreFor(grant.id,ctx.userId)).store:await sessionCookieStore());
   return runDelegated(store, () => runAsk(d, question, history, deps));
 }
 
@@ -262,6 +264,7 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
   const pendingActions: { tool: string; title: string }[] = [];
   const receipts = new Map<string, string>();
   let unverifiedBooking = false;
+  let denial='';
   type Final = { answer?: string; links?: { label: string; href: string }[]; confident?: boolean; needs?: unknown };
   let final = null as Final | null;
   let lastText = '';
@@ -306,6 +309,7 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
         }
         // Same registry call, same reply text and error flag as /api/mcp tools/call.
         const result = agentCallReply(await callAgentTool(d, call.name!, call.input));
+        if(result.isError&&(result.data as {status?:number}|null)?.status===403)denial=result.text;
         const action = executedAction(byName.get(call.name!), result);
         if (action) {
           actions.push(action);
@@ -323,7 +327,7 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
     }
     if (!final && cutOff) final = cutOff;
   } catch (error) {
-    if (!receipts.size) {
+    if (!receipts.size&&!denial) {
       if (!deps.recording) await logInteraction(ctx, { question, answer: null, tools: used, outcome: 'error' });
       throw error;
     }
@@ -335,8 +339,8 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
   if (unverifiedBooking) {
     bookingSummary.push('The booking operation succeeded but its details could not be verified. Check Calendar before retrying.');
   }
-  const answer = bookingSummary.join('\n') || (final?.answer ?? lastText).trim() || (actions.length ? 'I ran the steps listed below.' : 'I could not find an answer to that. Try rephrasing, or open the most relevant page.');
-  const links = bookingActions.length
+  const answer = denial && !actions.some(a=>a.status==='succeeded') ? denial : bookingSummary.join('\n') || (final?.answer ?? lastText).trim() || (actions.length ? 'I ran the steps listed below.' : 'I could not find an answer to that. Try rephrasing, or open the most relevant page.');
+  const links = denial&&!receipts.size?[]:bookingActions.length
     ? [...receipts.keys()].map((href, index) => ({ href, label: receipts.size > 1 ? `View booking ${index + 1}` : 'View booking' }))
     : (Array.isArray(final?.links) ? final!.links : [])
     .filter(link => link && typeof link.href === 'string' && typeof link.label === 'string')
@@ -344,7 +348,7 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
     .filter(link => isAllowedHref(ctx, link.href) && !new URL(link.href, 'https://portal.invalid').searchParams.has('booking'))
     .slice(0, 4)
     .map(link => ({ label: link.label.slice(0, 60), href: link.href }));
-  const needs = cleanNeeds(final?.needs);
+  const needs = denial?[]:cleanNeeds(final?.needs);
   const confident = needs.length > 0 || (final ? final.confident !== false : false);
   const interactionId = deps.recording ? null : await logInteraction(ctx, { question, answer, tools: used, outcome: confident ? 'answered' : 'unsure' });
   return { interactionId, answer, links, actions, confident, needs, pendingActions };

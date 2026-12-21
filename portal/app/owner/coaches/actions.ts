@@ -1,5 +1,7 @@
 "use server";
 
+import {forgetCoachSessions} from '@/lib/agent/delegatedSession';
+import {agentTarget} from '@/lib/agent/requestScope';
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -20,8 +22,8 @@ async function requireOwnerOrAdmin() {
   } = await supabase.auth.getSession();
   if (!session) redirect("/login?reason=unauthenticated");
   const role = readAppRole(session);
-  if (role !== "owner" && role !== "admin") redirect("/logout?reason=forbidden");
-  const tenantId = readTenantId(session);
+  if (role !== "owner" && role !== "admin" && !agentTarget(session.user.id)) redirect("/logout?reason=forbidden");
+  const tenantId = agentTarget(session.user.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) redirect("/logout?reason=no-tenant");
   return { supabase, tenantId };
 }
@@ -49,6 +51,7 @@ export async function updateCoachPreset(formData: FormData) {
 
   if (error) throw new Error(`Failed to update preset: ${error.message}`);
 
+  await forgetCoachSessions(coachId);
   revalidatePath("/owner/coaches");
 }
 

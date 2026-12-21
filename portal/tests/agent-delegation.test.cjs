@@ -484,7 +484,7 @@ test('demo discovery: owner/admin waivers, narrow grants, nine typed payloads an
   assert.ok(list.length >= 151);
   for (const role of ['owner','admin','coach','hq']) {
     const names = agentToolsFor({...h.d.ctx, role}).map(tool=>tool.name);
-    for (const name of ['waiver_reminder','waiver_publish_version','waivers_list']) assert.equal(names.includes(name), ['owner','admin'].includes(role));
+    for (const name of ['waiver_reminder','waiver_publish_version','waivers_list']) assert.equal(names.includes(name), (name==='waiver_publish_version'?['owner','hq']:['owner','admin','hq']).includes(role));
   }
   h.db.tables.waivers = [{tenant_id:'tenant-1',id:FAMILY,version:3,body_text:'Release\nContract terms',is_active:true}];
   assert.deepEqual((await tool('waivers_list').run(h.d,{})).current,{waiver_id:FAMILY,version:3,title:'Release'});
@@ -576,7 +576,7 @@ test('activation, deferred cancellation and retry use definite refusals before c
 test('saved-card POS, linked revenue, replay, receipt error and legacy resend',async()=>{
   const db=fakeDb(), mocks=fixtureApi(db);const to='fixture@example.test';
   Object.assign(db.tables,{pos_orders:[],pos_order_items:[],tenants:[{id:'tenant-1',name:'Fixture'}],payment_events:[]});
-  db.tables.families.push({id:FAMILY,tenant_id:'tenant-1',primary_location_id:LOCATION,parent_email:to,stripe_connected_customer_id:'cus_fixture'});
+  db.tables.families.push({id:FAMILY,tenant_id:'tenant-1',primary_location_id:LOCATION,parent_email:to,stripe_customer_id:'cus_fixture'});
   const sends=[];let charges=0, fail=false;
   mocks['@/lib/email']={
     buildEmailSender:()=>({from:'shop@example.test'}),
@@ -595,7 +595,7 @@ test('saved-card POS, linked revenue, replay, receipt error and legacy resend',a
   });
   const body={family_id:FAMILY,location_id:LOCATION,customer_type:'family',payment_mode:'saved_card',idempotency_key:'demo-sale',items:[{item_type:'custom',quantity:1,unit_price_cents:100,name:'Demo',category:'other'}]};
   const sale=await (await api.POST(request(body))).json(); const order=db.tables.pos_orders[0],tx=db.tables.payment_events[0];
-  assert.equal(sale.transaction_id,tx.id);assert.equal(tx.pos_order_id,order.id);assert.equal(order.receipt_email,to);
+  assert.ok(tx,sale.error);assert.equal(sale.transaction_id,tx.id);assert.equal(tx.pos_order_id,order.id);assert.equal(order.receipt_email,to);
   assert.deepEqual([order.card_brand,order.card_last4],['visa','4242']);assert.equal(sale.receipt_sent,true);assert.ok(sale.receipt_sent_at);
   assert.equal(sends[0].to,to);assert.deepEqual(sale.categories,['other']);assert.equal(tx.revenue_category,'misc');
   order['payment_events.tenant_id']='tenant-1';order.payment_events=[tx];order.pos_order_items=body.items;
@@ -708,7 +708,7 @@ test('overview returns all and only the owner tenant locations and names the pla
     assert.equal(tenant,'tenant-1');assert.equal(strict,true);return {activeMembers:1};
   });
   const overview=await agentToolsFor(h.d.ctx).find(x=>x.name==='get_location_overview').run(h.d,{});
-  assert.equal(overview.scope,'all locations');assert.deepEqual(overview.locations.map(l=>l.id),[LOCATION]);
+  assert.equal(overview.scope,'Clearwater');assert.deepEqual(overview.locations.map(l=>l.id),[LOCATION]);
   h.respond(()=>({status:200,body:{plans:[]}}));
   const catalog=await tool('list_membership_plans').run(h.d,{});
   assert.match(catalog.scope,/active membership_plans.*No EFT\/OTC filter/);

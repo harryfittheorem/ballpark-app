@@ -1,3 +1,4 @@
+import {forgetActorSessions} from '@/lib/agent/delegatedSession';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as _createClient } from '@supabase/supabase-js';
 import { requireOwnerContext } from '@/lib/ownerAccess';
@@ -126,6 +127,7 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
         tenant_id: tenantId,
         location_id: locationId,
       });
+      if (!staffLocErr) await forgetActorSessions(userId);
       if (staffLocErr && !staffLocErr.message.includes('unique')) {
         console.error('[invite-staff] staff_locations insert failed:', staffLocErr.message);
       }

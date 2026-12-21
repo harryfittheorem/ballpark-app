@@ -1,3 +1,5 @@
+import { scopedExecution } from '@/lib/agent/scopedExecution';
+import { forgetDelegatedSession } from '@/lib/agent/delegatedSession';
 /**
  * Clubhouse MCP server (Model Context Protocol, Streamable HTTP, JSON responses).
  *
@@ -47,14 +49,15 @@ async function handle(ctx: AssistantContext, rpc: RpcRequest) {
     case 'ping': return ok(id, {});
     case 'tools/list':
       return ok(id, {
-        tools: toolsFor(ctx).map(tool => ({
+        tools: toolsFor(ctx).filter(t=>t.kind!=='action'||t.allowed(ctx)).map(tool => ({
           name: tool.name, title: tool.title, description: tool.description, inputSchema: tool.inputSchema,
           annotations: { title: tool.title, readOnlyHint: true, destructiveHint: false, openWorldHint: false },
         })),
       });
     case 'tools/call': {
       const name = typeof params.name === 'string' ? params.name : '';
-      const result = await callTool(ctx, name, params.arguments);
+      const tool=toolsFor(ctx).find(t=>t.name===name&&(t.kind!=='action'||t.allowed(ctx)));
+      const result=await scopedExecution(ctx,undefined,'mcp',name.replace(/^propose_/,''),tool?.kind==='action'?'write':tool?.kind,(params.arguments??{}) as Record<string,unknown>,(c,a)=>callTool(c,name,a)) as import('@/lib/assistant/tools').ToolResult;
       if (!result.ok) return ok(id, { content: [{ type: 'text', text: result.error }], isError: true });
       const data = result.proposal
         ? { ...(result.data as object), confirmIn: 'Nothing has been changed. Make this change from the portal page, or connect a delegated agent (OAuth) to run it.' }
@@ -123,10 +126,11 @@ async function respond(payload: RpcRequest | RpcRequest[], run: (rpc: RpcRequest
   const responses = [];
   for (const rpc of batch.slice(0, 20)) {
     if (rpc.id === undefined || rpc.id === null) continue; // notifications need no reply
-    responses.push(await run(rpc).catch(() => err(rpc.id, -32603, 'Internal error')));
+    responses.push(await run(rpc).catch(e=>e instanceof AssistantAccessError?ok(rpc.id,{isError:true,structuredContent:{status:403,code:e.code,message:e.message,transient:false}}):err(rpc.id,-32603,'Internal error')));
   }
   if (!responses.length) return new NextResponse(null, { status: 202 });
-  return NextResponse.json(Array.isArray(payload) ? responses : responses[0], { headers: { 'Cache-Control': 'no-store' } });
+  const denied=(responses[0] as {result?:{structuredContent?:{status?:number}}})?.result?.structuredContent?.status===403;
+  return NextResponse.json(Array.isArray(payload) ? responses : responses[0], {status:!Array.isArray(payload)&&denied?403:200, headers: { 'Cache-Control': 'no-store' } });
 }
 
 async function delegatedPost(request: Request, token: string) {
@@ -152,8 +156,9 @@ async function delegatedPost(request: Request, token: string) {
   return runDelegated(session.store, async () => {
     let ctx: AssistantContext;
     try {
-      ctx = await assistantContextFromBearer(session.accessToken);
+      ctx = await assistantContextFromBearer(session.accessToken,grant);
     } catch (error) {
+      if(error instanceof AssistantAccessError){await forgetDelegatedSession(grant.id);return NextResponse.json({error:error.code,message:error.message},{status:error.status})}
       const status = error instanceof AssistantAccessError ? error.status : 401;
       return unauthorized(origin, error instanceof Error ? `The person who connected this agent can no longer use it: ${error.message}` : 'Unauthorized', status);
     }
@@ -176,6 +181,7 @@ export async function POST(request: Request) {
   try {
     const auth = request.headers.get('authorization') ?? '';
     const token = auth.match(/^Bearer\s+(.+)$/i)?.[1];
+    if(auth&&!token)throw new AssistantAccessError(401,'Invalid bearer token.');
     ctx = token ? await assistantContextFromBearer(token) : await assistantContextFromCookies();
   } catch (error) {
     const status = error instanceof AssistantAccessError ? error.status : 401;

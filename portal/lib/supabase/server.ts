@@ -1,3 +1,4 @@
+import { scopedTransport } from '@/lib/agent/scopedFetch';
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { delegatedCookieStore } from "@/lib/agent/delegatedSession";
@@ -14,6 +15,7 @@ export async function createClient() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      ...scopedTransport(),
       cookies: {
         getAll() {
           return cookieStore.getAll();
