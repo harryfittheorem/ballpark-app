@@ -53,6 +53,8 @@ export async function messagingRPC(ctx: CRMContext, location: string, channel: M
   if(error) throw new MessagingPolicyError(['PGRST202','42P01','42883'].includes(error.code)
     ? 'Staff testing and messaging controls need the prepared Clubhouse database release. Engineering setup is required; this is not a provider credential failure.'
     : policyMessages.has(error.message)?error.message:
+    // The SQL requires an explicit staff_locations grant; say so instead of the generic text.
+    error.message==='Location not authorized'?'Your account is not assigned to this location. Ask an owner to add you to it before using SMS or email.':
       'Messaging is not eligible or changed. Review consent, contact hours, limits, connection and channel status.',
     ['PGRST202','42P01','42883'].includes(error.code)?'CHANNEL_RELEASE_REQUIRED':'CHANNEL_POLICY_CONFLICT');
   return data;
