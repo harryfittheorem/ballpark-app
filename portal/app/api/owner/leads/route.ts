@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
+import { buildInitialLeadThreadData } from '@/lib/owner/leadThreadData';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 
 export const runtime = 'nodejs';
@@ -10,33 +11,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 function digits(value: string): string {
   return value.replace(/\D/g, '');
-}
-
-export function buildInitialLeadThreadData(input: {
-  name: string;
-  email: string;
-  source?: string | null;
-}) {
-  return {
-    parent: input.name,
-    athlete: '',
-    age: null,
-    email: input.email,
-    source: input.source?.trim() || 'GM phone',
-    stage: 'New Lead',
-    revision: 0,
-    hold: null,
-    consent: false,
-    voice_consent: false,
-    verified: false,
-    contact_reviewed: false,
-    contact_kind: 'lead',
-    owner: null,
-    sms_draft: '',
-    note_draft: '',
-    offered: [],
-    events: [],
-  };
 }
 
 /**

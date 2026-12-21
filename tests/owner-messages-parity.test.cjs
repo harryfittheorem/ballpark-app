@@ -30,13 +30,9 @@ function loadSrc(file, requireMap = {}) {
 }
 
 test('lead thread initialization includes revision 0 and empty events array, and route returns revision', () => {
-  const leadsRoute = loadSrc('portal/app/api/owner/leads/route.ts', {
-    'next/server': { NextResponse: { json: (body, init) => ({ body, status: init?.status ?? 200 }) } },
-    '@/lib/mobileStaffAuth': { requireOwnerAdmin: async () => ({ ok: false, status: 401, error: 'Unauthorized' }) },
-    '@/lib/supabase/serviceClient': { createServiceClient: () => ({}) },
-  });
+  const leadThreadData = loadSrc('portal/lib/owner/leadThreadData.ts');
 
-  const data = leadsRoute.buildInitialLeadThreadData({
+  const data = leadThreadData.buildInitialLeadThreadData({
     name: 'Taylor Brooks',
     email: 'taylor@example.com',
     source: 'GM phone',
