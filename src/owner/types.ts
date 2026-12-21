@@ -366,6 +366,10 @@ export interface SignupForm {
   error: string | null;
   memberId: string | null;
   bookOpen: boolean;
+  enrollmentRequestId?: string | null;
+  enrollmentMembershipId?: string | null;
+  enrollmentFamilyId?: string | null;
+  enrollmentKidId?: string | null;
 }
 
 export interface MoneyDesk {

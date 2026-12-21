@@ -17,6 +17,7 @@ import {
 import { moneyExact, quoteCheckout, validateSignup } from '@/owner/money';
 import { portalSend } from '@/owner/moneyLive';
 import { readOwnerShot } from '@/owner/qa';
+import { rasterizeSignaturePaths } from '@/owner/signaturePng';
 import {
   SIGNUP_CASH_LABEL,
   SIGNUP_LATER_LABEL,
@@ -52,6 +53,7 @@ export default function NewMemberScreen() {
   const [padOpen, setPadOpen] = useState(shot === 'waiver');
   const [drawing, setDrawing] = useState(false);
   const [cardOpen, setCardOpen] = useState(false);
+  const [submittingCard, setSubmittingCard] = useState(false);
   const [pan, setPan] = useState('');
   const [exp, setExp] = useState('');
   const [cvc, setCvc] = useState('');
@@ -111,21 +113,28 @@ export default function NewMemberScreen() {
     };
   }, [existingMode, form.crmContactId, owner.preview, owner.state.locationId, owner.state.members, owner.state.threads, query]);
 
-  const submit = (method: PayMethod | 'later', card?: { pan: string; exp: string; cvc: string }) => {
+  const submit = async (method: PayMethod | 'later', card?: { pan: string; exp: string; cvc: string }): Promise<boolean> => {
     if (method === 'card' && !desk.checkout.splitOn && !card) {
       const valid = validateSignup(form);
       if (!valid.ok) {
         owner.patchSignup({ status: 'failed', error: valid.error });
-        return;
+        return false;
       }
+      if (form.waiver === 'text') {
+        owner.patchSignup({
+          status: 'failed',
+          error: 'Have them sign on this phone to take a card here, or tap Text payment + waiver link.',
+        });
+        return false;
+      }
+      owner.patchSignup({ error: null });
       setCardOpen(true);
-      return;
+      return true;
     }
     if (method === 'later') {
-      owner.submitSignup({ method: 'later' });
-      return;
+      return owner.submitSignup({ method: 'later' });
     }
-    owner.submitSignup({ method, ...card });
+    return owner.submitSignup({ method, ...card });
   };
 
   const chooseContact = (contact: EnrollContactOption, athlete: EnrollContactAthlete | null) => {
@@ -164,6 +173,10 @@ export default function NewMemberScreen() {
                   existingFamilyId: null,
                   existingKidId: null,
                   selectedContactName: '',
+                  enrollmentRequestId: null,
+                  enrollmentMembershipId: null,
+                  enrollmentFamilyId: null,
+                  enrollmentKidId: null,
                 });
               }}
               style={!existingMode ? styles.switchOn : styles.switchOff}
@@ -437,13 +450,21 @@ export default function NewMemberScreen() {
           disabled={!paths.length}
           onPress={() => {
             if (!paths.length) return;
-            owner.patchSignup({ waiver: 'phone', signed: true, signaturePaths: paths });
+            const signatureImageData = rasterizeSignaturePaths(paths);
+            owner.patchSignup({ waiver: 'phone', signed: true, signaturePaths: paths, signatureImageData });
             setPadOpen(false);
           }}
         />
       </Sheet>
 
-      <Sheet testID="signup-card-sheet" visible={cardOpen} title="Enter card or send a link" onClose={() => setCardOpen(false)}>
+      <Sheet
+        testID="signup-card-sheet"
+        visible={cardOpen}
+        title="Enter card or send a link"
+        onClose={() => {
+          if (!submittingCard) setCardOpen(false);
+        }}
+      >
         <Text style={styles.kicker}>Stripe test cards only. 4242 4242 4242 4242 succeeds. A real card number is refused, and nothing is charged.</Text>
         <CardFields
           pan={pan}
@@ -460,19 +481,36 @@ export default function NewMemberScreen() {
         <View style={styles.spacer} />
         <PrimaryButton
           testID="signup-card-submit"
-          label={`Charge test card · ${moneyExact(amount)}`}
+          label={submittingCard ? 'Charging test card…' : `Charge test card · ${moneyExact(amount)}`}
+          disabled={submittingCard}
           onPress={() => {
-            submit('card', { pan, exp, cvc });
-            setCardOpen(false);
+            if (submittingCard) return;
+            void (async () => {
+              setSubmittingCard(true);
+              owner.patchSignup({ error: null });
+              try {
+                const ok = await submit('card', { pan, exp, cvc });
+                if (ok) {
+                  setCardOpen(false);
+                  setPan('');
+                  setExp('');
+                  setCvc('');
+                }
+              } finally {
+                setSubmittingCard(false);
+              }
+            })();
           }}
         />
         <View style={styles.spacer} />
         <QuietButton
           testID="signup-card-link"
           label="Text card link"
+          disabled={submittingCard}
           onPress={() => {
+            if (submittingCard) return;
             setCardOpen(false);
-            submit('link');
+            void submit('link');
           }}
         />
       </Sheet>

@@ -482,6 +482,10 @@ export function blankSignup(planId: string): SignupForm {
     error: null,
     memberId: null,
     bookOpen: false,
+    enrollmentRequestId: null,
+    enrollmentMembershipId: null,
+    enrollmentFamilyId: null,
+    enrollmentKidId: null,
   };
 }
 

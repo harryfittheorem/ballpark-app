@@ -38,6 +38,7 @@ import {
 } from './live';
 import { cancelSmsSummary, textsForCancelledSession } from './cancelSms';
 import { buildEnrollBody } from './enrollPayload';
+import { rasterizeSignaturePaths } from './signaturePng';
 import { GROUP_PROMOTE_MESSAGE, phoneCanBookCategory } from './groupPromote';
 import { parentNames, textCheckoutOutcome } from './checkoutPeople';
 import { signupEnrollPath, textCheckoutReady } from './signupEnroll';
@@ -54,7 +55,7 @@ import { finishPhonePromote, phoneGroupPromoteBody } from './promoteFallback';
 import { REVIEWS_NOT_CONNECTED } from './reviewsCopy';
 import { happyReviewThreadIds } from './reviewRecipients';
 import { cartChargeSummary, isE2eLabel, planCharge, posIntentItems, validateSignup, type ChargeInput } from './money';
-import { liveValidatePromo, portalPost, portalSend } from './moneyLive';
+import { liveValidatePromo, PORTAL_ENROLL_TIMEOUT_MS, portalPost, portalSend } from './moneyLive';
 import { holdFreshOnLoad, publishQaBridge } from './qa';
 import { leadFromThread, peopleDirectory } from './people';
 import { leadCreateBody, validateLeadDraft } from './saveLead';
@@ -103,7 +104,7 @@ export interface OwnerApi {
   saveDraft: () => void;
   resumeDraft: (id: string) => void;
   patchSignup: (patch: Partial<SignupForm>) => void;
-  submitSignup: (input: ChargeInput | { method: 'later' }) => void;
+  submitSignup: (input: ChargeInput | { method: 'later' }) => Promise<boolean>;
   signupPayment: SignupPaymentIntent | null;
   finishSignupPayment: () => void;
   cancelSignupPayment: () => void;
@@ -132,6 +133,8 @@ function memberIdFor(name: string): string {
 function enrollBodyFromState(current: OwnerState) {
   const form = current.money.signup;
   const plan = current.money.catalog.find((item) => item.id === form.planId);
+  const signatureImageData = form.signatureImageData
+    || (form.signaturePaths.length > 0 ? rasterizeSignaturePaths(form.signaturePaths) : null);
   return buildEnrollBody({
     name: form.name,
     firstName: form.firstName,
@@ -150,11 +153,11 @@ function enrollBodyFromState(current: OwnerState) {
     planId: plan?.planId ?? form.planId,
     waiverId: current.money.waiverId ?? '',
     locationId: current.locationId,
-    signatureImageData: current.money.signup.signatureImageData,
+    signatureImageData,
   });
 }
 
-async function enrollNewMember(current: OwnerState): Promise<{ ok: true; linkSent?: boolean; message?: string } | { ok: false; error: string }> {
+async function enrollNewMember(current: OwnerState): Promise<{ ok: true; linkSent?: boolean; message?: string; familyId?: string | null; kidId?: string | null; membershipId?: string | null } | { ok: false; error: string }> {
   const form = current.money.signup;
   const path = signupEnrollPath(form);
   if (path.path === 'blocked') return { ok: false, error: path.error };
@@ -162,24 +165,34 @@ async function enrollNewMember(current: OwnerState): Promise<{ ok: true; linkSen
     const parent = { first: form.firstName.trim() || parentNames(form.name).first, last: form.lastName.trim() || parentNames(form.name).last };
     const ready = textCheckoutReady(form);
     if (!ready.ok) return ready;
-    const sent = await portalSend('POST', '/api/owner/enroll/text-link', {
-      parent_email: form.email,
-      parent_phone: form.phone,
-      parent_first_name: parent.first,
-      parent_last_name: parent.last,
-      kid_first_name: ready.name.split(/\s+/)[0] ?? '',
-      kid_age: ready.age,
-      plan_id: current.money.catalog.find((item) => item.id === form.planId)?.planId ?? form.planId,
-      waiver_id: current.money.waiverId ?? '',
-      location_id: current.locationId,
-    });
+    const sent = await portalSend(
+      'POST',
+      '/api/owner/enroll/text-link',
+      {
+        parent_email: form.email,
+        parent_phone: form.phone,
+        parent_first_name: parent.first,
+        parent_last_name: parent.last,
+        kid_first_name: ready.name.split(/\s+/)[0] ?? '',
+        kid_age: ready.age,
+        plan_id: current.money.catalog.find((item) => item.id === form.planId)?.planId ?? form.planId,
+        waiver_id: current.money.waiverId ?? '',
+        location_id: current.locationId,
+      },
+      PORTAL_ENROLL_TIMEOUT_MS,
+    );
     return textCheckoutOutcome(sent);
   }
   const built = enrollBodyFromState(current);
   if (!built.ok) return built;
-  const result = await portalSend('POST', '/api/owner/enroll', built.body);
+  const result = await portalSend('POST', '/api/owner/enroll', built.body, PORTAL_ENROLL_TIMEOUT_MS);
   if (!result.ok) return { ok: false, error: result.message };
-  return { ok: true };
+  return {
+    ok: true,
+    familyId: typeof result.json?.family_id === 'string' ? result.json.family_id : null,
+    kidId: typeof result.json?.kid_id === 'string' ? result.json.kid_id : null,
+    membershipId: typeof result.json?.membership_id === 'string' ? result.json.membership_id : null,
+  };
 }
 
 export function OwnerWorkspace({ preview, children }: { preview: boolean; children: ReactNode }) {
@@ -760,8 +773,51 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         const valid = validateSignup(current.money.signup);
         if (!valid.ok) {
           dispatch({ type: 'signup-patch', patch: { status: 'failed', error: valid.error } });
-          return;
+          return false;
         }
+        const refreshLiveAfterEnroll = () => {
+          if (preview || !auth.user) return;
+          void loadLiveOwner({
+            rawAppRole: auth.rawAppRole,
+            userId: auth.user.id,
+            locationId: isUuid(stateRef.current.locationId) ? stateRef.current.locationId : null,
+          }).then((loaded) => {
+            dispatch({ type: 'replace', state: loaded.state });
+          }).catch((error) => setNotice(errorMessage(error)));
+        };
+        const ensureMobileEnrollment = async (): Promise<
+          { ok: true; membershipId: string; familyId: string; kidId: string | null } | { ok: false; error: string }
+        > => {
+          const latest = stateRef.current;
+          const signup = latest.money.signup;
+          if (signup.enrollmentMembershipId && signup.enrollmentFamilyId) {
+            return {
+              ok: true,
+              membershipId: signup.enrollmentMembershipId,
+              familyId: signup.enrollmentFamilyId,
+              kidId: signup.enrollmentKidId ?? null,
+            };
+          }
+          const built = enrollBodyFromState(latest);
+          if (!built.ok) return built;
+          const requestId = signup.enrollmentRequestId || uuidv4();
+          if (!signup.enrollmentRequestId) {
+            dispatch({ type: 'signup-patch', patch: { enrollmentRequestId: requestId, error: null } });
+          }
+          const created = await createMobileSignupEnrollment(built.body, requestId);
+          if (!created.ok) return created;
+          dispatch({
+            type: 'signup-patch',
+            patch: {
+              enrollmentRequestId: requestId,
+              enrollmentMembershipId: created.membershipId,
+              enrollmentFamilyId: created.familyId,
+              enrollmentKidId: created.kidId,
+              error: null,
+            },
+          });
+          return created;
+        };
         const desk = {
           ...current.money,
           checkout: {
@@ -777,17 +833,19 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           },
         };
         if (input.method === 'later') {
+          let createdIds: { familyId?: string | null; kidId?: string | null; membershipId?: string | null } = {};
           if (!preview) {
             const enrolled = await enrollNewMember(current);
             if (!enrolled.ok) {
               dispatch({ type: 'signup-patch', patch: { status: 'failed', error: enrolled.error } });
-              return;
+              return false;
             }
             if (enrolled.linkSent) {
               dispatch({ type: 'signup-patch', patch: { status: 'link-sent', error: null, signed: false } });
               setNotice(enrolled.message ?? '');
-              return;
+              return true;
             }
+            createdIds = enrolled;
           }
           dispatch({
             type: 'complete-charge',
@@ -796,14 +854,33 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             last4: null,
             totalCents: 0,
           });
-          dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name) });
-          return;
+          dispatch({
+            type: 'create-member',
+            memberId: createdIds.kidId || createdIds.familyId || memberIdFor(current.money.signup.name),
+            familyId: createdIds.familyId ?? null,
+            kidId: createdIds.kidId ?? null,
+            membershipId: createdIds.membershipId ?? null,
+          });
+          refreshLiveAfterEnroll();
+          return true;
         }
         if (input.method === 'card') {
+          const path = signupEnrollPath(current.money.signup);
+          if (path.path === 'blocked') {
+            dispatch({ type: 'signup-patch', patch: { status: 'failed', error: path.error } });
+            return false;
+          }
+          if (path.path === 'text') {
+            dispatch({
+              type: 'signup-patch',
+              patch: { status: 'failed', error: 'Have them sign on this phone to take a card here, or tap Text payment + waiver link.' },
+            });
+            return false;
+          }
           const planned = planCharge(desk, 0, null, input, current.nowIso ? new Date(current.nowIso) : new Date());
           if (!planned.ok) {
             dispatch({ type: 'signup-patch', patch: { status: 'failed', error: planned.error } });
-            return;
+            return false;
           }
           if (preview) {
             dispatch({
@@ -814,17 +891,12 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
               totalCents: planned.totalCents,
             });
             dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name) });
-            return;
+            return true;
           }
-          const built = enrollBodyFromState(current);
-          if (!built.ok) {
-            dispatch({ type: 'signup-patch', patch: { status: 'failed', error: built.error } });
-            return;
-          }
-          const created = await createMobileSignupEnrollment(built.body);
+          const created = await ensureMobileEnrollment();
           if (!created.ok) {
             dispatch({ type: 'signup-patch', patch: { status: 'failed', error: created.error } });
-            return;
+            return false;
           }
           if (input.pan) {
             const charged = await chargeMobileSignupTestCard({
@@ -836,7 +908,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             });
             if (!charged.ok) {
               dispatch({ type: 'signup-patch', patch: { status: 'failed', error: charged.error } });
-              return;
+              return false;
             }
             dispatch({
               type: 'complete-charge',
@@ -845,22 +917,29 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
               last4: planned.last4,
               totalCents: planned.totalCents,
             });
-            dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name) });
-            return;
+            dispatch({
+              type: 'create-member',
+              memberId: created.kidId || created.familyId,
+              familyId: created.familyId,
+              kidId: created.kidId,
+              membershipId: created.membershipId,
+            });
+            refreshLiveAfterEnroll();
+            return true;
           }
-          const intent = await fetchMobileSetupIntent(created.membershipId, created.familyId);
+          const intent = await fetchMobileSetupIntent(created.membershipId, created.familyId, created.kidId);
           if (!intent.ok) {
             dispatch({ type: 'signup-patch', patch: { status: 'failed', error: intent.error } });
-            return;
+            return false;
           }
           setSignupPayment(intent.intent);
-          return;
+          return true;
         }
         const planned = planCharge(desk, 0, null, input, current.nowIso ? new Date(current.nowIso) : new Date());
         if (!planned.ok) {
           dispatch({ type: 'fail-charge', message: planned.error });
           dispatch({ type: 'signup-patch', patch: { status: 'failed', error: planned.error } });
-          return;
+          return false;
         }
         const shouldFail = failCharge.current;
         failCharge.current = false;
@@ -868,8 +947,9 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           const message = 'The card was declined. Nothing was charged.';
           dispatch({ type: 'fail-charge', message });
           dispatch({ type: 'signup-patch', patch: { status: 'failed', error: message } });
-          return;
+          return false;
         }
+        let liveCreated: { membershipId: string; familyId: string; kidId: string | null } | null = null;
         if (!preview) {
           const path = signupEnrollPath(current.money.signup);
           if (path.path === 'text') {
@@ -877,42 +957,43 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             if (!enrolled.ok) {
               dispatch({ type: 'fail-charge', message: enrolled.error });
               dispatch({ type: 'signup-patch', patch: { status: 'failed', error: enrolled.error } });
-              return;
+              return false;
             }
             dispatch({ type: 'signup-patch', patch: { status: 'link-sent', error: null, signed: false } });
             setNotice(enrolled.message ?? '');
-            return;
+            return true;
           }
           if (path.path === 'blocked') {
             dispatch({ type: 'signup-patch', patch: { status: 'failed', error: path.error } });
-            return;
+            return false;
           }
-          const built = enrollBodyFromState(current);
-          if (!built.ok) {
-            dispatch({ type: 'signup-patch', patch: { status: 'failed', error: built.error } });
-            return;
-          }
-          const created = await createMobileSignupEnrollment(built.body);
+          const created = await ensureMobileEnrollment();
           if (!created.ok) {
             dispatch({ type: 'signup-patch', patch: { status: 'failed', error: created.error } });
-            return;
+            return false;
           }
+          liveCreated = created;
           if (desk.checkout.splitOn) {
             const amount = planned.totalCents;
             const first = current.money.checkout.splitFirstCents ?? 0;
-            const recorded = await portalSend('POST', '/api/owner/pos/record-tender', {
-              locationId: current.locationId,
-              familyId: created.familyId,
-              description: current.money.signup.name || 'New member',
-              customerName: current.money.signup.name,
-              legs: [
-                { method: 'cash', amountCents: first },
-                { method: 'card', amountCents: Math.max(0, amount - first) },
-              ],
-            });
+            const recorded = await portalSend(
+              'POST',
+              '/api/owner/pos/record-tender',
+              {
+                locationId: current.locationId,
+                familyId: created.familyId,
+                description: current.money.signup.name || 'New member',
+                customerName: current.money.signup.name,
+                legs: [
+                  { method: 'cash', amountCents: first },
+                  { method: 'card', amountCents: Math.max(0, amount - first) },
+                ],
+              },
+              PORTAL_ENROLL_TIMEOUT_MS,
+            );
             if (!recorded.ok) {
               dispatch({ type: 'signup-patch', patch: { status: 'failed', error: recorded.message } });
-              return;
+              return false;
             }
           } else if (input.method === 'cash') {
             const settled = await settleMobileSignupDesk({
@@ -923,13 +1004,13 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             });
             if (!settled.ok) {
               dispatch({ type: 'signup-patch', patch: { status: 'failed', error: settled.error } });
-              return;
+              return false;
             }
           } else if (input.method === 'link') {
             const sent = await sendMobileSignupCardLink(created.membershipId);
             if (!sent.ok) {
               dispatch({ type: 'signup-patch', patch: { status: 'failed', error: sent.error } });
-              return;
+              return false;
             }
             dispatch({ type: 'signup-patch', patch: { status: 'created', error: null } });
             dispatch({
@@ -939,12 +1020,27 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
               last4: null,
               totalCents: planned.totalCents,
             });
-            dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name) });
-            return;
+            dispatch({
+              type: 'create-member',
+              memberId: created.kidId || created.familyId,
+              familyId: created.familyId,
+              kidId: created.kidId,
+              membershipId: created.membershipId,
+            });
+            refreshLiveAfterEnroll();
+            return true;
           }
         }
         dispatch({ type: 'complete-charge', status: planned.status, receipt: planned.receipt, last4: planned.last4, totalCents: planned.totalCents });
-        dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name) });
+        dispatch({
+          type: 'create-member',
+          memberId: liveCreated ? (liveCreated.kidId || liveCreated.familyId) : memberIdFor(current.money.signup.name),
+          familyId: liveCreated?.familyId ?? null,
+          kidId: liveCreated?.kidId ?? null,
+          membershipId: liveCreated?.membershipId ?? null,
+        });
+        refreshLiveAfterEnroll();
+        return true;
       },
       signupPayment,
       finishSignupPayment: () => {
@@ -965,7 +1061,22 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             last4: null,
             totalCents: current.money.catalog.find((item) => item.id === current.money.signup.planId)?.priceCents ?? 0,
           });
-          dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name) });
+          dispatch({
+            type: 'create-member',
+            memberId: intent.kid_id || intent.family_id,
+            familyId: intent.family_id,
+            kidId: intent.kid_id ?? null,
+            membershipId: intent.membership_id,
+          });
+          if (!preview && auth.user) {
+            void loadLiveOwner({
+              rawAppRole: auth.rawAppRole,
+              userId: auth.user.id,
+              locationId: isUuid(stateRef.current.locationId) ? stateRef.current.locationId : null,
+            }).then((loaded) => {
+              dispatch({ type: 'replace', state: loaded.state });
+            }).catch((error) => setNotice(errorMessage(error)));
+          }
         })();
       },
       cancelSignupPayment: () => {

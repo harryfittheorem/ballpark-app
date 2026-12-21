@@ -88,7 +88,7 @@ export function findSession(state: OwnerState, sessionId: string): OwnerSession 
 }
 
 export function findMember(state: OwnerState, memberId: string): MemberProfile | null {
-  return state.members.find((member) => member.id === memberId || member.kidId === memberId) ?? null;
+  return state.members.find((member) => member.id === memberId || member.kidId === memberId || member.familyId === memberId) ?? null;
 }
 
 export function unrepliedThreads(state: OwnerState) {

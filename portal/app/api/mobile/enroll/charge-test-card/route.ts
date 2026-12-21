@@ -75,23 +75,38 @@ export async function POST(req: NextRequest) {
   const setupJson = await setupResponse.json().catch(() => null) as {
     client_secret?: string;
     intent_type?: 'setup' | 'payment';
+    connected_account_id?: string | null;
     error?: string;
     payment_confirmed?: boolean;
+    billing_recovery_intent?: {
+      client_secret?: string;
+      intent_type?: 'setup' | 'payment';
+      connected_account_id?: string | null;
+    } | null;
   } | null;
   if (!setupResponse.ok || !setupJson?.client_secret) {
     return enrollmentError(setupResponse.status || 502, setupJson?.error || 'Secure card entry could not start. Nothing was charged.');
   }
 
   const intentId = setupJson.client_secret.split('_secret_')[0];
-  const intentType = setupJson.intent_type === 'payment' ? 'payment_intents' : 'setup_intents';
+  const recovery = setupJson.billing_recovery_intent;
+  const targetClientSecret = recovery?.client_secret || setupJson.client_secret;
+  const targetIntentId = targetClientSecret.split('_secret_')[0];
+  const targetIntentType = (recovery?.intent_type ?? setupJson.intent_type) === 'payment' ? 'payment_intents' : 'setup_intents';
+  const connectedAccountId = (recovery ? recovery.connected_account_id : setupJson.connected_account_id) ?? null;
+
   if (!setupJson.payment_confirmed) {
-    const confirm = await fetch(`https://api.stripe.com/v1/${intentType}/${encodeURIComponent(intentId)}/confirm`, {
+    const confirmHeaders: Record<string, string> = {
+      Authorization: `Bearer ${stripeKey}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Stripe-Version': STRIPE_VERSION,
+    };
+    if (connectedAccountId) {
+      confirmHeaders['Stripe-Account'] = connectedAccountId;
+    }
+    const confirm = await fetch(`https://api.stripe.com/v1/${targetIntentType}/${encodeURIComponent(targetIntentId)}/confirm`, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${stripeKey}`,
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'Stripe-Version': STRIPE_VERSION,
-      },
+      headers: confirmHeaders,
       body: new URLSearchParams({ payment_method: paymentMethod }).toString(),
     });
     const confirmed = await confirm.json().catch(() => null) as { status?: string; error?: { message?: string } } | null;

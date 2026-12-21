@@ -23,6 +23,15 @@ export function signupInProgress(form: SignupForm): boolean {
 
 /** Keep typed signup fields when live owner data is replaced. */
 export function preserveSignupOnReplace(current: SignupForm, loaded: SignupForm): SignupForm {
+  if (current.status === 'created' && current.bookOpen && current.memberId) {
+    return {
+      ...loaded,
+      status: 'created',
+      memberId: current.memberId,
+      bookOpen: true,
+      error: null,
+    };
+  }
   if (!signupInProgress(current)) return loaded;
   return {
     ...loaded,

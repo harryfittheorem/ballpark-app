@@ -25,7 +25,7 @@ export type MoneyAction =
   | { type: 'save-draft' }
   | { type: 'resume-draft'; id: string }
   | { type: 'signup-patch'; patch: Partial<SignupForm> }
-  | { type: 'create-member'; memberId: string }
+  | { type: 'create-member'; memberId: string; familyId?: string | null; kidId?: string | null; membershipId?: string | null }
   | { type: 'close-book-prompt' }
   | { type: 'purge-e2e' };
 
@@ -182,6 +182,10 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
           error: null,
           memberId: null,
           bookOpen: false,
+          enrollmentRequestId: null,
+          enrollmentMembershipId: null,
+          enrollmentFamilyId: null,
+          enrollmentKidId: null,
         };
         if (draft.planId) {
           money.checkout.itemId = draft.planId;
@@ -190,7 +194,8 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
       });
     case 'signup-patch':
       return withMoney(state, (money) => {
-        const next = { ...money.signup, ...action.patch };
+        const prev = money.signup;
+        const next = { ...prev, ...action.patch };
         if (action.patch.firstName != null || action.patch.lastName != null) {
           next.name = `${next.firstName} ${next.lastName}`.trim();
         } else if (action.patch.name != null && action.patch.firstName == null && action.patch.lastName == null) {
@@ -198,15 +203,34 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
           next.firstName = split.firstName;
           next.lastName = split.lastName;
         }
+        const identityKeys: Array<keyof SignupForm> = [
+          'name', 'firstName', 'lastName', 'phone', 'email',
+          'athlete', 'athleteFirstName', 'athleteLastName', 'birthday', 'ageGroup', 'sportType',
+          'customerMode', 'crmContactId', 'existingFamilyId', 'existingKidId',
+          'planId', 'waiver', 'signatureImageData',
+        ];
+        const identityChanged = identityKeys.some(
+          (key) => Object.prototype.hasOwnProperty.call(action.patch, key) && prev[key] !== next[key],
+        );
+        if (identityChanged && !Object.prototype.hasOwnProperty.call(action.patch, 'enrollmentRequestId')) {
+          next.enrollmentRequestId = null;
+          next.enrollmentMembershipId = null;
+          next.enrollmentFamilyId = null;
+          next.enrollmentKidId = null;
+        }
         money.signup = next;
       });
     case 'create-member': {
       const next = clone(state);
       const form = next.money.signup;
       const plan = next.money.catalog.find((item) => item.id === form.planId);
+      const resolvedKidId = action.kidId ?? `kid-${action.memberId}`;
+      const resolvedFamilyId = action.familyId ?? action.memberId;
+      const resolvedMembershipId = action.membershipId ?? `mem-${action.memberId}`;
       const member: MemberProfile = {
         id: action.memberId,
-        kidId: `kid-${action.memberId}`,
+        kidId: resolvedKidId,
+        familyId: resolvedFamilyId,
         name: form.name.trim(),
         initials: initials(form.name),
         status: 'active',
@@ -218,7 +242,7 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
         packName: plan?.name ?? 'Membership',
         credits: null,
         autoRenews: true,
-        membershipId: `mem-${action.memberId}`,
+        membershipId: resolvedMembershipId,
         atRisk: false,
         cancelling: false,
         expiringPack: false,
@@ -236,6 +260,10 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
       next.money.signup.error = null;
       next.money.signup.memberId = member.id;
       next.money.signup.bookOpen = true;
+      next.money.signup.enrollmentRequestId = null;
+      next.money.signup.enrollmentMembershipId = null;
+      next.money.signup.enrollmentFamilyId = null;
+      next.money.signup.enrollmentKidId = null;
       return next;
     }
     case 'close-book-prompt':

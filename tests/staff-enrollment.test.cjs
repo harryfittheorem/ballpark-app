@@ -207,7 +207,13 @@ async function fakeFetch(url, init = {}) {
   if (!url.startsWith('https://api.stripe.com/v1/')) throw new Error(`Unexpected HTTP ${url}`);
   const route = new URL(url).pathname.replace('/v1/', '');
   const headers = new Headers(init.headers);
-  assert.equal(headers.get('Stripe-Account'), null, 'Destination Charges must run on the platform account');
+  if (calls.expectedStripeAccount && route.endsWith('/confirm')) {
+    assert.equal(headers.get('Stripe-Account'), calls.expectedStripeAccount, 'confirm must forward Stripe-Account when connected_account_id is set');
+  } else if (calls.expectedStripeAccount && method === 'GET' && /^(setup_intents|payment_intents)\/[^/]+$/.test(route)) {
+    // setup-intent status check also sends Stripe-Account when connected_account_id is set
+  } else {
+    assert.equal(headers.get('Stripe-Account'), null, 'Destination Charges must run on the platform account');
+  }
   const key = headers.get('Idempotency-Key');
   if (key && idempotency.has(key)) return json(idempotency.get(key));
   const form = new URLSearchParams(init.body);
@@ -222,6 +228,21 @@ async function fakeFetch(url, init = {}) {
       metadata: { membership_id: form.get('metadata[membership_id]') },
       amount: Number(form.get('amount')), payment_method: { id: 'pm_fixture', card: { brand: 'visa', last4: '4242', exp_month: 12, exp_year: 2030 } } };
     intents.set(id, result);
+  } else if (/^(setup_intents|payment_intents)\/([^/]+)\/confirm$/.test(route) && method === 'POST') {
+    const id = route.split('/')[1];
+    const intent = intents.get(id);
+    if (!intent) return json({ error: { message: 'Intent missing' } }, 404);
+    const pm = form.get('payment_method');
+    calls.confirmedIntents = [...(calls.confirmedIntents ?? []), { id, pm, stripeAccount: headers.get('Stripe-Account') }];
+    if (pm === 'pm_card_chargeDeclined') {
+      return json({ error: { message: 'Your card was declined.' } }, 402);
+    }
+    intent.status = 'succeeded';
+    intent.payment_method = { id: pm || 'pm_card_visa', card: { brand: 'visa', last4: '4242', exp_month: 12, exp_year: 2030 } };
+    for (const sub of subscriptions.values()) {
+      if (sub.latest_invoice?.payment_intent?.id === id) sub.status = 'active';
+    }
+    result = intent;
   } else if (/^(setup_intents|payment_intents)\/[^/]+$/.test(route)) {
     result = intents.get(route.split('/')[1]);
     if (!result) return json({ error: { message: 'Intent missing' } }, 404);
@@ -885,4 +906,113 @@ test('Step 1 check-email endpoint rejects invalid and already-registered parent 
   const dupBody = await dup.json();
   assert.equal(dupBody.available, false);
   assert.match(dupBody.error, /already exists/i);
+});
+
+for (const planType of ['otc', 'eft']) {
+  test(`mobile enroll + charge-test-card completes ${planType.toUpperCase()} with rasterized signature PNG`, async () => {
+    env.STRIPE_SECRET_KEY = 'sk_test_fixture';
+    db.membership_plans[0].plan_type = planType;
+    const { rasterizeSignaturePaths } = load('src/owner/signaturePng.ts');
+    const signaturePng = rasterizeSignaturePaths(['M 20 90 Q 95 25 180 85 L 270 55']);
+    const body = { ...payload(), signature_image_data: signaturePng };
+
+    const enrollRes = await mobile('', body);
+    assert.equal(enrollRes.status, 200, await enrollRes.clone().text());
+    const enrolled = await enrollRes.json();
+    assert.ok(enrolled.membership_id && enrolled.family_id && enrolled.kid_id);
+
+    const chargeRes = await mobile('/charge-test-card', {
+      membership_id: enrolled.membership_id,
+      family_id: enrolled.family_id,
+      pan: '4242 4242 4242 4242',
+      exp: '12 / 30',
+      cvc: '123',
+    });
+    assert.equal(chargeRes.status, 200, await chargeRes.clone().text());
+    assert.equal(db.memberships[0].status, 'active');
+    assert.equal(db.families[0].card_last4, '4242');
+    assert.equal(db.family_waivers.length, 1);
+    if (planType === 'otc') {
+      assert.equal(db.payment_events.length, 1);
+      assert.equal(db.payment_events[0].status, 'paid');
+    } else {
+      assert.equal(db.memberships[0].stripe_subscription_id, 'sub_1');
+    }
+    assert.equal(calls.emails.length, 1);
+  });
+}
+
+test('mobile enroll + charge-test-card retries after a declined card using the same request_id without duplicate-email 409', async () => {
+  env.STRIPE_SECRET_KEY = 'sk_test_fixture';
+  db.membership_plans[0].plan_type = 'otc';
+  const { rasterizeSignaturePaths } = load('src/owner/signaturePng.ts');
+  const body = { ...payload(), signature_image_data: rasterizeSignaturePaths(['M 30 70 L 210 70']) };
+
+  const firstEnroll = await mobile('', body);
+  assert.equal(firstEnroll.status, 200);
+  const enrolled = await firstEnroll.json();
+
+  const declined = await mobile('/charge-test-card', {
+    membership_id: enrolled.membership_id,
+    family_id: enrolled.family_id,
+    pan: '4000 0000 0000 0002',
+    exp: '12 / 30',
+    cvc: '123',
+  });
+  assert.equal(declined.status, 402);
+  assert.match((await declined.json()).error, /declined/i);
+  assert.equal(db.memberships[0].status, 'pending_enrollment');
+
+  // Replaying /api/mobile/enroll with the same request_id returns the existing enrollment instead of 409
+  const retryEnroll = await mobile('', body);
+  assert.equal(retryEnroll.status, 200);
+  assert.deepEqual(await retryEnroll.json(), enrolled);
+
+  const succeeded = await mobile('/charge-test-card', {
+    membership_id: enrolled.membership_id,
+    family_id: enrolled.family_id,
+    pan: '4242 4242 4242 4242',
+    exp: '12 / 30',
+    cvc: '123',
+  });
+  assert.equal(succeeded.status, 200, await succeeded.clone().text());
+  assert.equal(db.memberships[0].status, 'active');
+  assert.equal(db.families.length, 1);
+  assert.equal(users.length, 1);
+  assert.equal(db.payment_events.length, 1);
+});
+
+test('charge-test-card forwards Stripe-Account header when setup-intent returns connected_account_id', async () => {
+  env.STRIPE_SECRET_KEY = 'sk_test_fixture';
+  db.membership_plans[0].plan_type = 'otc';
+  const body = payload();
+  const enrolled = await (await mobile('', body)).json();
+
+  // Seed journal with a connected_account_id intent (as returned when billing safety / direct Connect is active)
+  const piId = `pi_connect_${randomUUID().replaceAll('-', '')}`;
+  intents.set(piId, {
+    id: piId,
+    client_secret: `${piId}_secret_fixture`,
+    status: 'requires_payment_method',
+    metadata: { membership_id: enrolled.membership_id },
+    amount: 12000,
+    payment_method: { id: 'pm_card_visa', card: { brand: 'visa', last4: '4242', exp_month: 12, exp_year: 2030 } },
+  });
+  db.staff_enrollment_requests[0].intent = {
+    client_secret: `${piId}_secret_fixture`,
+    intent_type: 'payment',
+    connected_account_id: 'acct_connected_123',
+  };
+  calls.expectedStripeAccount = 'acct_connected_123';
+
+  const res = await mobile('/charge-test-card', {
+    membership_id: enrolled.membership_id,
+    family_id: enrolled.family_id,
+    pan: '4242 4242 4242 4242',
+    exp: '12 / 30',
+    cvc: '123',
+  });
+  assert.equal(res.status, 200, await res.clone().text());
+  assert.equal(calls.confirmedIntents.length, 1);
+  assert.equal(calls.confirmedIntents[0].stripeAccount, 'acct_connected_123');
 });

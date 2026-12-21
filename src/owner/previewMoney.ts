@@ -229,6 +229,10 @@ export function createPreviewMoney(): MoneyDesk {
       error: null,
       memberId: null,
       bookOpen: false,
+      enrollmentRequestId: null,
+      enrollmentMembershipId: null,
+      enrollmentFamilyId: null,
+      enrollmentKidId: null,
     },
   };
 }

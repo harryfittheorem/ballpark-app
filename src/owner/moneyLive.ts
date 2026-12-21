@@ -470,6 +470,7 @@ function resolvePortalBaseUrl(): string {
 }
 
 export const PORTAL_SEND_TIMEOUT_MS = 12_000;
+export const PORTAL_ENROLL_TIMEOUT_MS = 45_000;
 
 export async function portalSend(
   method: 'GET' | 'POST' | 'PATCH',
@@ -510,10 +511,13 @@ export async function portalSend(
     clearTimeout(timer);
   }
   const json = await response.json().catch(() => null) as Record<string, unknown> | null;
-  if (response.status === 401 || response.status === 403) {
+  const error = typeof json?.error === 'string' && json.error.trim() ? json.error.trim() : null;
+  if (response.status === 401) {
     return { ok: false, status: response.status, message: 'The front desk did not accept this phone session.', json };
   }
-  const error = typeof json?.error === 'string' ? json.error : null;
+  if (response.status === 403) {
+    return { ok: false, status: response.status, message: error || 'The front desk did not accept this phone session.', json };
+  }
   if (!response.ok || json?.ok === false) {
     return { ok: false, status: response.status, message: error || 'The front desk did not complete that.', json };
   }
