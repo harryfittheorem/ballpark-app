@@ -3,6 +3,13 @@
  * Kept framework-agnostic so both API routes and unit tests can import directly.
  */
 
+import {
+  escapeEmailHtml,
+  getEmailPalette,
+  renderEmailLayout,
+  type EmailTheme,
+} from '../emailTheme';
+
 export const PRODUCT_CATEGORIES = [
   'apparel',
   'equipment',
@@ -146,6 +153,8 @@ export function buildPosReceiptEmail(opts: {
   cardBrand?: string | null;
   cardLast4?: string | null;
   paidAtIso: string;
+  theme?: EmailTheme | null;
+  logoUrl?: string | null;
 }): { subject: string; text: string; html: string } {
   const shortOrder = opts.orderId.slice(0, 8).toUpperCase();
   const dateLabel = new Date(opts.paidAtIso).toLocaleDateString('en-US', {
@@ -180,57 +189,69 @@ export function buildPosReceiptEmail(opts: {
     'Thank you for your purchase!',
   ].filter((l): l is string => l !== null);
 
-  const escapeHtml = (s: string) =>
-    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const palette = getEmailPalette(opts.theme);
 
   const itemRowsHtml = opts.items
     .map(
       (item) => `
       <tr>
-        <td style="padding:8px 0;border-bottom:1px solid #2f2d2b;color:#FAF6E8;font-size:13px;">
-          ${escapeHtml(item.name)} <span style="color:#A8A3A0;">×${item.quantity}</span>
+        <td style="padding:10px 0;border-bottom:1px solid ${palette.border};color:${palette.text};font-size:14px;">
+          ${escapeEmailHtml(item.name)} <span style="color:${palette.textMuted};">×${item.quantity}</span>
         </td>
-        <td style="padding:8px 0;border-bottom:1px solid #2f2d2b;color:#FAF6E8;font-size:13px;text-align:right;font-family:monospace;">
+        <td style="padding:10px 0;border-bottom:1px solid ${palette.border};color:${palette.textBright};font-size:14px;text-align:right;font-family:monospace;font-weight:600;">
           ${formatUsd(item.lineTotalCents)}
         </td>
       </tr>`,
     )
     .join('');
 
-  const html = `
-    <div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;background:#1C1B1A;color:#FAF6E8;border-radius:10px;padding:28px;">
-      <div style="border-bottom:1px solid #2f2d2b;padding-bottom:16px;margin-bottom:20px;">
-        <div style="font-size:20px;font-weight:800;color:#F1E5AD;letter-spacing:1px;">${escapeHtml(opts.businessName)}</div>
-        ${opts.locationName ? `<div style="font-size:12px;color:#A8A3A0;margin-top:4px;">${escapeHtml(opts.locationName)}</div>` : ''}
-        <div style="font-size:12px;color:#A8A3A0;margin-top:4px;">Receipt #${shortOrder} · ${escapeHtml(dateLabel)}</div>
-      </div>
-      ${opts.customerName ? `<p style="font-size:13px;color:#D6D1CC;margin:0 0 16px;">Thank you, <strong>${escapeHtml(opts.customerName)}</strong>.</p>` : ''}
-      <table style="width:100%;border-collapse:collapse;margin-bottom:16px;">
-        <tbody>${itemRowsHtml}</tbody>
-      </table>
-      <div style="background:#262422;border-radius:8px;padding:14px;font-size:13px;">
-        <div style="display:flex;justify-content:space-between;margin-bottom:6px;color:#B0ABA8;">
-          <span>Subtotal</span><span style="font-family:monospace;">${formatUsd(opts.subtotalCents)}</span>
-        </div>
-        ${opts.discountCents > 0 ? `
-        <div style="display:flex;justify-content:space-between;margin-bottom:6px;color:#4CAF8A;">
-          <span>Discount${opts.promoCode ? ` (${escapeHtml(opts.promoCode)})` : ''}</span>
-          <span style="font-family:monospace;">-${formatUsd(opts.discountCents)}</span>
-        </div>` : ''}
-        ${opts.taxCents > 0 ? `
-        <div style="display:flex;justify-content:space-between;margin-bottom:6px;color:#B0ABA8;">
-          <span>Tax</span><span style="font-family:monospace;">${formatUsd(opts.taxCents)}</span>
-        </div>` : ''}
-        <div style="display:flex;justify-content:space-between;padding-top:8px;margin-top:8px;border-top:1px solid #3a3734;font-size:16px;font-weight:700;color:#F1E5AD;">
-          <span>Total Paid</span><span style="font-family:monospace;">${formatUsd(opts.totalCents)}</span>
-        </div>
-        <div style="font-size:11px;color:#A8A3A0;margin-top:8px;">Paid via ${escapeHtml(cardLine)}</div>
-      </div>
-      <p style="font-size:11px;color:#88837E;margin:20px 0 0;text-align:center;">
-        Questions about this receipt? Reply directly to this email.
-      </p>
-    </div>
+  const bodyHtml = `
+    ${opts.customerName ? `<p style="font-size:14px;color:${palette.text};margin:0 0 16px;">Thank you, <strong style="color:${palette.textBright};">${escapeEmailHtml(opts.customerName)}</strong>.</p>` : ''}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin-bottom:18px;">
+      <tbody>${itemRowsHtml}</tbody>
+    </table>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;background-color:${palette.surface2};border:1px solid ${palette.border};border-radius:10px;">
+      <tr>
+        <td style="padding:14px 18px;font-size:13px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;">
+            <tr>
+              <td style="padding:4px 0;color:${palette.textMuted};">Subtotal</td>
+              <td style="padding:4px 0;color:${palette.text};text-align:right;font-family:monospace;">${formatUsd(opts.subtotalCents)}</td>
+            </tr>
+            ${opts.discountCents > 0 ? `
+            <tr>
+              <td style="padding:4px 0;color:${palette.success};">Discount${opts.promoCode ? ` (${escapeEmailHtml(opts.promoCode)})` : ''}</td>
+              <td style="padding:4px 0;color:${palette.success};text-align:right;font-family:monospace;">-${formatUsd(opts.discountCents)}</td>
+            </tr>` : ''}
+            ${opts.taxCents > 0 ? `
+            <tr>
+              <td style="padding:4px 0;color:${palette.textMuted};">Tax</td>
+              <td style="padding:4px 0;color:${palette.text};text-align:right;font-family:monospace;">${formatUsd(opts.taxCents)}</td>
+            </tr>` : ''}
+            <tr>
+              <td style="padding:10px 0 4px;border-top:1px solid ${palette.borderStrong};font-size:16px;font-weight:700;color:${palette.accent};">Total Paid</td>
+              <td style="padding:10px 0 4px;border-top:1px solid ${palette.borderStrong};font-size:16px;font-weight:700;color:${palette.accent};text-align:right;font-family:monospace;">${formatUsd(opts.totalCents)}</td>
+            </tr>
+            <tr>
+              <td colspan="2" style="padding:6px 0 0;font-size:12px;color:${palette.textMuted};">Paid via ${escapeEmailHtml(cardLine)}</td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
   `;
+
+  const html = renderEmailLayout({
+    theme: opts.theme,
+    businessName: opts.businessName,
+    logoUrl: opts.logoUrl,
+    locationName: opts.locationName,
+    eyebrow: 'Payment Receipt',
+    heading: `Receipt #${shortOrder}`,
+    subtitle: dateLabel,
+    bodyHtml,
+    footerNote: `Questions about this receipt? Reply directly to this email · ${opts.businessName}`,
+  });
 
   return { subject, text: textLines.join('\n'), html };
 }

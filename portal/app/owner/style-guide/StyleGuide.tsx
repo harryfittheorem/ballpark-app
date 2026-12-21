@@ -1,5 +1,7 @@
 'use client';
 
+import { ShareReview } from './ShareReview';
+import { Comparison } from '@/components/dashboard-review/Comparison';
 import { Bell, Inbox, Plus, Search, Settings, Trash2, TrendingUp, Users } from 'lucide-react';
 import { useState } from 'react';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
@@ -11,8 +13,14 @@ import {
 
 const SWATCHES: Array<[string, string]> = [
   ['Canvas', '--ui-canvas'], ['Surface 1', '--ui-surface-1'], ['Surface 2', '--ui-surface-2'], ['Surface 3', '--ui-surface-3'],
-  ['Glass', '--ui-glass'], ['Raised', '--ui-raised-strong'], ['Text', '--ui-text'], ['Text 2', '--ui-text-2'],
-  ['Text 3', '--ui-text-3'], ['Accent', '--ui-accent'], ['Accent deep', '--ui-accent-deep'], ['Focus', '--ui-focus'],
+  ['Table head', '--ui-table-head-bg'], ['Raised', '--ui-raised-strong'],
+  ['Rail', '--ui-rail'], ['Rail active', '--ui-rail-active-bg'], ['Rail gold', '--ui-rail-gold'], ['Brand mark', '--ui-brand-bg'],
+  ['Topbar', '--ui-topbar'], ['Topbar border', '--ui-topbar-border'],
+  ['Primary CTA', '--ui-cta-from'], ['CTA text', '--ui-cta-text'],
+  ['Featured card', '--ui-featured-bg'], ['Featured text', '--ui-featured-text'], ['Perf badge', '--ui-perf-bg'],
+  ['Border', '--ui-border'], ['Border strong', '--ui-border-strong'],
+  ['Text', '--ui-text'], ['Text 2', '--ui-text-2'], ['Text 3', '--ui-text-3'],
+  ['Accent', '--ui-accent'], ['Accent deep', '--ui-accent-deep'], ['Focus', '--ui-focus'],
   ['Success', '--ui-success'], ['Warning', '--ui-warning'], ['Danger', '--ui-danger'], ['Info', '--ui-info'],
 ];
 
@@ -44,7 +52,7 @@ function ThemePane({ theme }: { theme: 'dark' | 'light' }) {
   return (
     <div data-theme={theme} className="ui-guide-theme">
       <section className="ui-guide-section">
-        <h3>{theme === 'dark' ? 'Dark theme (default)' : 'Light theme'} · colour tokens</h3>
+        <h3>{theme === 'dark' ? 'Obsidian & Gold — Dark (default)' : 'Obsidian & Gold — Light'} · colour tokens</h3>
         <div className="ui-guide-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))' }}>
           {SWATCHES.map(([label, token]) => (
             <div key={token} className="ui-guide-swatch"><i style={{ background: `var(${token})` }} /><b>{label}</b><code>{token}</code></div>
@@ -193,6 +201,8 @@ export function StyleGuide() {
           </div>
           <ThemeToggle />
         </header>
+        <ShareReview />
+        <Comparison />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(560px, 100%), 1fr))', gap: 20 }}>
           <ThemePane theme="dark" />
           <ThemePane theme="light" />

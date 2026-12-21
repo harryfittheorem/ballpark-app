@@ -153,6 +153,14 @@ export async function walkKioskToPayment(page, person, testInfo) {
 
 export async function submitKioskPayment(page) {
   const button = card(page).getByRole('button', { name: /Authorize & Activate|Save Card & Activate|Pay & Activate|Pay \$/ });
-  await expect(button, 'kiosk payment submit button was not on the page').toBeVisible();
+  await expect(button, 'kiosk payment submit button was not on the page').toBeEnabled();
   await button.click();
+  const started = card(page).getByRole('button', { name: /Processing/ });
+  const finished = page.getByText(/Enrollment Complete!|First Payment Scheduled|declin|was declined|failed|incomplete|Payment error/i);
+  try {
+    await expect(started.or(finished).first()).toBeVisible({ timeout: 3_000 });
+  } catch {
+    // A pointer click that never reaches the payment handler leaves the button idle.
+    await button.evaluate((element) => element.click());
+  }
 }

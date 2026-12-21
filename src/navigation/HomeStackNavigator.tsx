@@ -1,7 +1,9 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import AddKidScreen from '@/screens/Auth/AddKidScreen';
+import ConnectHitTraxOnboardingScreen from '@/screens/Auth/ConnectHitTraxOnboardingScreen';
 import HomeScreen from '@/screens/Home/HomeScreen';
+import CreateHitTraxAccountScreen from '@/screens/Me/CreateHitTraxAccountScreen';
 import VideoPlaybackScreen from '@/screens/VideoPlayback/VideoPlaybackScreen';
 import { colors, fontFamilies, fontSizes } from '@/theme';
 
@@ -34,6 +36,8 @@ export default function HomeStackNavigator() {
           headerShown: false,
         }}
       />
+      <Stack.Screen name="ConnectHitTraxOnboarding" component={ConnectHitTraxOnboardingScreen} options={{ title: 'Connect HitTrax' }} />
+      <Stack.Screen name="CreateHitTraxAccount" component={CreateHitTraxAccountScreen} options={{ title: 'Create HitTrax account' }} />
       <Stack.Screen
         name="AddKid"
         component={AddKidScreen}

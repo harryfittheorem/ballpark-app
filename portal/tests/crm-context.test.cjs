@@ -48,6 +48,12 @@ function harness(options={}) {
       const {data:{session}}=await client.auth.getSession();
       return {client,user:error?null:user,session};
     }};
+    if(name==='@/lib/staffRequestAuth')return {getStaffRequestAuth:async()=>{
+      const {data:{user},error}=await client.auth.getUser();
+      const {data:{session}}=await client.auth.getSession();
+      if(error||!user)return null;
+      return {client,user,session:session&&session.access_token?session:{access_token:'cookie',user}};
+    }};
     if(name==='@/lib/auth')return {readAppRole:()=>state.role,readTenantId:()=>TENANT};
     if(name==='node:fs/promises')return {readFile:async()=>{
       if(state.scope===null)throw Object.assign(new Error('absent'),{code:'ENOENT'});

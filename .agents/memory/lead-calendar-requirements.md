@@ -23,11 +23,11 @@ calendar creation form too complex.
 calendar setup. Simplify presentation without removing scheduling capabilities;
 fictional preview policy values are not approval of real operating defaults.
 
-Shared calendars assign one available coach from the pool, not every assigned coach.
+Lead appointments may be booked and marked for attendance without assigning a coach.
 
-**Why:** The creator approved this behavior with the three-screen lead calendar prototype before implementation.
+**Why:** The creator clarified that these calendars are for booking and attendance, and a coach is not required.
 
-**How to apply:** Preserve single-host assignment when extending shared calendars; do not reinterpret a pool as a multi-host meeting.
+**How to apply:** Do not require a host coach during lead booking or actual-coach attribution during quick attendance updates.
 
 Keep member calendar access and booking behind login. Leads must be able to schedule lead appointments without logging in or creating an account.
 

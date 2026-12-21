@@ -48,6 +48,13 @@ export function visibleSchedule(sessions: OwnerSession[]): OwnerSession[] {
     .sort((a, b) => new Date(a.startIso).getTime() - new Date(b.startIso).getTime());
 }
 
+/** Full location-local day, including sessions that already ended, matching the portal calendar. */
+export function todayFloorSchedule(sessions: OwnerSession[]): OwnerSession[] {
+  return sessions
+    .filter((session) => !session.cancelled)
+    .sort((a, b) => new Date(a.startIso).getTime() - new Date(b.startIso).getTime());
+}
+
 export function needsOutcomeSessions(sessions: OwnerSession[]): OwnerSession[] {
   return sessions.filter((session) => !session.cancelled && session.phase === 'needs-outcome');
 }
@@ -58,12 +65,16 @@ export function memberMatches(member: MemberProfile, query: string, chip: Follow
     const haystack = [member.name, member.parentName, member.phone ?? '', member.email ?? '']
       .join(' ')
       .toLowerCase();
-    if (!haystack.includes(needle)) return false;
+    const digits = needle.replace(/\D/g, '');
+    const phoneDigits = (member.phone ?? '').replace(/\D/g, '');
+    const phoneHit = digits.length >= 3 && phoneDigits.includes(digits);
+    if (!haystack.includes(needle) && !phoneHit) return false;
   }
   if (chip === 'at-risk') return member.atRisk;
   if (chip === 'cancellations') return member.cancelling;
   if (chip === 'expiring-packs') return member.expiringPack;
   if (chip === 'low-credits') return member.lowCredits;
+  if (chip === 'recently-active') return member.contactKind !== 'lead' && !!member.threadId;
   return true;
 }
 
@@ -77,11 +88,123 @@ export function findSession(state: OwnerState, sessionId: string): OwnerSession 
 }
 
 export function findMember(state: OwnerState, memberId: string): MemberProfile | null {
-  return state.members.find((member) => member.id === memberId) ?? null;
+  return state.members.find((member) => member.id === memberId || member.kidId === memberId) ?? null;
 }
 
 export function unrepliedThreads(state: OwnerState) {
   return state.threads.filter((thread) => thread.unreplied);
+}
+
+export interface UnrepliedSections {
+  priorities: OwnerState['threads'];
+  callbacks: OwnerState['threads'];
+  unreplied: OwnerState['threads'];
+}
+
+/** The unreplied queue is three full lists: priorities, callbacks, and everyone else still waiting. */
+export function unrepliedSections(threads: OwnerState['threads']): UnrepliedSections {
+  const waiting = threads.filter((thread) => thread.unreplied);
+  const priorities = waiting.filter((thread) => thread.isNewLead);
+  const callbacks = waiting.filter((thread) => !thread.isNewLead && /callback/i.test(thread.stage));
+  const priorityIds = new Set(priorities.map((thread) => thread.id));
+  const callbackIds = new Set(callbacks.map((thread) => thread.id));
+  return {
+    priorities,
+    callbacks,
+    unreplied: waiting.filter((thread) => !priorityIds.has(thread.id) && !callbackIds.has(thread.id)),
+  };
+}
+
+export type MessageFilter = 'recent' | 'unread' | 'starred' | 'all';
+export type MessageSort = 'recent' | 'name';
+
+export function filterThreads(
+  threads: OwnerState['threads'],
+  query: string,
+  filter: MessageFilter,
+  sort: MessageSort,
+): OwnerState['threads'] {
+  const needle = query.trim().toLowerCase();
+  let rows = threads.filter((thread) => {
+    if (filter === 'unread' && !thread.unreplied) return false;
+    if (filter === 'starred' && !thread.starred) return false;
+    if (!needle) return true;
+    const last = thread.messages[thread.messages.length - 1]?.text ?? '';
+    const haystack = `${thread.name} ${thread.phone} ${thread.stage} ${last}`.toLowerCase();
+    const parts = thread.name.toLowerCase().split(/\s+/).filter(Boolean);
+    const lastName = parts.slice(1).join(' ');
+    return haystack.includes(needle) || lastName.includes(needle);
+  });
+  rows = [...rows];
+  if (sort === 'name') rows.sort((a, b) => a.name.localeCompare(b.name));
+  return rows;
+}
+
+export function checklistItemKind(item: { label: string; kind?: 'task' | 'failed-card' }): 'task' | 'failed-card' {
+  if (item.kind === 'failed-card') return 'failed-card';
+  return /failed card|card failed/i.test(item.label) ? 'failed-card' : 'task';
+}
+
+/** Every row the agent saved, including a reminder to call someone. Failed payments are not invented here. */
+export function readAgentChecklist(sections: unknown): { id: string; serverId: string; label: string; done: boolean }[] {
+  if (!Array.isArray(sections)) return [];
+  const items: { id: string; serverId: string; label: string; done: boolean }[] = [];
+  for (const section of sections) {
+    const rows = (section as { items?: { id?: string; title?: string; completed?: boolean }[] })?.items ?? [];
+    for (const item of rows) {
+      if (!item?.id || !item.title) continue;
+      items.push({ id: item.id, serverId: item.id, label: item.title, done: !!item.completed });
+    }
+  }
+  return items;
+}
+
+export interface ArrivalRow {
+  bookingId: string;
+  memberId: string;
+  name: string;
+  initials: string;
+  personKind?: 'member' | 'lead';
+  parentName?: string;
+  status: RosterPerson['status'];
+  calendarName: string;
+  sessionId: string;
+  whenLabel: string;
+}
+
+/** People coming today, one row per booking, with the calendar they are on. */
+export function todayArrivals(sessions: OwnerSession[]): ArrivalRow[] {
+  const rows: ArrivalRow[] = [];
+  for (const session of todayFloorSchedule(sessions)) {
+    for (const person of session.roster) {
+      if (person.status === 'cancelled') continue;
+      rows.push({
+        bookingId: person.bookingId,
+        memberId: person.memberId,
+        name: person.name,
+        initials: person.initials,
+        personKind: person.personKind ?? 'member',
+        parentName: person.parentName,
+        status: person.status,
+        calendarName: session.title,
+        sessionId: session.id,
+        whenLabel: session.startIso,
+      });
+    }
+  }
+  return rows;
+}
+
+export function membershipStateLabel(member: MemberProfile): string | null {
+  if (member.status === 'paused' && member.cancelling) return 'Paused cancellation';
+  if (member.cancelling && member.expiringPack) return 'Cancellation · expiring pack';
+  if (member.cancelling) return 'Cancellation';
+  if (member.expiringPack) return 'Expiring pack';
+  const unlimited = /unlimited/i.test(member.packName);
+  if (unlimited && !member.autoRenews) return 'Unlimited · does not renew';
+  if (member.status === 'paused') return 'Paused';
+  if (member.contactKind === 'lead') return 'Lead';
+  return null;
 }
 
 export function newLeadThread(state: OwnerState) {
@@ -99,6 +222,8 @@ export interface RosterSourceRow {
   place: string;
   kidId: string;
   kidName: string;
+  personKind?: 'member' | 'lead';
+  parentName?: string;
   memberId: string;
   status: string;
   attendedAt: string | null;
@@ -156,6 +281,8 @@ export function groupRoster(rows: RosterSourceRow[]): OwnerSession[] {
       kidId: row.kidId,
       name: row.kidName,
       initials: row.kidName.split(' ').map((part) => part[0] ?? '').join('').slice(0, 2).toUpperCase(),
+      personKind: row.personKind ?? 'member',
+      parentName: row.parentName,
       packName: row.packName,
       credits: row.credits,
       status: rosterStatus(row.status),

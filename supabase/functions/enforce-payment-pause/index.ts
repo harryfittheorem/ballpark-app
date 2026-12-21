@@ -33,7 +33,13 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
+import {
+  buildEmailSender,
+  renderEmailLayout,
+  resolveEmailBranding,
+  sendResendEmail as sendBrandedEmail,
+  type EmailBranding,
+} from '../_shared/email.ts';
 
 const STRIPE_API_VERSION = '2024-06-20';
 const RESEND_API_KEY     = Deno.env.get('RESEND_API_KEY') ?? '';
@@ -73,60 +79,36 @@ async function sendPaymentPausedEmail(
   parentEmail: string,
   parentFirst: string,
   planName: string,
-  businessName?: string | null,
-  replyToEmail?: string | null,
+  branding: EmailBranding,
 ): Promise<void> {
   if (!RESEND_API_KEY) return;
   const appDeepLink = 'ballpark://me/payment-method';
-  const html = `
-<!DOCTYPE html><html><head><meta charset="utf-8"></head>
-<body style="margin:0;padding:0;background:#f4f4f5;font-family:sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:32px 0;">
-    <tr><td align="center">
-      <table width="560" cellpadding="0" cellspacing="0"
-        style="background:#1a1a1a;border-radius:12px;overflow:hidden;max-width:560px;width:100%;">
-        <tr>
-          <td style="background:#cfab56;padding:20px 28px;">
-            <span style="font-size:18px;font-weight:800;color:#1a1a1a;">⚾ Ballpark</span>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:28px;">
-            <h2 style="margin:0 0 12px;font-size:18px;color:#e74c3c;">Membership paused — payment required</h2>
-            <p style="margin:0 0 14px;font-size:15px;font-weight:700;color:#f5f0e8;">Hi ${parentFirst},</p>
-            <p style="margin:0 0 14px;font-size:14px;color:#a0967e;line-height:1.6;">
-              Your <strong style="color:#f5f0e8;">${planName}</strong> has been
-              <strong style="color:#e74c3c;">paused</strong> because we were unable
-              to process payment after multiple attempts.
-            </p>
-            <p style="margin:0 0 20px;font-size:14px;color:#a0967e;line-height:1.6;">
-              To reactivate your membership, please update your payment method.
-              Once your card is updated, Stripe will retry the charge automatically
-              and your membership will resume immediately upon success.
-            </p>
-            <div style="text-align:center;margin:24px 0;">
-              <a href="${appDeepLink}"
-                 style="display:inline-block;background:#d4a843;color:#1a1a1a;
-                        font-weight:700;font-size:15px;padding:14px 28px;
-                        border-radius:8px;text-decoration:none;letter-spacing:0.5px;">
-                Update Payment Method →
-              </a>
-            </div>
-            <p style="margin:0;font-size:11px;color:#4a4438;">
-              Questions? Reply to this email or contact your facility directly.
-            </p>
-          </td>
-        </tr>
-      </table>
-    </td></tr>
-  </table>
-</body></html>`;
+  const html = renderEmailLayout({
+    theme: branding.theme,
+    businessName: branding.businessName,
+    logoUrl: branding.logoUrl,
+    locationName: branding.locationName,
+    eyebrow: 'Payment Required',
+    heading: 'Membership paused — payment required',
+    paragraphs: [
+      `Hi ${parentFirst},`,
+      `Your ${planName} has been paused because we were unable to process payment after multiple attempts.`,
+      'To reactivate your membership, please update your payment method. Once your card is updated, Stripe will retry the charge automatically and your membership will resume immediately upon success.',
+    ],
+    callout: {
+      title: 'Status: Paused',
+      text: `${planName} will automatically resume once your updated card clears.`,
+      tone: 'danger',
+    },
+    cta: { label: 'Update Payment Method →', url: appDeepLink },
+    footerNote: `Questions? Reply to this email or contact ${branding.businessName} directly.`,
+  });
 
-  const sender = buildEmailSender({ businessName, replyToEmail });
+  const sender = buildEmailSender({ businessName: branding.businessName, replyToEmail: branding.replyToEmail });
   const result = await sendBrandedEmail({
     to: parentEmail,
     subject: `Your ${planName} has been paused — update payment to reactivate`,
-    text: `Your ${planName} has been paused — update payment to reactivate`,
+    text: `Hi ${parentFirst}, your ${planName} has been paused due to payment failure. Update your payment method to reactivate.`,
     html,
     ...sender,
   });
@@ -253,13 +235,18 @@ Deno.serve(async (req) => {
       console.log(`[enforce-payment-pause] paused membership=${mem.id}`);
 
       const planName = (mem.plan_name as string) ?? 'your membership';
+      const branding = await resolveEmailBranding(supabase, {
+        tenantId: mem.tenant_id as string,
+        locationId: fam.primary_location_id,
+        businessNameOverride: nameByTenant[mem.tenant_id as string] ?? null,
+        replyToEmailOverride: emailByLocation[fam.primary_location_id] ?? null,
+      });
       Promise.allSettled([
         sendPaymentPausedEmail(
           fam.parent_email,
           fam.parent_first_name ?? 'there',
           planName,
-          nameByTenant[mem.tenant_id as string] ?? null,
-          emailByLocation[fam.primary_location_id] ?? null,
+          branding,
         ),
         fam.parent_user_id ? fetch(`${supabaseUrl}/functions/v1/send-push-notification`, {
           method: 'POST',

@@ -167,6 +167,7 @@ export type OwnerMember = {
   name: string;
   age: string;
   parent: string;
+  parentLastName?: string | null;
   parentEmail: string;
   parentPhone: string | null;
   program: string;
@@ -573,6 +574,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       last_active_at: string | null;
     };
     const lastTs = lastBookingByKid[r.kid_id] ?? null;
+    const days = daysSince(lastTs);
     const hasFailedPayment = failedMembershipSet.has(r.id);
     const lastReevalDate = lastReevalByKid[r.kid_id] ?? null;
     const reviewLeft = reviewLeftByKid[r.kid_id] ?? false;
@@ -597,6 +599,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       name: [kid.first_name, kid.last_name].filter(Boolean).join(' '),
       age: kid.age_group ?? '—',
       parent: [fam.parent_first_name, fam.parent_last_name].filter(Boolean).join(' '),
+      parentLastName: fam.parent_last_name ?? null,
       parentEmail: fam.parent_email ?? '',
       parentPhone: fam.parent_phone ?? null,
       program: r.plan_name,
@@ -1953,8 +1956,28 @@ export async function getBookingFormOptions(
   return { coaches, sessionTypes, locations };
 }
 
+export type MemberMessageRecord = {
+  id: string;
+  channel: 'email' | 'sms';
+  date: string;
+  dateIso: string;
+  subject?: string;
+  body: string;
+  sender: string;
+  direction: 'in' | 'out';
+};
+
+export type MemberSibling = {
+  kidId: string;
+  name: string;
+  ageGroup: string | null;
+};
+
 export type MemberDetail = OwnerMember & {
   familyId: string;
+  kidFirstName?: string;
+  kidLastName?: string | null;
+  siblings?: MemberSibling[];
   parentFirstName: string;
   parentLastName: string | null;
   bookingCount: number;
@@ -2012,6 +2035,10 @@ export type MemberDetail = OwnerMember & {
   }>;
   measurementCount: number;
   daysSinceLastMeasurement: number | null;
+  bestVeloMph?: number | null;
+  homeworkCompleted?: number;
+  homeworkTotal?: number;
+  messageHistory?: MemberMessageRecord[];
 };
 
 export async function getMemberDetail(
@@ -2042,6 +2069,7 @@ export async function getMemberDetail(
       pause_start,
       pause_end,
       paused_at,
+      expires_at,
       sessions_total,
       sessions_remaining,
       sessions_per_week,
@@ -2088,7 +2116,7 @@ export async function getMemberDetail(
     return `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
   };
 
-  const [bookingCountRes, sessionsRes, recentBookingsRes, paymentsRes, lastBookingRes, reviewRes, referralRes, adminEventsRes, measurementsRes, crmThreadsRes] = await Promise.all([
+  const [bookingCountRes, sessionsRes, recentBookingsRes, paymentsRes, lastBookingRes, reviewRes, referralRes, adminEventsRes, measurementsRes, crmThreadsRes, assignmentsRes, siblingsRes] = await Promise.all([
     // Exact completed-booking count — no row limit so all completed bookings are counted
     supabase
       .from('bookings')
@@ -2096,12 +2124,14 @@ export async function getMemberDetail(
       .eq('tenant_id', tenantId)
       .eq('kid_id', kid.id)
       .eq('status', 'completed'),
-    // HitTrax session count
+    // HitTrax / manual performance sessions (velocity + distance + total count)
     supabase
       .from('sessions')
-      .select('id', { count: 'exact', head: true })
+      .select('id, started_at, avg_exit_velocity_mph, best_exit_velocity_mph, max_distance_ft, capture_source', { count: 'exact' })
       .eq('tenant_id', tenantId)
-      .eq('kid_id', kid.id),
+      .eq('kid_id', kid.id)
+      .order('started_at', { ascending: false })
+      .limit(20),
     // Recent bookings for the unified timeline (up to 50)
     supabase
       .from('bookings')
@@ -2160,6 +2190,19 @@ export async function getMemberDetail(
       .eq('tenant_id', tenantId)
       .or(`kid_id.eq.${kid.id},family_id.eq.${mem.family_id}`)
       .limit(10),
+    // Homework / drill assignments (soft-fail if unavailable)
+    supabase
+      .from('assignments')
+      .select('status')
+      .eq('tenant_id', tenantId)
+      .eq('kid_id', kid.id),
+    // Sibling athletes in the same family (soft-fail if unavailable)
+    supabase
+      .from('kids')
+      .select('id, first_name, last_name, age_group')
+      .eq('family_id', mem.family_id)
+      .neq('id', kid.id)
+      .order('first_name', { ascending: true }),
   ]);
 
   const bookingCount = bookingCountRes.count ?? 0;
@@ -2184,30 +2227,67 @@ export async function getMemberDetail(
       if (!data || data.length < 200) break;
     }
   }
-  const adminEvents = adminRows.map(e => ({
-    id: e.id,
-    eventType: e.event_type,
-    note: e.note,
-    createdBy: e.created_by,
-    createdAt: e.created_at,
-  }));
+  const adminEvents = adminRows
+    .filter(e => e.event_type !== 'message_email')
+    .map(e => ({
+      id: e.id,
+      eventType: e.event_type,
+      note: e.note,
+      createdBy: e.created_by,
+      createdAt: e.created_at,
+    }));
 
   type MeasurementRow = { id: string; recorded_on: string; average_ev: number | null; peak_ev: number | null; unit: string; source: string };
-  const measurements = ((measurementsRes.data ?? []) as MeasurementRow[]).map(m => ({
+  type SessionPerfRow = {
+    id: string;
+    started_at: string;
+    avg_exit_velocity_mph: number | null;
+    best_exit_velocity_mph: number | null;
+    max_distance_ft: number | null;
+    capture_source: string | null;
+  };
+  const coachingMeasurements = ((measurementsRes.data ?? []) as MeasurementRow[]).map(m => ({
     id: m.id,
     recordedOn: m.recorded_on,
-    averageEv: m.average_ev ?? null,
-    peakEv: m.peak_ev ?? null,
-    // coaching_measurements records exit velocity only; there is no distance column.
-    avgDistanceFt: null,
+    averageEv: m.average_ev != null ? Number(m.average_ev) : null,
+    peakEv: m.peak_ev != null ? Number(m.peak_ev) : null,
+    // coaching_measurements records exit velocity only; distance comes from sessions.
+    avgDistanceFt: null as number | null,
     unit: m.unit ?? 'mph',
     source: m.source ?? 'manual',
   }));
+  const sessionMeasurements = ((sessionsRes.data ?? []) as SessionPerfRow[])
+    .filter(s => s.avg_exit_velocity_mph != null || s.best_exit_velocity_mph != null || s.max_distance_ft != null)
+    .map(s => ({
+      id: `session:${s.id}`,
+      recordedOn: s.started_at,
+      averageEv: s.avg_exit_velocity_mph != null ? Number(s.avg_exit_velocity_mph) : null,
+      peakEv: s.best_exit_velocity_mph != null ? Number(s.best_exit_velocity_mph) : null,
+      avgDistanceFt: s.max_distance_ft != null ? Number(s.max_distance_ft) : null,
+      unit: 'mph',
+      source: s.capture_source === 'hittrax' ? 'hittrax' : 'manual',
+    }));
+  const measurements = [...coachingMeasurements, ...sessionMeasurements].sort(
+    (a, b) => new Date(b.recordedOn).getTime() - new Date(a.recordedOn).getTime(),
+  );
   const measurementCount = measurements.length;
   const lastMeasurementOn = measurements[0]?.recordedOn ?? null;
   const daysSinceLastMeasurement = lastMeasurementOn
     ? Math.floor((Date.now() - new Date(lastMeasurementOn).getTime()) / 86_400_000)
     : null;
+
+  const bestVeloMph = measurements.reduce<number | null>((best, row) => {
+    const candidate = row.peakEv ?? row.averageEv;
+    if (candidate == null || Number.isNaN(candidate)) return best;
+    const mph = row.unit === 'km/h' ? Math.round((candidate / 1.60934) * 10) / 10 : candidate;
+    return best == null || mph > best ? mph : best;
+  }, null);
+
+  const assignmentRows = (!assignmentsRes.error ? (assignmentsRes.data ?? []) : []) as Array<{ status?: string }>;
+  const homeworkTotal = assignmentRows.length;
+  const homeworkCompleted = assignmentRows.filter(
+    a => a.status === 'submitted' || a.status === 'reviewed',
+  ).length;
 
   if (bookingCountRes.error) console.error('[getMemberDetail] bookingCount:', bookingCountRes.error.message);
   if (sessionsRes.error) console.error('[getMemberDetail] sessions:', sessionsRes.error.message);
@@ -2294,6 +2374,63 @@ export async function getMemberDetail(
       }));
     }
   }
+
+  // Build persisted Message History (Email & SMS) from sent portal emails + CRM thread communications
+  const messageHistory: MemberMessageRecord[] = [];
+  for (const row of adminRows) {
+    if (row.event_type !== 'message_email') continue;
+    let subject = 'Message to parent';
+    let body = row.note ?? '';
+    try {
+      const parsed = JSON.parse(row.note ?? '{}') as { subject?: string; body?: string };
+      if (parsed.subject) subject = parsed.subject;
+      if (typeof parsed.body === 'string') body = parsed.body;
+    } catch {
+      // Plain text note fallback
+    }
+    messageHistory.push({
+      id: `admin:${row.id}`,
+      channel: 'email',
+      date: dateLabel(row.created_at),
+      dateIso: row.created_at,
+      subject,
+      body,
+      sender: row.created_by || 'Staff',
+      direction: 'out',
+    });
+  }
+  for (const thread of crmThreads) {
+    for (let idx = 0; idx < (thread.data?.events ?? []).length; idx++) {
+      const ev = thread.data?.events?.[idx];
+      if (!ev?.at) continue;
+      const kindLower = (ev.kind || '').toLowerCase();
+      const body = (ev.body || '').trim();
+      if (!body || /^(Provider status|Message status)$/i.test(body)) continue;
+      if (kindLower.includes('email')) {
+        messageHistory.push({
+          id: `crm:${thread.id}:${ev.id || idx}`,
+          channel: 'email',
+          date: dateLabel(ev.at),
+          dateIso: ev.at,
+          subject: ev.author === 'parent' ? 'Email from parent' : 'CRM Email',
+          body,
+          sender: ev.author === 'parent' ? 'Parent' : 'Staff',
+          direction: ev.author === 'parent' ? 'in' : 'out',
+        });
+      } else if (kindLower.includes('sms')) {
+        messageHistory.push({
+          id: `crm:${thread.id}:${ev.id || idx}`,
+          channel: 'sms',
+          date: dateLabel(ev.at),
+          dateIso: ev.at,
+          body,
+          sender: ev.author === 'parent' ? 'Parent' : 'Staff',
+          direction: ev.author === 'parent' ? 'in' : 'out',
+        });
+      }
+    }
+  }
+  messageHistory.sort((a, b) => Date.parse(b.dateIso) - Date.parse(a.dateIso));
 
   // Load refund & chargeback adjustments for this member's payments via the shared query layer
   const memberPaymentIds = (paymentsRes.data ?? []).map(e => e.id as string);
@@ -2410,14 +2547,14 @@ export async function getMemberDetail(
   const pauseEnd   = (mem.pause_end   as string | null) ?? null;
   const pausedAt   = (mem.paused_at   as string | null) ?? null;
   let subscriptionStatus: MemberDetail['subscriptionStatus'] = 'none';
-  if (stripeSubscriptionId) {
-    if (rawStatus === 'paused') subscriptionStatus = 'paused';
-    else if (rawStatus === 'active') subscriptionStatus = 'active';
-    else if (rawStatus === 'payment_overdue') subscriptionStatus = 'payment_overdue';
-    else if (rawStatus === 'cancelled') subscriptionStatus = 'cancelled';
-    else subscriptionStatus = 'active';
+  if (rawStatus === 'cancelled') {
+    subscriptionStatus = 'cancelled';
   } else if (rawStatus === 'paused') {
     subscriptionStatus = 'paused';
+  } else if (stripeSubscriptionId) {
+    if (rawStatus === 'active') subscriptionStatus = 'active';
+    else if (rawStatus === 'payment_overdue') subscriptionStatus = 'payment_overdue';
+    else subscriptionStatus = 'active';
   }
 
   const [lifetimeRes, scheduledChargesRes] = await Promise.all([
@@ -2452,9 +2589,19 @@ export async function getMemberDetail(
     return nextChargeLabel(mem.billing_anchor_day, mem.status);
   })();
 
+  const siblings: MemberSibling[] = (!siblingsRes.error ? (siblingsRes.data ?? []) : [])
+    .map((s: { id: string; first_name: string | null; last_name: string | null; age_group: string | null }) => ({
+      kidId: s.id,
+      name: [s.first_name, s.last_name].filter(Boolean).join(' ') || 'Sibling',
+      ageGroup: s.age_group ?? null,
+    }));
+
   return {
     id: mem.id,
     kidId: kid.id,
+    kidFirstName: kid.first_name,
+    kidLastName: kid.last_name ?? null,
+    siblings,
     familyId: mem.family_id as string,
     parentFirstName: fam.parent_first_name,
     parentLastName: fam.parent_last_name ?? null,
@@ -2497,6 +2644,7 @@ export async function getMemberDetail(
     pauseStart,
     pauseEnd,
     pausedAt,
+    expiresAt: (mem.expires_at as string | null) ?? null,
     cardLast4: fam.card_last4 ?? null,
     cardBrand: fam.card_brand ?? null,
     cardExpMonth: fam.card_exp_month ?? null,
@@ -2526,6 +2674,10 @@ export async function getMemberDetail(
     measurements,
     measurementCount,
     daysSinceLastMeasurement,
+    bestVeloMph,
+    homeworkCompleted,
+    homeworkTotal,
+    messageHistory,
     lastActive: fam.last_active_at ? relativeTime(fam.last_active_at) : 'Never',
   };
 }
@@ -2690,13 +2842,46 @@ export type CoachHoursRow = {
 
 export type CoachLessonDetail = {
   id: string; kid_name: string; scheduled_start: string; scheduled_end: string;
-  actual_coach_name: string | null; type_name: string; status: string; rating: number | null;
+  actual_coach_name: string | null; scheduled_coach_name?: string | null;
+  type_name: string; status: string; rating: number | null;
 };
 
 export async function getPlayerCoachingHistory(supabase: SupabaseClient, kidId: string, page: number) {
   const { data, error } = await supabase.rpc('get_player_coaching_history', { p_kid: kidId, p_page: page });
   if (error || !data) throw new Error('Unable to load lesson history. Please retry.');
-  return data as { rows: CoachLessonDetail[]; total: number };
+  const result = data as { rows: CoachLessonDetail[]; total: number };
+  const missingIds = (result.rows ?? [])
+    .filter(row => !row.actual_coach_name && !row.scheduled_coach_name && row.id)
+    .map(row => row.id);
+  if (missingIds.length > 0 && typeof supabase.from === 'function') {
+    const { data: scheduledRows } = await supabase
+      .from('bookings')
+      .select('id, coaches(first_name, last_name)')
+      .in('id', missingIds);
+    if (Array.isArray(scheduledRows) && scheduledRows.length > 0) {
+      const scheduledMap = new Map<string, string>();
+      for (const row of scheduledRows as Array<{
+        id: string;
+        coaches:
+          | { first_name?: string | null; last_name?: string | null }
+          | Array<{ first_name?: string | null; last_name?: string | null }>
+          | null;
+      }>) {
+        const coach = Array.isArray(row.coaches) ? row.coaches[0] : row.coaches;
+        const name = [coach?.first_name, coach?.last_name].filter(Boolean).join(' ').trim();
+        if (name) scheduledMap.set(row.id, name);
+      }
+      return {
+        total: result.total,
+        rows: result.rows.map(row =>
+          row.actual_coach_name || row.scheduled_coach_name
+            ? row
+            : { ...row, scheduled_coach_name: scheduledMap.get(row.id) ?? null },
+        ),
+      };
+    }
+  }
+  return result;
 }
 export async function getCoachHours(
   supabase: SupabaseClient,
@@ -2905,6 +3090,14 @@ export type LocationStripeStatus = {
   stripe_onboarding_status: 'not_connected' | 'pending' | 'connected' | 'restricted';
   stripe_account_name: string | null;
   stripe_payout_interval: string | null;
+  stripe_account_controller_mode?: string | null;
+  stripe_payout_alert_status?: 'none' | 'payout_failed' | 'dispute_open' | 'action_required' | null;
+  stripe_payout_alert_message?: string | null;
+  stripe_payout_alert_at?: string | null;
+  stripe_last_payout_status?: string | null;
+  stripe_last_payout_amount_cents?: number | null;
+  stripe_last_payout_at?: string | null;
+  stripe_open_dispute_count?: number;
 };
 
 export async function getLocationsStripeStatus(
@@ -2912,22 +3105,45 @@ export async function getLocationsStripeStatus(
   tenantId: string,
 ): Promise<LocationStripeStatus[]> {
   if (!tenantId) return [];
-  const { data, error } = await supabase
+  const fullSelect =
+    'id, name, stripe_account_id, stripe_onboarding_status, stripe_account_name, stripe_payout_interval, ' +
+    'stripe_account_controller_mode, stripe_payout_alert_status, stripe_payout_alert_message, ' +
+    'stripe_payout_alert_at, stripe_last_payout_status, stripe_last_payout_amount_cents, ' +
+    'stripe_last_payout_at, stripe_open_dispute_count';
+
+  let res = await supabase
     .from('locations')
-    .select('id, name, stripe_account_id, stripe_onboarding_status, stripe_account_name, stripe_payout_interval')
+    .select(fullSelect)
     .eq('tenant_id', tenantId)
     .order('name');
 
-  if (error) throw new Error('Unable to load payment connection status. Please retry.');
-  if (!data) return [];
+  if (res.error) {
+    // Graceful fallback if the Task #923 migration columns have not been applied yet
+    res = await supabase
+      .from('locations')
+      .select('id, name, stripe_account_id, stripe_onboarding_status, stripe_account_name, stripe_payout_interval')
+      .eq('tenant_id', tenantId)
+      .order('name') as typeof res;
+  }
 
-  return data.map(row => ({
+  if (res.error) throw new Error('Unable to load payment connection status. Please retry.');
+  const rows = (res.data ?? []) as unknown as Array<Record<string, unknown>>;
+
+  return rows.map(row => ({
     id: row.id as string,
     name: row.name as string,
     stripe_account_id: (row.stripe_account_id as string | null) ?? null,
     stripe_onboarding_status: ((row.stripe_onboarding_status as string | null) ?? 'not_connected') as LocationStripeStatus['stripe_onboarding_status'],
     stripe_account_name: (row.stripe_account_name as string | null) ?? null,
     stripe_payout_interval: (row.stripe_payout_interval as string | null) ?? null,
+    stripe_account_controller_mode: (row.stripe_account_controller_mode as string | null) ?? null,
+    stripe_payout_alert_status: ((row.stripe_payout_alert_status as string | null) ?? null) as LocationStripeStatus['stripe_payout_alert_status'],
+    stripe_payout_alert_message: (row.stripe_payout_alert_message as string | null) ?? null,
+    stripe_payout_alert_at: (row.stripe_payout_alert_at as string | null) ?? null,
+    stripe_last_payout_status: (row.stripe_last_payout_status as string | null) ?? null,
+    stripe_last_payout_amount_cents: typeof row.stripe_last_payout_amount_cents === 'number' ? row.stripe_last_payout_amount_cents : null,
+    stripe_last_payout_at: (row.stripe_last_payout_at as string | null) ?? null,
+    stripe_open_dispute_count: typeof row.stripe_open_dispute_count === 'number' ? row.stripe_open_dispute_count : 0,
   }));
 }
 

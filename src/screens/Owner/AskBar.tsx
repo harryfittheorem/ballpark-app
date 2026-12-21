@@ -1,11 +1,12 @@
 import { Mic } from 'lucide-react-native';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { reviewAsk, type AskCommand, type AskPreview } from '@/owner/ask';
+import { askPortalAssistant, type AssistantAnswer } from '@/owner/askAssistant';
 import { useOwner } from '@/owner/workspace';
-import { startVoiceInput, VOICE_UNAVAILABLE, voiceInputAvailable } from '@/owner/voiceInput';
-import { ownerBright, ownerHit } from '@/theme/ownerBright';
+import { startVoiceInput, VOICE_LISTENING, VOICE_UNAVAILABLE, voiceInputAvailable } from '@/owner/voiceInput';
+import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
 import { Sheet } from './chrome';
@@ -13,48 +14,67 @@ import { PrimaryButton, QuietButton } from './moneyUi';
 
 /**
  * Floating Ask bar for owners and location managers.
+ * Questions go to the same portal assistant as the web Ask bar.
  * A mutating command only runs after Confirm. Cancel and Edit change nothing.
  */
 export function AskBar() {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   const owner = useOwner();
   const [draft, setDraft] = useState('');
-  const [preview, setPreview] = useState<AskPreview | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [answer, setAnswer] = useState<AssistantAnswer | null>(null);
 
-  const review = () => {
-    setPreview(reviewAsk(draft, owner.state));
+  const review = (confirmed = false) => {
+    setBusy(true);
+    void askPortalAssistant({
+      question: draft,
+      preview: owner.preview,
+      state: owner.state,
+      confirmed,
+    }).then((result) => {
+      setBusy(false);
+      setAnswer(result);
+    });
   };
 
-  const close = () => setPreview(null);
+  const close = () => setAnswer(null);
 
   const confirm = () => {
-    const command = preview?.command;
-    if (!command || preview.kind !== 'confirm') return;
-    setPreview(null);
-    runCommand(owner, command);
+    if (!answer?.needsConfirmation) return;
+    setAnswer(null);
+    review(true);
   };
 
   const onMic = () => {
-    if (!voiceInputAvailable()) {
-      setPreview({
-        kind: 'error',
-        title: 'Voice input',
-        quote: '',
-        summary: VOICE_UNAVAILABLE,
-        confirmLabel: null,
-        command: null,
+    setListening(true);
+    if (!voiceInputAvailable() && process.env.EXPO_PUBLIC_OWNER_V2_QA === '1') {
+      setAnswer({
+        ok: false,
+        answer: VOICE_UNAVAILABLE,
+        pendingActions: [],
+        needsConfirmation: false,
+        error: VOICE_UNAVAILABLE,
       });
       return;
     }
     startVoiceInput(
-      (text) => setDraft(text),
-      (message) => setPreview({
-        kind: 'error',
-        title: 'Voice input',
-        quote: '',
-        summary: message,
-        confirmLabel: null,
-        command: null,
-      }),
+      (text) => {
+        setListening(false);
+        setDraft(text);
+      },
+      (message) => {
+        setListening(false);
+        setAnswer({
+          ok: false,
+          answer: message,
+          pendingActions: [],
+          needsConfirmation: false,
+          error: message,
+        });
+      },
+      () => setListening(true),
     );
   };
 
@@ -74,7 +94,7 @@ export function AskBar() {
           testID="ask-input"
           value={draft}
           onChangeText={setDraft}
-          onSubmitEditing={review}
+          onSubmitEditing={() => review(false)}
           placeholder="Ask or do anything…"
           placeholderTextColor={ownerBright.muted}
           style={styles.input}
@@ -83,25 +103,26 @@ export function AskBar() {
         <Pressable
           testID="ask-go"
           accessibilityRole="button"
-          accessibilityLabel="Review request"
-          onPress={review}
+          accessibilityLabel="Ask"
+          onPress={() => review(false)}
           style={styles.go}
         >
-          <Text style={styles.goText}>Go</Text>
+          <Text style={styles.goText}>{busy ? '…' : 'Go'}</Text>
         </Pressable>
       </View>
-      <Sheet testID="ask-sheet" visible={preview != null} title={preview?.title ?? ''} onClose={close}>
-        {preview?.quote ? <Text testID="ask-quote" style={styles.quote}>“{preview.quote}”</Text> : null}
-        <Text testID={preview?.kind === 'error' ? 'ask-error' : 'ask-summary'} style={styles.summary}>
-          {preview?.summary}
+      {listening ? <Text testID="ask-voice-state" style={styles.listening}>{VOICE_LISTENING}</Text> : null}
+      <Sheet testID="ask-sheet" visible={answer != null} title={answer?.needsConfirmation ? 'Confirm this change' : 'Ask'} onClose={close}>
+        {draft ? <Text testID="ask-quote" style={styles.quote}>“{draft}”</Text> : null}
+        <Text testID={answer?.error ? 'ask-error' : 'ask-summary'} style={styles.summary}>
+          {answer?.error || answer?.answer}
         </Text>
-        {preview?.kind === 'confirm' ? (
+        {answer?.needsConfirmation ? (
           <>
             <View style={styles.actions}>
               <View style={styles.action}><QuietButton testID="ask-edit" label="Edit" onPress={close} /></View>
               <View style={styles.action}><QuietButton testID="ask-cancel" label="Cancel" onPress={close} /></View>
             </View>
-            <PrimaryButton testID="ask-confirm" label={preview.confirmLabel ?? 'Confirm'} onPress={confirm} />
+            <PrimaryButton testID="ask-confirm" label="Confirm" onPress={confirm} />
           </>
         ) : (
           <QuietButton testID="ask-dismiss" label="Close" onPress={close} />
@@ -111,43 +132,8 @@ export function AskBar() {
   );
 }
 
-function runCommand(owner: ReturnType<typeof useOwner>, command: AskCommand): void {
-  switch (command.type) {
-    case 'swap-coach':
-      owner.assignCoach(command.sessionId, command.coachId);
-      return;
-    case 'book-member':
-      owner.bookMember(command.sessionId, command.memberId);
-      return;
-    case 'retry-card':
-      owner.retryFailedCharge(command.chargeId);
-      return;
-    case 'check-in':
-      owner.checkIn(command.bookingId);
-      return;
-    case 'mark-no-show':
-      owner.markNoShow(command.bookingId);
-      return;
-    case 'pause-member':
-      owner.pauseMember(command.memberId);
-      return;
-    case 'cancel-session':
-      owner.cancelSession(command.sessionId, command.refund);
-      return;
-    case 'cancel-spot':
-      owner.cancelSpot(command.bookingId, command.refund);
-      return;
-    case 'promote':
-      owner.promote(command.waitlistId);
-      return;
-    default: {
-      const never: never = command;
-      return never;
-    }
-  }
-}
-
-const styles = StyleSheet.create({
+function makeStyles(ownerBright: OwnerPalette) {
+  return StyleSheet.create({
   wrap: {
     width: '100%',
     maxWidth: 760,
@@ -196,6 +182,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   goText: { fontFamily: fontFamilies.interBold, fontSize: 14, color: ownerBright.onInk },
+  listening: { marginTop: 6, marginLeft: 8, fontFamily: fontFamilies.interMedium, color: ownerBright.secondary, fontSize: 13 },
   quote: {
     fontFamily: fontFamilies.interSemiBold,
     fontSize: 15,
@@ -217,3 +204,4 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: 8, marginBottom: 10 },
   action: { flex: 1 },
 });
+}

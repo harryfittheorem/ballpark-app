@@ -1,95 +1,118 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
-import { KPICard, OButton, PageHeader, SectionHeader, OPageBody, OCard, OTable, DonutChart, Chip, FlashToast, OOverlay } from '@/components/owner/ui';
-import type { TableColumn } from '@/components/owner/ui';
-import { DollarSign, CheckCircle2, AlertCircle, Download, FileText, ShoppingBag, X, ChevronRight, RotateCcw, TrendingUp } from 'lucide-react';
-import type { BillingData, RecentTransaction, MembershipPackage } from '@/lib/supabase/ownerQueries';
-import type { TransactionStatusFilter } from '@/lib/transactionsTableUtils';
-import { formatCurrency } from '@/lib/transactionsTableUtils';
+import {
+  KPICard,
+  OButton,
+  PageHeader,
+  SectionHeader,
+  OPageBody,
+  OCard,
+  Chip,
+  FlashToast,
+} from '@/components/owner/ui';
+import { BillingDrawer } from '@/components/owner/BillingDrawer';
+import {
+  CheckCircle2,
+  AlertCircle,
+  Download,
+  FileText,
+  ShoppingBag,
+  ChevronRight,
+  RotateCcw,
+  TrendingUp,
+  Search,
+  MinusCircle,
+  Layers,
+  ExternalLink,
+} from 'lucide-react';
+import type {
+  BillingData,
+  FailedPayment,
+  MembershipPackage,
+  RecentTransaction,
+} from '@/lib/supabase/ownerQueries';
+import {
+  formatCurrency,
+  formatShortTxId,
+  formatTransactionDateTime,
+  isTransactionRefunded,
+  toTitleCase,
+  type TransactionStatusFilter,
+} from '@/lib/transactionsTableUtils';
 import { exportCsv } from '@/lib/exportCsv';
 import { PlayerLink } from '@/components/owner/PlayerLink';
 import { TransactionsTable } from '@/components/owner/TransactionsTable';
 
-type Props = { data: BillingData };
+type Props = {
+  data: BillingData;
+  failedPayments?: FailedPayment[];
+  failedPaymentsError?: string | null;
+};
 
-// ── Helpers ────────────────────────────────────────────────────────────────
+type DrawerKind =
+  | null
+  | 'collected'
+  | 'refunded'
+  | 'net'
+  | 'outstanding'
+  | 'packages'
+  | 'autoCollect';
 
-function formatFetchedAt(iso: string): string {
-  const d = new Date(iso);
-  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  const h = d.getHours();
-  const m = String(d.getMinutes()).padStart(2, '0');
-  const ampm = h >= 12 ? 'PM' : 'AM';
-  const hour12 = h % 12 || 12;
-  return `${months[d.getMonth()]} ${d.getDate()} at ${hour12}:${m} ${ampm}`;
+type PackageCategory = 'recurring' | 'one_time';
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+const drawerInputStyle: React.CSSProperties = {
+  padding: '8px 10px',
+  borderRadius: 8,
+  fontSize: 13,
+  border: `1px solid ${brand.border}`,
+  background: brand.surfaceAlt,
+  color: brand.text,
+  fontFamily: fonts.body,
+  outline: 'none',
+};
+
+function isSameCalendarMonth(isoOrDate: string | undefined, refDate: Date): boolean {
+  if (!isoOrDate) return false;
+  const d = new Date(isoOrDate);
+  if (Number.isNaN(d.getTime())) return false;
+  return d.getFullYear() === refDate.getFullYear() && d.getMonth() === refDate.getMonth();
 }
 
-// ── Demo data ──────────────────────────────────────────────────────────────
-
-const DEMO_PACKAGES: MembershipPackage[] = [
-  { name: 'Unlimited Monthly',   planType: 'eft', price: 280, activeCount: 147, mrr: 41160, collected: 41160, pctRevenue: 51, ltv: 3368 },
-  { name: 'Team Training',       planType: 'eft', price: 450, activeCount: 12,  mrr: 5400,  collected: 5400,  pctRevenue: 7,  ltv: 5480 },
-  { name: 'Cage Rental Monthly', planType: 'eft', price: 120, activeCount: 31,  mrr: 3720,  collected: 3720,  pctRevenue: 5,  ltv: 1440 },
-  { name: '8-Pack Lessons',      planType: 'otc', price: 320, activeCount: 42,  mrr: 0,     collected: 13440, pctRevenue: 17, ltv: 968  },
-  { name: '4-Pack Lessons',      planType: 'otc', price: 180, activeCount: 38,  mrr: 0,     collected: 6840,  pctRevenue: 9,  ltv: 548  },
-];
-
-const DEMO_TRANSACTIONS: RecentTransaction[] = [
-  { id: 't01', date: 'May 12, 2026', member: 'Jake Martinez',   package: 'Unlimited Monthly',   amount: 280, method: 'EFT',  status: 'paid'   },
-  { id: 't02', date: 'May 12, 2026', member: 'Aiden Torres',    package: 'Team Training',        amount: 450, method: 'EFT',  status: 'paid'   },
-  { id: 't03', date: 'May 12, 2026', member: 'Caleb Nguyen',    package: 'Unlimited Monthly',   amount: 280, method: 'EFT',  status: 'paid'   },
-  { id: 't04', date: 'May 11, 2026', member: 'Marcus Williams', package: 'Unlimited Monthly',   amount: 280, method: 'EFT',  status: 'failed' },
-  { id: 't05', date: 'May 11, 2026', member: 'Jaxon Rivera',    package: 'Cage Rental Monthly',  amount: 120, method: 'EFT',  status: 'paid'   },
-  { id: 't06', date: 'May 11, 2026', member: 'Ryan Chen',       package: '8-Pack Lessons',       amount: 320, method: 'CARD', status: 'paid'   },
-  { id: 't07', date: 'May 10, 2026', member: 'Ethan Brooks',    package: 'Cage Rental Monthly',  amount: 120, method: 'EFT',  status: 'paid'   },
-  { id: 't08', date: 'May 10, 2026', member: 'Zane Harris',     package: 'Unlimited Monthly',   amount: 280, method: 'EFT',  status: 'paid'   },
-  { id: 't09', date: 'May 10, 2026', member: 'Owen Murphy',     package: 'Team Training',        amount: 450, method: 'EFT',  status: 'failed' },
-  { id: 't10', date: 'May 9, 2026',  member: 'Noah Patel',      package: 'Unlimited Monthly',   amount: 280, method: 'EFT',  status: 'paid'   },
-];
-
-const txColumns: TableColumn<RecentTransaction & Record<string, unknown>>[] = [
-  { label: 'Date',    key: 'date' },
-  {
-    label: 'Member',
-    key: 'member',
-    render: (r) =>
-      r.kidId || r.membershipId ? (
-        <PlayerLink name={r.member} reference={r} section="payment-history" />
-      ) : (
-        <span style={{ fontWeight: 600 }}>{r.member as string}</span>
-      ),
-  },
-  {
-    label: 'Package',
-    key: 'package',
-    render: (r) => {
-      const cat = r.revenueCategory as string | undefined;
-      const isRetail = Boolean(r.posOrderId) || (cat != null && cat !== 'membership');
-      return (
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          {isRetail && (
-            <Chip color="gold">{(cat ?? 'retail').toUpperCase().replace('_', '-')}</Chip>
-          )}
-          <span>{r.package as string}</span>
-        </span>
-      );
-    },
-  },
-  { label: 'Amount',  key: 'amount',  align: 'right', render: (r) => <span style={{ fontFamily: fonts.mono, fontWeight: 700 }}>${(r.amount as number).toLocaleString()}</span> },
-  { label: 'Method',  key: 'method' },
-  { label: 'Status',  key: 'status',  render: (r) => <Chip color={r.status === 'paid' ? 'success' : r.status === 'refunded' ? 'warning' : 'danger'}>{r.status as string}</Chip> },
-];
+function getPackageRevenue(pkg: MembershipPackage, category: PackageCategory): number {
+  return category === 'recurring' ? pkg.mrr : (pkg.collected ?? 0);
+}
 
 // ── Component ──────────────────────────────────────────────────────────────
 
-export function BillingContent({ data }: Props) {
+export function BillingContent({ data, failedPayments = [], failedPaymentsError = null }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [toast, setToast] = useState<string | null>(null);
-  const [autoCollectModal, setAutoCollectModal] = useState<'all' | 'paid' | 'failed' | null>(null);
+
+  // Contextual drawer state
+  const [activeDrawer, setActiveDrawer] = useState<DrawerKind>(null);
+  const [autoCollectFilter, setAutoCollectFilter] = useState<'all' | 'paid' | 'failed'>('all');
+  const [drawerSearch, setDrawerSearch] = useState('');
+  const [drawerMethodFilter, setDrawerMethodFilter] = useState('all');
+
+  // Revenue by Package category toggle
+  const hasRecurringPackages = useMemo(
+    () => data.packages.some(p => p.planType === 'eft'),
+    [data.packages],
+  );
+  const [packageTab, setPackageTab] = useState<PackageCategory>(() =>
+    hasRecurringPackages ? 'recurring' : 'one_time',
+  );
+
+  // Transactions table external filter presets (URL-synced or applied via drawer CTA)
   const [txRange, setTxRange] = useState<'all' | 'today' | 'mtd'>(() => {
     const r = searchParams.get('range');
     return r === 'today' || r === 'mtd' ? r : 'all';
@@ -112,48 +135,33 @@ export function BillingContent({ data }: Props) {
   }, [searchParams]);
 
   useEffect(() => {
-    if (toast) { const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t); }
+    if (toast) {
+      const t = setTimeout(() => setToast(null), 3500);
+      return () => clearTimeout(t);
+    }
   }, [toast]);
 
-  useEffect(() => {
-    if (autoCollectModal === null) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setAutoCollectModal(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [autoCollectModal]);
-
-  const hasLiveData = data.kpis.mrr > 0 || data.packages.length > 0 || data.recentTransactions.length > 0;
-
-  const packages = data.packages;
-  const allTransactions = data.recentTransactions;
-  const now = new Date();
-  const recentTransactions = allTransactions.filter(tx => {
-    if (txStatus !== 'all' && tx.status !== txStatus) return false;
-    if (txMethod === 'EFT' && !tx.method.toUpperCase().includes('EFT')) return false;
-    if (txRange !== 'all') {
-      const txDate = new Date(tx.createdAt ?? tx.date);
-      if (Number.isNaN(txDate.getTime())) return false;
-      if (txRange === 'today') {
-        if (
-          txDate.getFullYear() !== now.getFullYear() ||
-          txDate.getMonth() !== now.getMonth() ||
-          txDate.getDate() !== now.getDate()
-        ) return false;
-      } else if (txRange === 'mtd') {
-        if (txDate.getFullYear() !== now.getFullYear() || txDate.getMonth() !== now.getMonth()) return false;
-      }
-    }
-    return true;
-  });
-  const [txPageSize, setTxPageSize] = useState<10 | 20 | 50>(10);
-  const [txPage, setTxPage] = useState(0);
-  const txPageCount = Math.ceil(recentTransactions.length / txPageSize);
-  const pagedTransactions = recentTransactions.slice(txPage * txPageSize, (txPage + 1) * txPageSize);
-  const scrollToTransactions = () => {
-    document.getElementById('transaction-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const openDrawer = (kind: Exclude<DrawerKind, null>) => {
+    setDrawerSearch('');
+    setDrawerMethodFilter('all');
+    setActiveDrawer(kind);
   };
+
+  const openAutoCollectDrawer = (filter: 'all' | 'paid' | 'failed') => {
+    setDrawerSearch('');
+    setAutoCollectFilter(filter);
+    setActiveDrawer('autoCollect');
+  };
+
+  const closeDrawer = () => setActiveDrawer(null);
+
+  // Reference date derived from fetchedAt when valid (keeps SSR/hydration deterministic)
+  const refDate = useMemo(() => {
+    const parsed = data.fetchedAt ? new Date(data.fetchedAt) : new Date();
+    return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  }, [data.fetchedAt]);
+
+  const currentMonthLabel = `${MONTH_NAMES[refDate.getMonth()]} ${refDate.getFullYear()}`;
   const kpis = data.kpis;
   const mtdAdj = data.mtdAdjustments ?? {
     collected: kpis.collectedMtd,
@@ -162,23 +170,149 @@ export function BillingContent({ data }: Props) {
     net: kpis.collectedMtd,
   };
 
-  const hasScopedAttempts = Array.isArray(data.autoCollectAttempts);
-  const autoCollectAttempts = (data.autoCollectAttempts ?? []).filter(
-    tx => tx.status === 'paid' || tx.status === 'failed',
+  const allTransactions = data.recentTransactions;
+
+  // Filtered transactions for page-level CSV Export
+  const filteredExportTransactions = useMemo(() => {
+    return allTransactions.filter(tx => {
+      if (txStatus !== 'all' && tx.status !== txStatus) return false;
+      if (txMethod === 'EFT' && !tx.method.toUpperCase().includes('EFT')) return false;
+      if (txRange !== 'all') {
+        const txDate = new Date(tx.createdAt ?? tx.date);
+        if (Number.isNaN(txDate.getTime())) return false;
+        if (txRange === 'today') {
+          if (
+            txDate.getFullYear() !== refDate.getFullYear() ||
+            txDate.getMonth() !== refDate.getMonth() ||
+            txDate.getDate() !== refDate.getDate()
+          ) return false;
+        } else if (txRange === 'mtd') {
+          if (txDate.getFullYear() !== refDate.getFullYear() || txDate.getMonth() !== refDate.getMonth()) return false;
+        }
+      }
+      return true;
+    });
+  }, [allTransactions, txStatus, txMethod, txRange, refDate]);
+
+  // MTD subsets for KPI drawers
+  const mtdCollectedTxs = useMemo(
+    () => allTransactions.filter(tx => tx.status === 'paid' && isSameCalendarMonth(tx.createdAt ?? tx.date, refDate)),
+    [allTransactions, refDate],
   );
-  const paidCount      = hasScopedAttempts ? autoCollectAttempts.filter(tx => tx.status === 'paid').length : data.paidCount;
-  const failedCount    = hasScopedAttempts ? autoCollectAttempts.filter(tx => tx.status === 'failed').length : data.failedCount;
+  const mtdRefundedTxs = useMemo(
+    () => allTransactions.filter(tx => isTransactionRefunded(tx) && isSameCalendarMonth(tx.createdAt ?? tx.date, refDate)),
+    [allTransactions, refDate],
+  );
+
+  // Outstanding payments: prefer live failedPayments from getFailedPayments
+  const outstandingPayments = failedPayments;
+  const pausedOutstandingCount = useMemo(
+    () => outstandingPayments.filter(p => p.isPaused).length,
+    [outstandingPayments],
+  );
+
+  // Auto-Collect Health (strictly 30-day recurring EFT attempts)
+  const hasScopedAttempts = Array.isArray(data.autoCollectAttempts);
+  const autoCollectAttempts = useMemo(
+    () => (data.autoCollectAttempts ?? []).filter(tx => tx.status === 'paid' || tx.status === 'failed'),
+    [data.autoCollectAttempts],
+  );
+  const paidCount = hasScopedAttempts ? autoCollectAttempts.filter(tx => tx.status === 'paid').length : data.paidCount;
+  const failedCount = hasScopedAttempts ? autoCollectAttempts.filter(tx => tx.status === 'failed').length : data.failedCount;
   const totalAttempted = paidCount + failedCount;
-  const successRate    = totalAttempted > 0 ? Math.round((paidCount / totalAttempted) * 100) : 100;
-  const filteredAutoCollectAttempts = autoCollectModal === 'paid'
-    ? autoCollectAttempts.filter(tx => tx.status === 'paid')
-    : autoCollectModal === 'failed'
-    ? autoCollectAttempts.filter(tx => tx.status === 'failed')
-    : autoCollectAttempts;
+  const successRate = totalAttempted > 0 ? Math.round((paidCount / totalAttempted) * 100) : 100;
+  const autoCollectStatus = totalAttempted === 0
+    ? { label: 'No Attempts', color: 'default' as const, Icon: MinusCircle }
+    : successRate >= 95
+    ? { label: 'Healthy', color: 'success' as const, Icon: CheckCircle2 }
+    : successRate >= 85
+    ? { label: 'Monitor', color: 'warning' as const, Icon: AlertCircle }
+    : { label: 'Needs Attention', color: 'danger' as const, Icon: AlertCircle };
+
+  // Revenue by Package — strictly separated into Recurring (MRR) vs One-Time (Collected)
+  const recurringPackages = useMemo(
+    () => [...data.packages].filter(p => p.planType === 'eft').sort((a, b) => b.mrr - a.mrr),
+    [data.packages],
+  );
+  const oneTimePackages = useMemo(
+    () => [...data.packages].filter(p => p.planType !== 'eft').sort((a, b) => (b.collected ?? 0) - (a.collected ?? 0)),
+    [data.packages],
+  );
+  const activePackages = packageTab === 'recurring' ? recurringPackages : oneTimePackages;
+  const activeCategoryTotal = useMemo(
+    () => activePackages.reduce((sum, p) => sum + getPackageRevenue(p, packageTab), 0),
+    [activePackages, packageTab],
+  );
+  const topFivePackages = useMemo(() => activePackages.slice(0, 5), [activePackages]);
+
+  // Drawer filtered lists
+  const drawerQuery = drawerSearch.trim().toLowerCase();
+
+  const filteredCollectedDrawerTxs = useMemo(() => {
+    return mtdCollectedTxs.filter(tx => {
+      if (drawerMethodFilter !== 'all' && tx.method.toUpperCase() !== drawerMethodFilter) return false;
+      if (!drawerQuery) return true;
+      const shortId = formatShortTxId(tx.id, tx.stripePaymentIntentId).toLowerCase();
+      return (
+        tx.member.toLowerCase().includes(drawerQuery) ||
+        tx.package.toLowerCase().includes(drawerQuery) ||
+        shortId.includes(drawerQuery)
+      );
+    });
+  }, [mtdCollectedTxs, drawerMethodFilter, drawerQuery]);
+
+  const collectedDrawerMethods = useMemo(() => {
+    const s = new Set<string>();
+    for (const tx of mtdCollectedTxs) {
+      if (tx.method) s.add(tx.method.toUpperCase());
+    }
+    return [...s].sort();
+  }, [mtdCollectedTxs]);
+
+  const filteredRefundedDrawerTxs = useMemo(() => {
+    if (!drawerQuery) return mtdRefundedTxs;
+    return mtdRefundedTxs.filter(tx => {
+      const shortId = formatShortTxId(tx.id, tx.stripePaymentIntentId).toLowerCase();
+      return (
+        tx.member.toLowerCase().includes(drawerQuery) ||
+        tx.package.toLowerCase().includes(drawerQuery) ||
+        shortId.includes(drawerQuery)
+      );
+    });
+  }, [mtdRefundedTxs, drawerQuery]);
+
+  const filteredOutstanding = useMemo(() => {
+    if (!drawerQuery) return outstandingPayments;
+    return outstandingPayments.filter(p =>
+      p.member.toLowerCase().includes(drawerQuery) ||
+      p.parent.toLowerCase().includes(drawerQuery) ||
+      p.package.toLowerCase().includes(drawerQuery) ||
+      p.reason.toLowerCase().includes(drawerQuery),
+    );
+  }, [outstandingPayments, drawerQuery]);
+
+  const filteredDrawerPackages = useMemo(() => {
+    if (!drawerQuery) return activePackages;
+    return activePackages.filter(p => p.name.toLowerCase().includes(drawerQuery));
+  }, [activePackages, drawerQuery]);
+
+  const filteredAutoCollectAttempts = useMemo(() => {
+    const byStatus = autoCollectFilter === 'paid'
+      ? autoCollectAttempts.filter(tx => tx.status === 'paid')
+      : autoCollectFilter === 'failed'
+      ? autoCollectAttempts.filter(tx => tx.status === 'failed')
+      : autoCollectAttempts;
+    if (!drawerQuery) return byStatus;
+    return byStatus.filter(tx =>
+      tx.member.toLowerCase().includes(drawerQuery) ||
+      tx.package.toLowerCase().includes(drawerQuery),
+    );
+  }, [autoCollectAttempts, autoCollectFilter, drawerQuery]);
 
   const handleExport = () => {
-    exportCsv(`billing-transactions-${new Date().toISOString().slice(0, 10)}.csv`,
-      recentTransactions as unknown as Record<string, unknown>[],
+    exportCsv(
+      `billing-transactions-${new Date().toISOString().slice(0, 10)}.csv`,
+      filteredExportTransactions as unknown as Record<string, unknown>[],
       [
         { label: 'Date',    key: 'date' },
         { label: 'Member',  key: 'member' },
@@ -188,35 +322,164 @@ export function BillingContent({ data }: Props) {
         { label: 'Status',  key: 'status' },
       ],
     );
-    setToast(`Exported ${recentTransactions.length} transactions as CSV`);
+    setToast(`Exported ${filteredExportTransactions.length} transactions as CSV`);
   };
 
   const handleGenerateStatement = () => {
     const rows = [
-      { label: 'MRR',             value: `$${kpis.mrr.toLocaleString()}` },
-      { label: 'Collected (MTD)', value: formatCurrency(mtdAdj.collected) },
-      { label: 'Refunded (MTD)',  value: formatCurrency(mtdAdj.refunded) },
-      { label: 'Disputed (MTD)',  value: formatCurrency(mtdAdj.disputed) },
-      { label: 'Net (MTD)',       value: formatCurrency(mtdAdj.net) },
-      { label: 'Auto-Pay Rate',   value: `${kpis.autoPayRate}%` },
-      { label: 'Past Due',        value: `$${kpis.pastDue.toLocaleString()}` },
-      { label: 'Active Members',  value: String(kpis.activeMembers) },
-      { label: 'Success Rate',    value: totalAttempted > 0 ? `${successRate}%` : 'Unavailable — no payment attempts recorded' },
+      { label: 'MRR',                   value: `$${kpis.mrr.toLocaleString()}` },
+      { label: 'Collected (MTD)',       value: formatCurrency(mtdAdj.collected) },
+      { label: 'Refunded (MTD)',        value: formatCurrency(mtdAdj.refunded) },
+      { label: 'Disputed (MTD)',        value: formatCurrency(mtdAdj.disputed) },
+      { label: 'Net Collected (MTD)',   value: formatCurrency(mtdAdj.net) },
+      { label: 'Auto-Pay Rate',         value: `${kpis.autoPayRate}%` },
+      { label: 'Past Due',              value: formatCurrency(kpis.pastDue) },
+      { label: 'Active Members',        value: String(kpis.activeMembers) },
+      { label: 'Success Rate',          value: totalAttempted > 0 ? `${successRate}%` : 'Unavailable — no payment attempts recorded' },
       { label: 'Failed Payments · 30d', value: String(kpis.failedPaymentsCount) },
-    ] as { label: string; value: string }[];
+    ];
 
-    exportCsv(`billing-statement-${new Date().toISOString().slice(0, 10)}.csv`,
+    exportCsv(
+      `billing-statement-${new Date().toISOString().slice(0, 10)}.csv`,
       rows as unknown as Record<string, unknown>[],
       [{ label: 'Metric', key: 'label' }, { label: 'Value', key: 'value' }],
     );
     setToast('Statement downloaded as CSV');
   };
 
+  const applyFilterToTransactionsTable = (status: TransactionStatusFilter, range: 'all' | 'today' | 'mtd') => {
+    setTxRange(range);
+    setTxStatus(status);
+    setTxMethod('all');
+    closeDrawer();
+  };
+
+  const renderDrawerTransactionRow = (tx: RecentTransaction, showRefundDetail = false) => {
+    const { datePart, timePart } = formatTransactionDateTime(tx.createdAt, tx.date);
+    const displayName = toTitleCase(tx.member);
+    const refundedAmt = tx.refundedAmount && tx.refundedAmount > 0
+      ? tx.refundedAmount
+      : tx.status === 'refunded'
+      ? tx.amount
+      : 0;
+    const StatusIcon =
+      tx.status === 'paid' && !showRefundDetail
+        ? CheckCircle2
+        : tx.status === 'failed'
+        ? AlertCircle
+        : RotateCcw;
+    const badgeColor =
+      showRefundDetail || tx.status === 'refunded'
+        ? 'warning'
+        : tx.status === 'paid'
+        ? 'success'
+        : 'danger';
+    const badgeLabel =
+      showRefundDetail && tx.status === 'paid' && refundedAmt < tx.amount
+        ? 'Partial Refund'
+        : showRefundDetail || tx.status === 'refunded'
+        ? 'Refunded'
+        : tx.status === 'paid'
+        ? 'Paid'
+        : 'Failed';
+
+    return (
+      <div
+        key={tx.id}
+        style={{
+          padding: '12px 14px',
+          borderRadius: 9,
+          border: `1px solid ${brand.border}`,
+          background: brand.surfaceAlt,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 12,
+        }}
+      >
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: brand.text }}>
+            {tx.kidId || tx.membershipId ? (
+              <PlayerLink name={displayName} reference={tx} section="payment-history" />
+            ) : (
+              displayName
+            )}
+          </div>
+          <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>
+            {tx.package} · <span suppressHydrationWarning>{datePart}{timePart ? ` · ${timePart}` : ''}</span>
+          </div>
+        </div>
+        <div style={{ textAlign: 'right', flexShrink: 0 }}>
+          <div style={{ fontFamily: fonts.mono, fontSize: 14, fontWeight: 700, color: showRefundDetail ? brand.warning : brand.text }}>
+            {showRefundDetail ? `-${formatCurrency(refundedAmt)}` : formatCurrency(tx.amount)}
+          </div>
+          <div style={{ marginTop: 4, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontSize: 12, fontFamily: fonts.mono, color: brand.textMuted }}>{tx.method}</span>
+            <Chip color={badgeColor} size="sm">
+              <StatusIcon size={10} aria-hidden="true" />
+              <span>{badgeLabel}</span>
+            </Chip>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderPackageRow = (pkg: MembershipPackage, index: number, totalRows: number, category: PackageCategory, categoryTotal: number) => {
+    const rev = getPackageRevenue(pkg, category);
+    const sharePct = categoryTotal > 0 ? Math.round((rev / categoryTotal) * 1000) / 10 : 0;
+    const barWidth = rev > 0 ? Math.max(sharePct, 3) : 0;
+    const isRecurring = category === 'recurring';
+
+    return (
+      <div
+        key={`${category}-${pkg.name}`}
+        style={{
+          padding: '11px 0',
+          borderBottom: index < totalRows - 1 ? `1px solid ${brand.border}` : 'none',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, marginBottom: 6 }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: brand.text }}>{pkg.name}</div>
+            <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>
+              {pkg.activeCount} active · ${pkg.price.toLocaleString()}{isRecurring ? '/mo' : ' one-time'}
+            </div>
+          </div>
+          <div style={{ textAlign: 'right', flexShrink: 0 }}>
+            <div style={{ fontSize: 14, fontWeight: 700, fontFamily: fonts.mono, color: brand.text }}>
+              {isRecurring ? `$${rev.toLocaleString()}/mo` : `$${rev.toLocaleString()}`}
+            </div>
+            <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 600 }}>
+              {sharePct}% share
+            </div>
+          </div>
+        </div>
+        <div style={{ height: 5, background: brand.border, borderRadius: 999, overflow: 'hidden' }}>
+          <div
+            className="gx-grow-x"
+            style={{
+              width: `${Math.min(100, barWidth)}%`,
+              height: '100%',
+              borderRadius: 999,
+              background: isRecurring ? brand.goldDeep : brand.success,
+            }}
+          />
+        </div>
+      </div>
+    );
+  };
+
+  // Net reconciliation proportions
+  const netSharePct = mtdAdj.collected > 0 ? Math.max(0, Math.min(100, Math.round((mtdAdj.net / mtdAdj.collected) * 100))) : 0;
+  const refundedSharePct = mtdAdj.collected > 0 ? Math.max(0, Math.min(100, Math.round((mtdAdj.refunded / mtdAdj.collected) * 100))) : 0;
+  const disputedSharePct = mtdAdj.collected > 0 ? Math.max(0, Math.min(100, Math.round((mtdAdj.disputed / mtdAdj.collected) * 100))) : 0;
+
   return (
     <div>
       <PageHeader
         title="Billing Overview"
-        subtitle="Revenue, auto-collect health, and payment status"
+        subtitle="Monitor collections, payment health, and outstanding balances."
         actions={
           <>
             <OButton variant="secondary" icon={ShoppingBag} onClick={() => router.push('/owner/pos')}>Quick Sale (POS)</OButton>
@@ -227,135 +490,316 @@ export function BillingContent({ data }: Props) {
       />
 
       <OPageBody>
-        <div className="gx-kpi-grid--3" aria-label="Monthly billing summary">
+        {/* 4-Card Financial Summary Row */}
+        <div className="gx-kpi-grid--4" role="region" aria-label="Financial summary">
           <KPICard
             label="Collected (MTD)"
             value={formatCurrency(mtdAdj.collected)}
+            deltaLabel={`${currentMonthLabel} · ${mtdCollectedTxs.length} payment${mtdCollectedTxs.length === 1 ? '' : 's'}`}
             icon={CheckCircle2}
             color="success"
-            active={txRange === 'mtd' && txStatus === 'paid'}
-            onClick={() => { setTxRange('mtd'); setTxStatus('paid'); setTxMethod('all'); setTxPage(0); scrollToTransactions(); }}
+            active={activeDrawer === 'collected'}
+            onClick={() => openDrawer('collected')}
           />
           <KPICard
             label="Refunded (MTD)"
             value={formatCurrency(mtdAdj.refunded)}
+            deltaLabel={`${currentMonthLabel} · ${mtdRefundedTxs.length} refunded`}
             icon={RotateCcw}
-            color={mtdAdj.refunded > 0 ? 'warning' : 'gold'}
-            active={txRange === 'mtd' && txStatus === 'refunded'}
-            onClick={() => { setTxRange('mtd'); setTxStatus('refunded'); setTxMethod('all'); setTxPage(0); scrollToTransactions(); }}
+            color={mtdAdj.refunded > 0 ? 'warning' : 'default'}
+            active={activeDrawer === 'refunded'}
+            onClick={() => openDrawer('refunded')}
           />
           <KPICard
-            label="Net (MTD)"
+            label="Net Collected (MTD)"
             value={formatCurrency(mtdAdj.net)}
+            deltaLabel={`${currentMonthLabel} · After refunds & disputes`}
             icon={TrendingUp}
             color="gold"
-            href="/owner/revenue-reports"
+            active={activeDrawer === 'net'}
+            onClick={() => openDrawer('net')}
+          />
+          <KPICard
+            label="Past Due"
+            value={formatCurrency(kpis.pastDue)}
+            deltaLabel={
+              outstandingPayments.length > 0
+                ? `${outstandingPayments.length} overdue balance${outstandingPayments.length === 1 ? '' : 's'}`
+                : kpis.pastDue > 0
+                ? 'Overdue balance awaiting review'
+                : 'All accounts current'
+            }
+            icon={AlertCircle}
+            color={kpis.pastDue > 0 ? 'danger' : 'success'}
+            active={activeDrawer === 'outstanding'}
+            onClick={() => openDrawer('outstanding')}
           />
         </div>
 
-        <div className="gx-kpi-grid--3">
-          <KPICard label="MRR"                  value={`$${kpis.mrr.toLocaleString()}`}             icon={DollarSign}   color="gold"    href="/owner/revenue-reports" />
-          <KPICard label="Past Due"             value={`$${kpis.pastDue.toLocaleString()}`}           icon={AlertCircle}  color="danger"  href="/owner/failed-payments" />
-          <KPICard label="Active Members"       value={String(kpis.activeMembers)}                    icon={CheckCircle2} color="success" href="/owner/members" />
-        </div>
-
-        <div className="gx-two-col">
-          {/* Package breakdown */}
-          <div>
-            <SectionHeader title="Revenue by Package" subtitle="Monthly recurring revenue; one-time plans show collected revenue" />
+        {/* Insights Row: Revenue by Package (~60%) + Auto-Collect Health (~40%) */}
+        <div className="gx-billing-insights">
+          {/* Revenue by Package */}
+          <section aria-label="Revenue by Package">
+            <SectionHeader
+              title="Revenue by Package"
+              subtitle={
+                packageTab === 'recurring'
+                  ? 'Top 5 recurring plans by monthly recurring revenue (MRR)'
+                  : 'Top 5 one-time plans by collected revenue'
+              }
+              action={
+                <OButton
+                  variant="ghost"
+                  size="sm"
+                  icon={Layers}
+                  onClick={() => openDrawer('packages')}
+                >
+                  View All Packages ({data.packages.length})
+                </OButton>
+              }
+            />
             <OCard>
-              {packages.map((p, i) => (
-                <div key={i} style={{ padding: '12px 0', borderBottom: i < packages.length - 1 ? `1px solid ${brand.border}` : 'none' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                    <div>
-                      <div style={{ fontSize: 13, fontWeight: 700 }}>{p.name}</div>
-                      <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>{p.activeCount} active · ${p.price}{p.planType === 'otc' ? ' one-time' : '/mo'} · LTV ${p.ltv.toLocaleString()}</div>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontSize: 15, fontWeight: 700, fontFamily: fonts.display }}>
-                        {p.planType === 'otc' ? `$${p.collected.toLocaleString()} collected` : `$${p.mrr.toLocaleString()}/mo`}
-                      </div>
-                      <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 600 }}>{p.pctRevenue}%</div>
-                    </div>
-                  </div>
-                  <div style={{ height: 4, background: brand.border, borderRadius: 2, overflow: 'hidden' }}>
-                    <div className="gx-grow-x" style={{ width: `${p.pctRevenue}%`, height: '100%', background: brand.goldDeep }} />
-                  </div>
+              {/* Category Toggle: Recurring (MRR) vs One-Time (Collected) */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                  marginBottom: 12,
+                  paddingBottom: 12,
+                  borderBottom: `1px solid ${brand.border}`,
+                }}
+              >
+                <div
+                  role="tablist"
+                  aria-label="Package revenue category"
+                  style={{
+                    display: 'inline-flex',
+                    padding: 3,
+                    borderRadius: 9,
+                    background: brand.surfaceAlt,
+                    border: `1px solid ${brand.border}`,
+                    gap: 3,
+                  }}
+                >
+                  {([
+                    { id: 'recurring' as const, label: 'Recurring (MRR)', count: recurringPackages.length },
+                    { id: 'one_time' as const, label: 'One-Time (Collected)', count: oneTimePackages.length },
+                  ]).map(tab => {
+                    const selected = packageTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        onClick={() => setPackageTab(tab.id)}
+                        style={{
+                          padding: '6px 11px',
+                          borderRadius: 7,
+                          border: 'none',
+                          cursor: 'pointer',
+                          fontSize: 12,
+                          fontWeight: 700,
+                          fontFamily: fonts.display,
+                          letterSpacing: 0.3,
+                          background: selected ? brand.dark : 'transparent',
+                          color: selected ? brand.gold : brand.textMuted,
+                        }}
+                      >
+                        {tab.label} <span style={{ opacity: 0.75, marginLeft: 3 }}>{tab.count}</span>
+                      </button>
+                    );
+                  })}
                 </div>
-              ))}
-            </OCard>
-          </div>
+                <div style={{ fontSize: 12, color: brand.textMuted, fontFamily: fonts.mono, fontWeight: 600 }}>
+                  {packageTab === 'recurring'
+                    ? `Total MRR: $${activeCategoryTotal.toLocaleString()}/mo`
+                    : `Total Collected: $${activeCategoryTotal.toLocaleString()}`}
+                </div>
+              </div>
 
-          {/* Auto-collect + MRR summary */}
-          <div>
+              {topFivePackages.length > 0 ? (
+                <div style={{ flex: 1 }}>
+                  {topFivePackages.map((p, i) =>
+                    renderPackageRow(p, i, topFivePackages.length, packageTab, activeCategoryTotal),
+                  )}
+                </div>
+              ) : (
+                <div
+                  role="status"
+                  style={{
+                    flex: 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '28px 16px',
+                    textAlign: 'center',
+                    fontSize: 13,
+                    color: brand.textMuted,
+                  }}
+                >
+                  {packageTab === 'recurring'
+                    ? 'No recurring (EFT) packages recorded yet.'
+                    : 'No one-time packages recorded yet.'}
+                </div>
+              )}
+
+              {activePackages.length > 5 && (
+                <div style={{ marginTop: 12, paddingTop: 10, borderTop: `1px solid ${brand.border}`, display: 'flex', justifyContent: 'flex-end' }}>
+                  <OButton variant="ghost" size="sm" onClick={() => openDrawer('packages')}>
+                    Showing top 5 of {activePackages.length} · View All Packages →
+                  </OButton>
+                </div>
+              )}
+            </OCard>
+          </section>
+
+          {/* Auto-Collect Health */}
+          <section aria-label="Auto-Collect Health">
             <SectionHeader
               title="Auto-Collect Health"
               subtitle="Recurring EFT attempts · Last 30 days"
-              action={<OButton variant="ghost" size="sm" onClick={() => setAutoCollectModal('all')}>View attempts →</OButton>}
+              action={
+                <OButton variant="ghost" size="sm" onClick={() => openAutoCollectDrawer('all')}>
+                  View attempts →
+                </OButton>
+              }
             />
-            <div
-              role="button"
-              tabIndex={0}
-              aria-label="Inspect Auto-Collect Health payment attempts"
-              onClick={() => setAutoCollectModal('all')}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  setAutoCollectModal('all');
-                }
-              }}
-              style={{ cursor: 'pointer' }}
-            >
-              <OCard>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 20, marginBottom: 16 }}>
-                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    {totalAttempted > 0 && <DonutChart data={[
-                      { value: Math.max(paidCount, 1), color: brand.success },
-                      { value: Math.max(failedCount, 0.01), color: brand.danger },
-                    ]} size={120} />}
-                    <div style={{ position: totalAttempted > 0 ? 'absolute' : 'relative', textAlign: 'center' }}>
-                      <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.display, color: totalAttempted > 0 ? brand.success : brand.textMuted }}>{totalAttempted > 0 ? `${successRate}%` : 'Unavailable'}</div>
-                      <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 0.5 }}>{totalAttempted > 0 ? 'SUCCESS' : 'No payment attempts recorded'}</div>
-                    </div>
+            <OCard>
+              {/* Headline rate + status pill */}
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
+                <div>
+                  <div
+                    style={{
+                      fontSize: 32,
+                      fontWeight: 700,
+                      lineHeight: 1.05,
+                      fontFamily: fonts.display,
+                      color: totalAttempted > 0
+                        ? (successRate >= 95 ? brand.success : successRate >= 85 ? brand.warning : brand.danger)
+                        : brand.textMuted,
+                    }}
+                  >
+                    {totalAttempted > 0 ? `${successRate}%` : 'Unavailable'}
                   </div>
-                  <div style={{ flex: 1 }}>
-                    {([
-                      { color: brand.success, label: 'Charged successfully', value: paidCount,   filter: 'paid' as const },
-                      { color: brand.danger,  label: 'Failed',               value: failedCount, filter: 'failed' as const },
-                    ]).map((row) => (
-                      <button
-                        key={row.filter}
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); setAutoCollectModal(row.filter); }}
-                        style={{
-                          width: '100%', padding: '8px 6px', margin: '0 -6px', display: 'flex', alignItems: 'center', gap: 8,
-                          background: 'transparent', border: 'none', borderRadius: 6, cursor: 'pointer', textAlign: 'left', color: brand.text,
-                        }}
-                      >
-                        <div style={{ width: 8, height: 8, borderRadius: 4, background: row.color, flexShrink: 0 }} />
-                        <div style={{ fontSize: 12, flex: 1 }}>{row.label}</div>
-                        <div style={{ fontSize: 13, fontWeight: 700, fontFamily: fonts.mono }}>{row.value}</div>
-                        <ChevronRight size={13} color={brand.textMuted} />
-                      </button>
-                    ))}
+                  <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 4 }}>
+                    {totalAttempted > 0
+                      ? `${totalAttempted} recurring EFT attempt${totalAttempted === 1 ? '' : 's'} in the last 30 days`
+                      : 'No payment attempts recorded'}
                   </div>
                 </div>
-                {failedCount > 0 && (
-                  <div onClick={(e) => e.stopPropagation()}>
-                    <OButton
-                      variant="secondary" size="sm" icon={AlertCircle}
-                      onClick={() => router.push('/owner/failed-payments?window=30d')}
-                      style={{ width: '100%', justifyContent: 'center' }}
-                    >
-                      Review {failedCount} Failed Payment{failedCount !== 1 ? 's' : ''} →
-                    </OButton>
-                  </div>
+                <Chip color={autoCollectStatus.color}>
+                  <autoCollectStatus.Icon size={11} aria-hidden="true" />
+                  <span>{autoCollectStatus.label}</span>
+                </Chip>
+              </div>
+
+              {/* Compact horizontal success bar */}
+              <div style={{ marginBottom: 16 }}>
+                <div
+                  role="progressbar"
+                  aria-label="Auto-Collect 30-day recurring EFT success rate"
+                  aria-valuenow={totalAttempted > 0 ? successRate : 0}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  style={{
+                    height: 10,
+                    borderRadius: 999,
+                    background: brand.border,
+                    overflow: 'hidden',
+                    display: 'flex',
+                  }}
+                >
+                  {totalAttempted > 0 && paidCount > 0 && (
+                    <div
+                      className="gx-grow-x"
+                      style={{
+                        width: `${(paidCount / totalAttempted) * 100}%`,
+                        background: brand.success,
+                        height: '100%',
+                      }}
+                    />
+                  )}
+                  {totalAttempted > 0 && failedCount > 0 && (
+                    <div
+                      className="gx-grow-x"
+                      style={{
+                        width: `${(failedCount / totalAttempted) * 100}%`,
+                        background: brand.danger,
+                        height: '100%',
+                      }}
+                    />
+                  )}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: brand.textMuted, marginTop: 6, fontFamily: fonts.mono }}>
+                  <span>{paidCount} charged</span>
+                  <span>{failedCount} failed</span>
+                </div>
+              </div>
+
+              {/* Interactive Charged / Failed rows */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 16 }}>
+                {([
+                  { color: brand.success, Icon: CheckCircle2, label: 'Charged successfully', value: paidCount,   filter: 'paid' as const },
+                  { color: brand.danger,  Icon: AlertCircle,  label: 'Failed',               value: failedCount, filter: 'failed' as const },
+                ]).map(row => (
+                  <button
+                    key={row.filter}
+                    type="button"
+                    onClick={() => openAutoCollectDrawer(row.filter)}
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      background: brand.surfaceAlt,
+                      border: `1px solid ${brand.border}`,
+                      borderRadius: 8,
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      color: brand.text,
+                    }}
+                  >
+                    <row.Icon size={15} color={row.color} aria-hidden="true" style={{ flexShrink: 0 }} />
+                    <span style={{ fontSize: 13, fontWeight: 600, flex: 1 }}>{row.label}</span>
+                    <span style={{ fontSize: 14, fontWeight: 700, fontFamily: fonts.mono }}>{row.value}</span>
+                    <ChevronRight size={14} color={brand.textMuted} aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+
+              {/* Bottom CTA pinned cleanly */}
+              <div style={{ marginTop: 'auto' }}>
+                {failedCount > 0 ? (
+                  <OButton
+                    variant="secondary"
+                    size="sm"
+                    icon={AlertCircle}
+                    onClick={() => router.push('/owner/failed-payments?window=30d')}
+                    style={{ width: '100%', justifyContent: 'center' }}
+                  >
+                    Review {failedCount} Failed Payment{failedCount !== 1 ? 's' : ''} →
+                  </OButton>
+                ) : (
+                  <OButton
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => openAutoCollectDrawer('all')}
+                    style={{ width: '100%', justifyContent: 'center' }}
+                  >
+                    Inspect 30-Day Attempt Log →
+                  </OButton>
                 )}
-              </OCard>
-            </div>
-          </div>
+              </div>
+            </OCard>
+          </section>
         </div>
 
+        {/* Transactions Section — directly below insights row */}
         <TransactionsTable
           transactions={allTransactions}
           fetchedAt={data.fetchedAt}
@@ -372,115 +816,604 @@ export function BillingContent({ data }: Props) {
         />
       </OPageBody>
 
-      <OOverlay
-        open={autoCollectModal !== null}
-        zIndex={400}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="auto-collect-modal-title"
-        onClick={() => setAutoCollectModal(null)}
+      {/* ── Contextual Drawers ─────────────────────────────────────────────── */}
+
+      {/* 1. Collected Payments Drawer */}
+      <BillingDrawer
+        open={activeDrawer === 'collected'}
+        onClose={closeDrawer}
+        title="Collected Payments"
+        subtitle={`Month to date (${currentMonthLabel}) · Gross paid collections`}
+        badge={<Chip color="success" size="sm">{mtdCollectedTxs.length} Paid</Chip>}
+        footer={
+          <>
+            <OButton variant="secondary" size="sm" onClick={closeDrawer}>Close</OButton>
+            <OButton
+              variant="gold"
+              size="sm"
+              onClick={() => applyFilterToTransactionsTable('paid', 'mtd')}
+            >
+              View All Transactions
+            </OButton>
+          </>
+        }
       >
-        {autoCollectModal !== null ? (
-          <div
-            onClick={e => e.stopPropagation()}
-            style={{
-              width: 'min(840px, calc(100vw - 32px))',
-              maxHeight: '88dvh',
-              display: 'flex',
-              flexDirection: 'column',
-              background: brand.surface,
-              borderRadius: 12,
-              border: `1px solid ${brand.border}`,
-              boxShadow: '0 16px 48px rgba(0,0,0,0.25)',
-              overflow: 'hidden',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, padding: '18px 24px', borderBottom: `1px solid ${brand.border}` }}>
-              <div>
-                <div id="auto-collect-modal-title" style={{ fontSize: 16, fontWeight: 700, fontFamily: fonts.display }}>
-                  Auto-Collect Health — Payment Attempts
-                </div>
-                <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 3 }}>
-                  {totalAttempted > 0
-                    ? `Recurring EFT attempts · Last 30 days · ${successRate}% success rate · ${paidCount} charged successfully · ${failedCount} failed`
-                    : 'Recurring EFT attempts · Last 30 days · No payment attempts recorded'}
-                </div>
-              </div>
-              <button
-                type="button"
-                aria-label="Close payment attempts modal"
-                onClick={() => setAutoCollectModal(null)}
-                style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 4, color: brand.textMuted }}
-              >
-                <X size={18} />
-              </button>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+            gap: 10,
+            padding: 14,
+            borderRadius: 10,
+            background: brand.surfaceAlt,
+            border: `1px solid ${brand.border}`,
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: brand.textMuted }}>
+              Collected (MTD)
             </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 24px', borderBottom: `1px solid ${brand.border}`, flexWrap: 'wrap' }}>
-              {([
-                { id: 'all',    label: 'All',    count: autoCollectAttempts.length },
-                { id: 'paid',   label: 'Paid',   count: paidCount },
-                { id: 'failed', label: 'Failed', count: failedCount },
-              ] as const).map(tab => {
-                const active = autoCollectModal === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setAutoCollectModal(tab.id)}
-                    style={{
-                      padding: '6px 12px',
-                      borderRadius: 16,
-                      fontSize: 12,
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      fontFamily: fonts.display,
-                      letterSpacing: 0.4,
-                      textTransform: 'uppercase',
-                      background: active ? brand.dark : brand.surfaceAlt,
-                      color: active ? brand.gold : brand.textMuted,
-                      border: `1px solid ${active ? brand.dark : brand.border}`,
-                    }}
-                  >
-                    {tab.label} <span style={{ opacity: 0.75, marginLeft: 4 }}>{tab.count}</span>
-                  </button>
-                );
-              })}
-              <div style={{ marginLeft: 'auto' }}>
-                <OButton
-                  variant="secondary"
-                  size="sm"
-                  icon={AlertCircle}
-                  onClick={() => {
-                    setAutoCollectModal(null);
-                    router.push('/owner/failed-payments?window=30d');
-                  }}
-                >
-                  Open Failed Payments →
-                </OButton>
-              </div>
-            </div>
-
-            <div style={{ padding: '16px 24px 24px', overflowY: 'auto', flex: 1 }}>
-              {filteredAutoCollectAttempts.length > 0 ? (
-                <OTable
-                  columns={txColumns as TableColumn<Record<string, unknown>>[]}
-                  rows={filteredAutoCollectAttempts as unknown as Record<string, unknown>[]}
-                />
-              ) : (
-                <div role="status" style={{ padding: '32px 16px', textAlign: 'center', fontSize: 13, color: brand.textMuted }}>
-                  {autoCollectModal === 'failed'
-                    ? 'No failed recurring EFT attempts in the last 30 days.'
-                    : autoCollectModal === 'paid'
-                    ? 'No successful recurring EFT attempts in the last 30 days.'
-                    : 'No recurring EFT payment attempts in the last 30 days.'}
-                </div>
-              )}
+            <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.mono, color: brand.success, marginTop: 2 }}>
+              {formatCurrency(mtdAdj.collected)}
             </div>
           </div>
-        ) : null}
-      </OOverlay>
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: brand.textMuted }}>
+              Paid Transactions
+            </div>
+            <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.mono, color: brand.text, marginTop: 2 }}>
+              {mtdCollectedTxs.length}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: '1 1 200px' }}>
+            <Search size={14} color={brand.textMuted} aria-hidden="true" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+            <input
+              type="search"
+              aria-label="Search collected payments"
+              placeholder="Search member, package, or ID…"
+              value={drawerSearch}
+              onChange={e => setDrawerSearch(e.target.value)}
+              style={{ ...drawerInputStyle, width: '100%', paddingLeft: 32, boxSizing: 'border-box' }}
+            />
+          </div>
+          {collectedDrawerMethods.length > 1 && (
+            <select
+              aria-label="Filter collected payments by method"
+              value={drawerMethodFilter}
+              onChange={e => setDrawerMethodFilter(e.target.value)}
+              style={drawerInputStyle}
+            >
+              <option value="all">All Methods</option>
+              {collectedDrawerMethods.map(m => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {filteredCollectedDrawerTxs.length > 0 ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {filteredCollectedDrawerTxs.map(tx => renderDrawerTransactionRow(tx, false))}
+          </div>
+        ) : (
+          <div role="status" style={{ padding: '28px 16px', textAlign: 'center', fontSize: 13, color: brand.textMuted }}>
+            {mtdCollectedTxs.length === 0
+              ? `No collected payments recorded yet for ${currentMonthLabel}.`
+              : 'No collected payments match your search or filter.'}
+          </div>
+        )}
+      </BillingDrawer>
+
+      {/* 2. Refunded Transactions Drawer */}
+      <BillingDrawer
+        open={activeDrawer === 'refunded'}
+        onClose={closeDrawer}
+        title="Refunded Transactions"
+        subtitle={`Month to date (${currentMonthLabel}) · Full and partial refunds`}
+        badge={<Chip color={mtdRefundedTxs.length > 0 ? 'warning' : 'default'} size="sm">{mtdRefundedTxs.length} Refunded</Chip>}
+        footer={
+          <>
+            <OButton variant="secondary" size="sm" onClick={closeDrawer}>Close</OButton>
+            <OButton
+              variant="gold"
+              size="sm"
+              onClick={() => applyFilterToTransactionsTable('refunded', 'mtd')}
+            >
+              View All Transactions
+            </OButton>
+          </>
+        }
+      >
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+            gap: 10,
+            padding: 14,
+            borderRadius: 10,
+            background: brand.surfaceAlt,
+            border: `1px solid ${brand.border}`,
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: brand.textMuted }}>
+              Refunded (MTD)
+            </div>
+            <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.mono, color: mtdAdj.refunded > 0 ? brand.warning : brand.text, marginTop: 2 }}>
+              {formatCurrency(mtdAdj.refunded)}
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: brand.textMuted }}>
+              Refunded Transactions
+            </div>
+            <div style={{ fontSize: 22, fontWeight: 700, fontFamily: fonts.mono, color: brand.text, marginTop: 2 }}>
+              {mtdRefundedTxs.length}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ position: 'relative' }}>
+          <Search size={14} color={brand.textMuted} aria-hidden="true" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+          <input
+            type="search"
+            aria-label="Search refunded transactions"
+            placeholder="Search member, package, or ID…"
+            value={drawerSearch}
+            onChange={e => setDrawerSearch(e.target.value)}
+            style={{ ...drawerInputStyle, width: '100%', paddingLeft: 32, boxSizing: 'border-box' }}
+          />
+        </div>
+
+        {filteredRefundedDrawerTxs.length > 0 ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {filteredRefundedDrawerTxs.map(tx => renderDrawerTransactionRow(tx, true))}
+          </div>
+        ) : (
+          <div role="status" style={{ padding: '28px 16px', textAlign: 'center', fontSize: 13, color: brand.textMuted }}>
+            {mtdRefundedTxs.length === 0
+              ? `No refunds recorded for ${currentMonthLabel}.`
+              : 'No refunded transactions match your search.'}
+          </div>
+        )}
+      </BillingDrawer>
+
+      {/* 3. Net Collections Breakdown Drawer */}
+      <BillingDrawer
+        open={activeDrawer === 'net'}
+        onClose={closeDrawer}
+        title="Net Collections Breakdown"
+        subtitle={`Month to date (${currentMonthLabel}) · Financial reconciliation`}
+        badge={<Chip color="gold" size="sm">MTD</Chip>}
+        footer={
+          <>
+            <OButton variant="secondary" size="sm" onClick={closeDrawer}>Close</OButton>
+            <OButton
+              variant="gold"
+              size="sm"
+              icon={ExternalLink}
+              onClick={() => {
+                closeDrawer();
+                router.push('/owner/revenue-reports');
+              }}
+            >
+              Open Revenue Reports
+            </OButton>
+          </>
+        }
+      >
+        <div
+          style={{
+            padding: 16,
+            borderRadius: 10,
+            border: `1px solid ${brand.border}`,
+            background: brand.surfaceAlt,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+          }}
+        >
+          <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: brand.textMuted }}>
+            Reconciliation · {currentMonthLabel}
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 14 }}>
+            <span style={{ color: brand.text, fontWeight: 600 }}>Gross Collected (MTD)</span>
+            <span style={{ fontFamily: fonts.mono, fontWeight: 700, color: brand.success }}>
+              {formatCurrency(mtdAdj.collected)}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 14 }}>
+            <span style={{ color: brand.textMuted }}>Less: Refunds (MTD)</span>
+            <span style={{ fontFamily: fonts.mono, fontWeight: 700, color: mtdAdj.refunded > 0 ? brand.warning : brand.textMuted }}>
+              −{formatCurrency(mtdAdj.refunded)}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 14 }}>
+            <span style={{ color: brand.textMuted }}>Less: Active &amp; Lost Disputes (MTD)</span>
+            <span style={{ fontFamily: fonts.mono, fontWeight: 700, color: mtdAdj.disputed > 0 ? brand.danger : brand.textMuted }}>
+              −{formatCurrency(mtdAdj.disputed)}
+            </span>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              paddingTop: 12,
+              borderTop: `1px solid ${brand.borderStrong}`,
+              fontSize: 16,
+            }}
+          >
+            <span style={{ color: brand.text, fontWeight: 700 }}>Net Collected (MTD)</span>
+            <span style={{ fontFamily: fonts.mono, fontWeight: 700, color: brand.gold }}>
+              {formatCurrency(mtdAdj.net)}
+            </span>
+          </div>
+        </div>
+
+        {mtdAdj.collected > 0 && (
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 600, color: brand.textMuted, marginBottom: 6 }}>
+              Share of Gross Collected ({currentMonthLabel})
+            </div>
+            <div style={{ height: 10, borderRadius: 999, background: brand.border, overflow: 'hidden', display: 'flex' }}>
+              <div style={{ width: `${netSharePct}%`, background: brand.goldDeep }} />
+              {refundedSharePct > 0 && <div style={{ width: `${refundedSharePct}%`, background: brand.warning }} />}
+              {disputedSharePct > 0 && <div style={{ width: `${disputedSharePct}%`, background: brand.danger }} />}
+            </div>
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 12, color: brand.textMuted, marginTop: 8 }}>
+              <span>Net retained: <strong style={{ color: brand.text }}>{netSharePct}%</strong></span>
+              <span>Refunded: <strong style={{ color: brand.text }}>{refundedSharePct}%</strong></span>
+              <span>Disputed: <strong style={{ color: brand.text }}>{disputedSharePct}%</strong></span>
+            </div>
+          </div>
+        )}
+
+        <p style={{ margin: 0, fontSize: 12, color: brand.textMuted, lineHeight: 1.5 }}>
+          Net Collected (MTD) equals Gross Collected minus full/partial refunds and active or lost payment disputes recorded during {currentMonthLabel}. Won disputes are excluded from deductions.
+        </p>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <OButton variant="secondary" size="sm" onClick={() => openDrawer('collected')}>
+            Inspect Collected Payments →
+          </OButton>
+          <OButton variant="secondary" size="sm" onClick={() => openDrawer('refunded')}>
+            Inspect Refunded Transactions →
+          </OButton>
+        </div>
+      </BillingDrawer>
+
+      {/* 4. Outstanding Payments Drawer */}
+      <BillingDrawer
+        open={activeDrawer === 'outstanding'}
+        onClose={closeDrawer}
+        title="Outstanding Payments"
+        subtitle="Failed and overdue balances requiring attention"
+        badge={
+          <Chip color={outstandingPayments.length > 0 ? 'danger' : 'success'} size="sm">
+            {outstandingPayments.length > 0 ? `${outstandingPayments.length} Overdue` : 'All Current'}
+          </Chip>
+        }
+        error={failedPaymentsError}
+        onRetry={() => router.refresh()}
+        footer={
+          <>
+            <OButton variant="secondary" size="sm" onClick={closeDrawer}>Close</OButton>
+            <OButton
+              variant="gold"
+              size="sm"
+              icon={AlertCircle}
+              onClick={() => {
+                closeDrawer();
+                router.push('/owner/failed-payments');
+              }}
+            >
+              Open Failed Payments →
+            </OButton>
+          </>
+        }
+      >
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+            gap: 10,
+            padding: 14,
+            borderRadius: 10,
+            background: brand.surfaceAlt,
+            border: `1px solid ${brand.border}`,
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: brand.textMuted }}>
+              Past Due
+            </div>
+            <div style={{ fontSize: 18, fontWeight: 700, fontFamily: fonts.mono, color: kpis.pastDue > 0 ? brand.danger : brand.success, marginTop: 2 }}>
+              {formatCurrency(kpis.pastDue)}
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: brand.textMuted }}>
+              Records
+            </div>
+            <div style={{ fontSize: 18, fontWeight: 700, fontFamily: fonts.mono, color: brand.text, marginTop: 2 }}>
+              {outstandingPayments.length}
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: brand.textMuted }}>
+              Paused
+            </div>
+            <div style={{ fontSize: 18, fontWeight: 700, fontFamily: fonts.mono, color: pausedOutstandingCount > 0 ? brand.warning : brand.text, marginTop: 2 }}>
+              {pausedOutstandingCount}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ position: 'relative' }}>
+          <Search size={14} color={brand.textMuted} aria-hidden="true" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+          <input
+            type="search"
+            aria-label="Search outstanding payments"
+            placeholder="Search member, parent, package, or reason…"
+            value={drawerSearch}
+            onChange={e => setDrawerSearch(e.target.value)}
+            style={{ ...drawerInputStyle, width: '100%', paddingLeft: 32, boxSizing: 'border-box' }}
+          />
+        </div>
+
+        {filteredOutstanding.length > 0 ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {filteredOutstanding.map(fp => (
+              <div
+                key={fp.id}
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: 9,
+                  border: `1px solid ${brand.border}`,
+                  background: brand.surfaceAlt,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: brand.text }}>
+                      {fp.kidId || fp.membershipId ? (
+                        <PlayerLink
+                          name={toTitleCase(fp.member)}
+                          reference={{ kidId: fp.kidId, membershipId: fp.membershipId }}
+                          section="payment-history"
+                        />
+                      ) : (
+                        toTitleCase(fp.member)
+                      )}
+                    </div>
+                    <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>
+                      {fp.package} · Parent: {toTitleCase(fp.parent)}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                    <div style={{ fontFamily: fonts.mono, fontSize: 14, fontWeight: 700, color: brand.danger }}>
+                      {formatCurrency(fp.amount)}
+                    </div>
+                    <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 2 }}>
+                      Failed {fp.failedDate}
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <Chip color="danger" size="sm">
+                      <AlertCircle size={10} aria-hidden="true" />
+                      <span>{fp.reason}</span>
+                    </Chip>
+                    {fp.isPaused && (
+                      <Chip color="warning" size="sm">Membership Paused</Chip>
+                    )}
+                  </div>
+                  {fp.membershipId && (
+                    <OButton
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        closeDrawer();
+                        router.push(`/owner/members/${fp.membershipId}`);
+                      }}
+                    >
+                      Member Profile →
+                    </OButton>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div role="status" style={{ padding: '28px 16px', textAlign: 'center', fontSize: 13, color: brand.textMuted }}>
+            {outstandingPayments.length === 0
+              ? 'No outstanding or failed payments — all accounts are current.'
+              : 'No outstanding payments match your search.'}
+          </div>
+        )}
+      </BillingDrawer>
+
+      {/* 5. All Packages Drawer */}
+      <BillingDrawer
+        open={activeDrawer === 'packages'}
+        onClose={closeDrawer}
+        title="All Packages"
+        subtitle={
+          packageTab === 'recurring'
+            ? `Recurring plans ranked by monthly recurring revenue (${recurringPackages.length} total)`
+            : `One-time plans ranked by collected revenue (${oneTimePackages.length} total)`
+        }
+        footer={<OButton variant="secondary" size="sm" onClick={closeDrawer}>Close</OButton>}
+      >
+        <div
+          role="tablist"
+          aria-label="All packages revenue category"
+          style={{
+            display: 'inline-flex',
+            padding: 3,
+            borderRadius: 9,
+            background: brand.surfaceAlt,
+            border: `1px solid ${brand.border}`,
+            gap: 3,
+            alignSelf: 'flex-start',
+          }}
+        >
+          {([
+            { id: 'recurring' as const, label: 'Recurring (MRR)', count: recurringPackages.length },
+            { id: 'one_time' as const, label: 'One-Time (Collected)', count: oneTimePackages.length },
+          ]).map(tab => {
+            const selected = packageTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setPackageTab(tab.id)}
+                style={{
+                  padding: '6px 11px',
+                  borderRadius: 7,
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  fontFamily: fonts.display,
+                  letterSpacing: 0.3,
+                  background: selected ? brand.dark : 'transparent',
+                  color: selected ? brand.gold : brand.textMuted,
+                }}
+              >
+                {tab.label} <span style={{ opacity: 0.75, marginLeft: 3 }}>{tab.count}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ position: 'relative' }}>
+          <Search size={14} color={brand.textMuted} aria-hidden="true" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+          <input
+            type="search"
+            aria-label="Search packages"
+            placeholder="Search package name…"
+            value={drawerSearch}
+            onChange={e => setDrawerSearch(e.target.value)}
+            style={{ ...drawerInputStyle, width: '100%', paddingLeft: 32, boxSizing: 'border-box' }}
+          />
+        </div>
+
+        {filteredDrawerPackages.length > 0 ? (
+          <div>
+            {filteredDrawerPackages.map((p, i) =>
+              renderPackageRow(p, i, filteredDrawerPackages.length, packageTab, activeCategoryTotal),
+            )}
+          </div>
+        ) : (
+          <div role="status" style={{ padding: '28px 16px', textAlign: 'center', fontSize: 13, color: brand.textMuted }}>
+            {activePackages.length === 0
+              ? (packageTab === 'recurring' ? 'No recurring (EFT) packages found.' : 'No one-time packages found.')
+              : 'No packages match your search.'}
+          </div>
+        )}
+      </BillingDrawer>
+
+      {/* 6. Auto-Collect Health Attempts Drawer */}
+      <BillingDrawer
+        open={activeDrawer === 'autoCollect'}
+        onClose={closeDrawer}
+        title="Auto-Collect Health — Payment Attempts"
+        subtitle={
+          totalAttempted > 0
+            ? `Recurring EFT attempts · Last 30 days · ${successRate}% success rate · ${paidCount} charged · ${failedCount} failed`
+            : 'Recurring EFT attempts · Last 30 days · No payment attempts recorded'
+        }
+        footer={
+          <>
+            <OButton variant="secondary" size="sm" onClick={closeDrawer}>Close</OButton>
+            <OButton
+              variant="gold"
+              size="sm"
+              icon={AlertCircle}
+              onClick={() => {
+                closeDrawer();
+                router.push('/owner/failed-payments?window=30d');
+              }}
+            >
+              Open Failed Payments →
+            </OButton>
+          </>
+        }
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {([
+            { id: 'all',    label: 'All',    count: autoCollectAttempts.length },
+            { id: 'paid',   label: 'Paid',   count: paidCount },
+            { id: 'failed', label: 'Failed', count: failedCount },
+          ] as const).map(tab => {
+            const active = autoCollectFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setAutoCollectFilter(tab.id)}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: 16,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  fontFamily: fonts.display,
+                  letterSpacing: 0.4,
+                  textTransform: 'uppercase',
+                  background: active ? brand.dark : brand.surfaceAlt,
+                  color: active ? brand.gold : brand.textMuted,
+                  border: `1px solid ${active ? brand.dark : brand.border}`,
+                }}
+              >
+                {tab.label} <span style={{ opacity: 0.75, marginLeft: 4 }}>{tab.count}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ position: 'relative' }}>
+          <Search size={14} color={brand.textMuted} aria-hidden="true" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+          <input
+            type="search"
+            aria-label="Search payment attempts"
+            placeholder="Search member or package…"
+            value={drawerSearch}
+            onChange={e => setDrawerSearch(e.target.value)}
+            style={{ ...drawerInputStyle, width: '100%', paddingLeft: 32, boxSizing: 'border-box' }}
+          />
+        </div>
+
+        {filteredAutoCollectAttempts.length > 0 ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {filteredAutoCollectAttempts.map(tx => renderDrawerTransactionRow(tx, false))}
+          </div>
+        ) : (
+          <div role="status" style={{ padding: '28px 16px', textAlign: 'center', fontSize: 13, color: brand.textMuted }}>
+            {autoCollectFilter === 'failed'
+              ? 'No failed recurring EFT attempts in the last 30 days.'
+              : autoCollectFilter === 'paid'
+              ? 'No successful recurring EFT attempts in the last 30 days.'
+              : 'No recurring EFT payment attempts in the last 30 days.'}
+          </div>
+        )}
+      </BillingDrawer>
 
       <FlashToast message={toast} />
     </div>

@@ -1,5 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/serviceClient';
-import { getBillingData, getLocationsStripeStatus } from '@/lib/supabase/ownerQueries';
+import { getBillingData, getFailedPayments, getLocationsStripeStatus } from '@/lib/supabase/ownerQueries';
 import { fetchLocationMrr } from '@/lib/stripe/mrrUtils';
 import { BillingContent } from './BillingContent';
 import { requireOwnerContext } from '@/lib/ownerAccess';
@@ -10,9 +10,15 @@ export default async function BillingPage() {
   const { tenantId } = await requireOwnerContext();
   const supabase = createServiceClient();
 
-  const [data, locations] = await Promise.all([
+  let failedPaymentsError: string | null = null;
+  const [data, locations, failedPayments] = await Promise.all([
     getBillingData(supabase, tenantId),
     getLocationsStripeStatus(supabase, tenantId),
+    getFailedPayments(supabase, tenantId).catch((err) => {
+      console.error('[billing/page] getFailedPayments error:', err);
+      failedPaymentsError = 'Unable to load outstanding payment details. Please retry.';
+      return [];
+    }),
   ]);
 
   // Fetch live MRR from all connected Stripe accounts.
@@ -67,5 +73,11 @@ export default async function BillingPage() {
       }
     : data;
 
-  return <BillingContent data={enrichedData} />;
+  return (
+    <BillingContent
+      data={enrichedData}
+      failedPayments={failedPayments}
+      failedPaymentsError={failedPaymentsError}
+    />
+  );
 }

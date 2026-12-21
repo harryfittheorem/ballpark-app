@@ -185,6 +185,11 @@ test('TransactionsTable is wired across Billing and Revenue Reports with require
   assert.match(billingSrc, /<TransactionsTable/);
   assert.match(revSrc, /<TransactionsTable/);
   assert.match(tableSrc, /position:\s*'sticky'/);
+  assert.doesNotMatch(tableSrc, /maxHeight:\s*560/);
+  assert.match(tableSrc, /<option value=\{25\}>25<\/option>/);
+  assert.match(tableSrc, /gx-tx-desktop/);
+  assert.match(tableSrc, /gx-tx-mobile/);
+  assert.match(tableSrc, /<Tooltip/);
   assert.match(tableSrc, /ConfirmDialog/);
   assert.match(tableSrc, /Idempotency-Key/);
   assert.match(tableSrc, /Clear all/);
@@ -202,15 +207,21 @@ test('Shared owner page layout enforces 24px section spacing, responsive grids, 
   assert.match(ownerCss, /--gx-section-gap:\s*24px/);
   assert.match(ownerCss, /\.gx-page\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*gap:\s*var\(--gx-section-gap\)/);
   assert.match(ownerCss, /\.gx-kpi-grid--3\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(ownerCss, /\.gx-kpi-grid--4\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(ownerCss, /\.gx-billing-insights\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*3fr\)\s+minmax\(0,\s*2fr\)/);
+  assert.match(ownerCss, /\.gx-billing-drawer\s*\{/);
   assert.match(ownerCss, /@media \(max-width: 1024px\)/);
   assert.match(ownerCss, /@media \(max-width: 600px\)/);
   assert.match(dashCss, /\.gx-card\s*\{[^}]*overflow-wrap:\s*break-word/);
 
   assert.match(billingSrc, /<OPageBody>/);
-  assert.match(billingSrc, /className="gx-kpi-grid--3"/);
-  assert.doesNotMatch(billingSrc, /className="gx-kpi-grid--4"/);
+  assert.match(billingSrc, /className="gx-kpi-grid--4"/);
+  assert.doesNotMatch(billingSrc, /className="gx-kpi-grid--3"/);
   assert.doesNotMatch(billingSrc, /BillingSafetyPanel/);
-  assert.match(billingSrc, /className="gx-two-col"/);
+  assert.doesNotMatch(billingSrc, /scrollIntoView/);
+  assert.doesNotMatch(billingSrc, /DEMO_PACKAGES/);
+  assert.doesNotMatch(billingSrc, /DonutChart/);
+  assert.match(billingSrc, /className="gx-billing-insights"/);
   assert.doesNotMatch(billingSrc, /marginBottom:\s*20/);
 
   assert.match(safetySrc, /className="gx-card-body"/);

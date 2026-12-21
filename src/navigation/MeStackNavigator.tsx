@@ -9,6 +9,9 @@ import MembershipDetailsScreen from '@/screens/Me/MembershipDetailsScreen';
 import OrdersListScreen from '@/screens/Me/OrdersListScreen';
 import PaymentMethodScreen from '@/screens/Me/PaymentMethodScreen';
 import ProfileScreen from '@/screens/Me/ProfileScreen';
+import ConnectHitTraxScreen from '@/screens/Me/ConnectHitTraxScreen';
+import CreateHitTraxAccountScreen from '@/screens/Me/CreateHitTraxAccountScreen';
+import KioskScanScreen from '@/screens/Me/KioskScanScreen';
 import FamilyCoachingScreen from '@/screens/Me/FamilyCoachingScreen';
 import UpgradeMembershipScreen from '@/screens/Me/UpgradeMembershipScreen';
 import WaitlistClaimScreen from '@/screens/Me/WaitlistClaimScreen';
@@ -83,6 +86,9 @@ export default function MeStackNavigator() {
         component={ReEvalHistoryScreen}
         options={{ title: 'Re-Evaluations' }}
       />
+      <Stack.Screen name="ConnectHitTrax" component={ConnectHitTraxScreen} options={{ title: 'HitTrax' }} />
+      <Stack.Screen name="CreateHitTraxAccount" component={CreateHitTraxAccountScreen} options={{ title: 'Create HitTrax account' }} />
+      <Stack.Screen name="KioskScan" component={KioskScanScreen} options={{ title: 'Scan kiosk QR', headerShown: false }} />
     </Stack.Navigator>
   );
 }

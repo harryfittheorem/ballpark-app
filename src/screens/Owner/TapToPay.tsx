@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { moneyExact } from '@/owner/money';
 import { TAP_TO_PAY_SHEET_BODY } from '@/owner/tapToPay';
-import { ownerBright } from '@/theme/ownerBright';
+import { type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
 import { Sheet } from './chrome';
@@ -14,6 +15,8 @@ import { QuietButton } from './moneyUi';
  * The native reader setup is not in this build, so the button only explains that.
  */
 export function TapToPayControl({ totalCents }: { totalCents: number }) {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -35,7 +38,8 @@ export function TapToPayControl({ totalCents }: { totalCents: number }) {
   );
 }
 
-const styles = StyleSheet.create({
+function makeStyles(ownerBright: OwnerPalette) {
+  return StyleSheet.create({
   tap: {
     minHeight: 56,
     borderRadius: 18,
@@ -70,3 +74,4 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
 });
+}

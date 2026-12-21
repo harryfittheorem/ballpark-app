@@ -26,7 +26,7 @@
 - [CRM theme isolation](crm-theme-isolation.md) — light-theme overrides must survive either global CSS chunk order; preserve the legacy production theme.
 - [CRM implementation scope](crm-design-first.md) — all seven overnight phases are approved in isolated staging; live outreach, real grants, provider activation and cutover remain gated.
 - [CRM adoption and filters](crm-adoption-ux.md) — familiar GHL patterns reduce retraining; preserve original Contacts filters and add optional advanced Smart Lists.
-- [Lead appointment calendars](lead-calendar-requirements.md) — personal/shared staff calendars, configurable assessment types and availability, and prospect self-booking links.
+- [Lead appointment calendars](lead-calendar-requirements.md) — support configurable self-booking; lead booking and attendance must not require coach assignment.
 - [Sandbox test isolation](sandbox-test-ports.md) — disable test WebSockets and isolate Vite dependency caches; middleware tests can otherwise disrupt the running preview.
 - [Isolated PostgreSQL lifecycle](isolated-postgres-lifecycle.md) — persistent rehearsals need a managed workflow; detached shell readiness may not survive the next tool call.
 - [Workflow process lifecycle](workflow-process-lifecycle.md) — after removing a temporary rehearsal workflow, verify its server released the preview port before restoring the app.

@@ -2,6 +2,11 @@ import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { enrollmentAuth } from '@/lib/enrollmentAuth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
+import {
+  buildStatementDescriptorSuffix,
+  calculateOneOffApplicationFeeCents,
+  loadTenantProcessingFeeConfig,
+} from '@/lib/stripe/processingFees';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,14 +29,15 @@ function err(status: number, message: string, extra?: Record<string, unknown>) {
 async function stripeRequest(
   path: string,
   stripeKey: string,
-  connectedAccountId: string,
-  opts: { method?: 'GET' | 'POST'; params?: URLSearchParams; idempotencyKey?: string } = {},
+  opts: { method?: 'GET' | 'POST'; params?: URLSearchParams; idempotencyKey?: string; stripeAccount?: string } = {},
 ) {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${stripeKey}`,
     'Stripe-Version': STRIPE_VERSION,
-    'Stripe-Account': connectedAccountId,
   };
+  if (opts.stripeAccount) {
+    headers['Stripe-Account'] = opts.stripeAccount;
+  }
   if (opts.method === 'POST') {
     headers['Content-Type'] = 'application/x-www-form-urlencoded';
   }
@@ -100,7 +106,7 @@ export async function POST(req: NextRequest) {
   const { data: family, error: famErr } = await supabase
     .from('families')
     .select(
-      'id, tenant_id, primary_location_id, parent_first_name, parent_last_name, parent_email, stripe_connected_customer_id',
+      'id, tenant_id, primary_location_id, parent_first_name, parent_last_name, parent_email, stripe_customer_id',
     )
     .eq('user_id', session.user.id)
     .maybeSingle();
@@ -209,8 +215,8 @@ export async function POST(req: NextRequest) {
 
   const connectedAccountId = location.stripe_account_id;
 
-  // 6. Ensure connected Stripe customer for the family
-  let customerId = family.stripe_connected_customer_id as string | null;
+  // 6. Ensure PLATFORM Stripe customer for the family (Destination Charges)
+  let customerId = family.stripe_customer_id as string | null;
   if (!customerId) {
     const custParams = new URLSearchParams();
     const fullName = [family.parent_first_name, family.parent_last_name].filter(Boolean).join(' ').trim();
@@ -219,23 +225,23 @@ export async function POST(req: NextRequest) {
     custParams.set('metadata[family_id]', family.id);
     custParams.set('metadata[tenant_id]', family.tenant_id);
 
-    const custRes = await stripeRequest('customers', stripeKey, connectedAccountId, {
+    const custRes = await stripeRequest('customers', stripeKey, {
       method: 'POST',
       params: custParams,
-      idempotencyKey: `camp-cust-${family.id}-${connectedAccountId}`,
+      idempotencyKey: `camp-platform-cust-${family.id}`,
     });
     if (!custRes.ok || !custRes.data.id) {
-      return err(502, 'Could not initialize Stripe customer for this location.');
+      return err(502, 'Could not initialize Stripe customer for checkout.');
     }
     customerId = custRes.data.id as string;
     await supabase
       .from('families')
-      .update({ stripe_connected_customer_id: customerId })
+      .update({ stripe_customer_id: customerId })
       .eq('id', family.id);
   }
 
-  // Create short-lived ephemeral key for PaymentSheet
-  const ekRes = await stripeRequest('ephemeral_keys', stripeKey, connectedAccountId, {
+  // Create short-lived ephemeral key on the PLATFORM account for PaymentSheet
+  const ekRes = await stripeRequest('ephemeral_keys', stripeKey, {
     method: 'POST',
     params: new URLSearchParams({ customer: customerId }),
   });
@@ -270,7 +276,6 @@ export async function POST(req: NextRequest) {
       const piLookup = await stripeRequest(
         `payment_intents/${encodeURIComponent(existingIntent.stripe_payment_intent_id)}`,
         stripeKey,
-        existingIntent.stripe_account_id,
       );
       if (piLookup.ok && piLookup.data.client_secret && piLookup.data.status !== 'canceled') {
         return cors(
@@ -281,7 +286,8 @@ export async function POST(req: NextRequest) {
             client_secret: piLookup.data.client_secret,
             customer_id: customerId,
             ephemeral_key_secret: ephemeralKeySecret,
-            connected_account_id: existingIntent.stripe_account_id,
+            connected_account_id: null,
+            destination_account_id: existingIntent.stripe_account_id,
             publishable_key: publishableKey,
             amount_cents: existingIntent.amount_cents,
             event_name: event.name,
@@ -292,7 +298,11 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // 8. Create new PaymentIntent on connected Stripe account
+  // 8. Create Platform Destination Charge PaymentIntent with Option A blended fees
+  const feeConfig = await loadTenantProcessingFeeConfig(supabase, family.tenant_id);
+  const applicationFeeCents = calculateOneOffApplicationFeeCents(event.price_cents, feeConfig);
+  const statementSuffix = buildStatementDescriptorSuffix(location.name);
+
   const checkoutIntentId = randomUUID();
   const piParams = new URLSearchParams({
     amount: String(event.price_cents),
@@ -300,6 +310,9 @@ export async function POST(req: NextRequest) {
     customer: customerId,
     'payment_method_types[]': 'card',
     description: `${event.name} (${kid.first_name})`,
+    application_fee_amount: String(applicationFeeCents),
+    on_behalf_of: connectedAccountId,
+    'transfer_data[destination]': connectedAccountId,
     'metadata[type]': 'camp_purchase',
     'metadata[checkout_intent_id]': checkoutIntentId,
     'metadata[camp_event_id]': event.id,
@@ -309,11 +322,14 @@ export async function POST(req: NextRequest) {
     'metadata[location_id]': event.location_id,
     'metadata[revenue_category]': 'camp',
   });
+  if (statementSuffix) {
+    piParams.set('statement_descriptor_suffix', statementSuffix);
+  }
   if (family.parent_email) {
     piParams.set('receipt_email', family.parent_email);
   }
 
-  const piRes = await stripeRequest('payment_intents', stripeKey, connectedAccountId, {
+  const piRes = await stripeRequest('payment_intents', stripeKey, {
     method: 'POST',
     params: piParams,
     idempotencyKey: `camp-pi-${idempotencyKey}`,
@@ -353,7 +369,8 @@ export async function POST(req: NextRequest) {
       client_secret: clientSecret,
       customer_id: customerId,
       ephemeral_key_secret: ephemeralKeySecret,
-      connected_account_id: connectedAccountId,
+      connected_account_id: null,
+      destination_account_id: connectedAccountId,
       publishable_key: publishableKey,
       amount_cents: event.price_cents,
       event_name: event.name,

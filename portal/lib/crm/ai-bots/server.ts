@@ -1,7 +1,7 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { connectionCredential } from '@/lib/crm/connections';
-import { buildEmailSender } from '@/lib/email';
+import { buildEmailSender, resolveEmailBranding } from '@/lib/email';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { TwilioSmsChannel } from './channels/sms-twilio';
 import { TestChannel } from './channels/test-channel';
@@ -72,6 +72,11 @@ export function createAlertEmailSender(env: NodeJS.ProcessEnv = process.env): Se
     });
     return { ok: response.ok };
   };
+}
+
+/** Resolve the current HQ email theme and network logo for spend alert emails. */
+export async function resolveAlertEmailBranding() {
+  return resolveEmailBranding(createServiceClient(), { fallbackBusinessName: 'AI Bots' });
 }
 
 /** Enough to store an inbound text; needs no model key. */

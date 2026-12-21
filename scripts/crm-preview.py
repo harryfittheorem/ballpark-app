@@ -30,6 +30,7 @@ CALENDAR_UPGRADES = [
     ('20261129000005_crm_lead_resource_buffers.sql', "to_regprocedure('public.is_scheduling_resource_free_without_lead_buffers(uuid,uuid,text,timestamptz,timestamptz,uuid,uuid)')"),
     ('20261129000006_crm_calendar_configuration_lock.sql', "obj_description('public.crm_lead_execute(text,jsonb,text)'::regprocedure,'pg_proc')"),
     ('20261129000007_crm_lead_management_duration.sql', "obj_description('public.crm_lead_summary(uuid)'::regprocedure,'pg_proc')"),
+    ('20270104000000_coachless_lead_calendars.sql', "obj_description('public.crm_calendar_save(uuid,jsonb)'::regprocedure,'pg_proc')"),
 ]
 
 def run(*args, **kwargs):
@@ -162,6 +163,33 @@ def start():
     ]:
         if marker is None or sql(f"SELECT {marker} IS NOT NULL;").strip() == 'f':
             sql((ROOT/'supabase/migrations'/name).read_text())
+    # Coachless calendars wrap the booking roster helper. The isolated fixture
+    # does not install the staff check-in migrations, so provide the renamed
+    # helper before 20270104 creates the lead-aware wrapper.
+    if sql("SELECT to_regprocedure('public.get_bookings_staff_checkin_roster(timestamptz,timestamptz)') IS NOT NULL;").strip() == 'f':
+        if sql("SELECT to_regprocedure('public.get_staff_checkin_roster(timestamptz,timestamptz)') IS NOT NULL;").strip() == 't':
+            sql("ALTER FUNCTION public.get_staff_checkin_roster(timestamptz,timestamptz) RENAME TO get_bookings_staff_checkin_roster;")
+        else:
+            sql("""CREATE FUNCTION public.get_bookings_staff_checkin_roster(p_start timestamptz, p_end timestamptz)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $$
+  SELECT '[]'::jsonb;
+$$;""")
+    if sql("SELECT to_regclass('public.camp_events') IS NOT NULL;").strip() == 'f':
+        sql("""CREATE TABLE public.camp_events (
+  id uuid PRIMARY KEY,
+  offering_category text,
+  name text
+);
+CREATE TABLE public.camp_event_days (
+  id uuid PRIMARY KEY,
+  event_id uuid,
+  day_number integer,
+  cage_number integer
+);
+CREATE TABLE public.camp_roster_entries (
+  booking_id uuid,
+  day_id uuid
+);""")
     upgrade_calendars()
     upgrade_calling()
     # Private-only feature schema. Intentionally excluded from shared auto-push.

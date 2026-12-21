@@ -87,9 +87,11 @@ interface KPICardProps {
 const metricDescriptions: Record<string, string> = {
   'MRR': 'Monthly recurring revenue. Reporting period: current calendar month as of today. When Stripe is connected, this comes live from active Stripe subscriptions (EFT members only). When not connected, it is calculated from the most recent billing events in the database. Not a bank payout, cash balance, or guarantee of future collections.',
   'Collected Today': 'Recorded paid payments processed today. Click to inspect today’s transactions in Billing.',
-  'Collected (MTD)': 'Recorded collections since the start of the current month. Open transaction history to inspect individual payments.',
+  'Collected (MTD)': 'Gross recorded paid payments collected since the start of the current calendar month. Click to open the Collected Payments drawer.',
+  'Refunded (MTD)': 'Total full and partial refunds recorded since the start of the current calendar month. Click to open the Refunded Transactions drawer.',
+  'Net Collected (MTD)': 'Net collections for the current calendar month: Gross Collected (MTD) minus Refunds (MTD) and Active or Lost Disputes (MTD). Won disputes are excluded. Click to open the reconciliation breakdown.',
   'Auto-Pay Rate': 'Percentage of scheduled EFT (auto-pay) charges that collected successfully this month. Calculated as: successful charges ÷ total attempted charges × 100. A failed charge that is retried counts each attempt separately. Does not include one-time card charges or pack purchases.',
-  'Past Due': 'Outstanding failed payments in the existing billing report. Open Failed Payments to review available recovery actions.',
+  'Past Due': 'Outstanding failed and overdue payment balances awaiting recovery. Click to open the Outstanding Payments drawer.',
   'Revenue Today': 'Scheduled base value of confirmed and completed sessions today, not cash collected today.',
   "Today's Sessions": "Bookings scheduled for today, including cancelled sessions and no-shows. Open the schedule for each booking's status.",
   'Active Members': 'Current active membership summary for this view; Today counts distinct families with active memberships.',
@@ -608,6 +610,7 @@ export function OOverlay({ open = true, children, zIndex = 200, variant = 'modal
   variant?: 'modal' | 'drawer';
   onClick?: React.MouseEventHandler<HTMLDivElement>;
   role?: string;
+  'aria-hidden'?: boolean | 'true' | 'false';
   'aria-modal'?: boolean | 'true' | 'false';
   'aria-label'?: string;
   'aria-labelledby'?: string;

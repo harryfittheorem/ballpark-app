@@ -1,15 +1,21 @@
 import { useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
-import { Phone, Send } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { Phone, Send, Star } from 'lucide-react-native';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { OwnerTabParamList } from '@/navigation/types';
-import { newLeadThread, unrepliedThreads } from '@/owner/logic';
+import { filterThreads, newLeadThread, unrepliedSections, unrepliedThreads, type MessageFilter, type MessageSort } from '@/owner/logic';
+import { draftSuggestedReply } from '@/owner/suggestedReply';
+import type { MessageThread } from '@/owner/types';
 import { useOwner } from '@/owner/workspace';
-import { ownerBright, ownerHit } from '@/theme/ownerBright';
+import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
+import { ThemeToggle } from '@/theme/ownerTheme';
+
+import { CallSheet } from './CallSheet';
 import { Avatar, Notice, OwnerPage, useOwnerFrame } from './chrome';
 
 type Mode = 'unreplied' | 'all' | 'announce';
@@ -24,6 +30,37 @@ function bannerQuote(text: string): string {
   return `${word}…`;
 }
 
+function ThreadRow({
+  thread,
+  starred,
+  onOpen,
+  onStar,
+  onCall,
+}: {
+  thread: MessageThread;
+  starred: boolean;
+  onOpen: () => void;
+  onStar: () => void;
+  onCall: () => void;
+}) {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
+  return (
+    <View testID={`next-${thread.id}`} style={styles.nextRow}>
+      <Pressable onPress={onOpen} style={styles.threadCopy} accessibilityRole="button">
+        <Text style={styles.threadName}>{thread.name}</Text>
+        <Text style={styles.threadMeta} numberOfLines={1}>{thread.messages[thread.messages.length - 1]?.text}</Text>
+      </Pressable>
+      <Pressable testID={`star-${thread.id}`} accessibilityRole="button" accessibilityLabel={starred ? 'Unstar' : 'Star'} onPress={onStar}>
+        <Star color={starred ? ownerBright.gold : ownerBright.muted} size={16} fill={starred ? ownerBright.gold : 'transparent'} />
+      </Pressable>
+      <Pressable testID={`call-${thread.id}`} accessibilityRole="button" accessibilityLabel={`Call ${thread.name}`} onPress={onCall}>
+        <Phone color={ownerBright.success} size={16} />
+      </Pressable>
+    </View>
+  );
+}
+
 const CHIPS = [
   { id: 'eval', label: 'Send Eval Link', text: 'Here’s the link to book a Saturday hitting eval. Reply with a time that works.' },
   { id: 'book', label: 'Book Session', text: 'I can book that session. What day and time works?' },
@@ -31,22 +68,45 @@ const CHIPS = [
 ];
 
 export default function MessagesScreen() {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   const owner = useOwner();
   const frame = useOwnerFrame();
   const route = useRoute<RouteProp<OwnerTabParamList, 'Messages'>>();
-  const [mode, setMode] = useState<Mode>('unreplied');
+  const [mode, setMode] = useState<Mode>('all');
   const [activeId, setActiveId] = useState(route.params?.threadId ?? owner.state.threads[0]?.id ?? '');
   const [draft, setDraft] = useState('');
   const [announceTitle, setAnnounceTitle] = useState('This week at the gym');
   const [announceBody, setAnnounceBody] = useState('');
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<MessageFilter>(route.params?.filter === 'unread' ? 'unread' : 'recent');
+  const [sort, setSort] = useState<MessageSort>('recent');
+  const [stars, setStars] = useState<Record<string, boolean>>({});
+  const [callIntent, setCallIntent] = useState('');
+  const [callThread, setCallThread] = useState<MessageThread | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestError, setSuggestError] = useState<string | null>(null);
   const lead = newLeadThread(owner.state);
-  const queue = mode === 'all' ? owner.state.threads : unrepliedThreads(owner.state);
-  const active = owner.state.threads.find((thread) => thread.id === activeId) ?? queue[0] ?? null;
-  const next = unrepliedThreads(owner.state).filter((thread) => thread.id !== active?.id);
-
+  const starredThreads = useMemo(
+    () => owner.state.threads.map((thread) => ({ ...thread, starred: stars[thread.id] ?? thread.starred })),
+    [owner.state.threads, stars],
+  );
+  const queue = filterThreads(
+    mode === 'all' ? starredThreads : starredThreads.filter((thread) => thread.unreplied),
+    query,
+    filter === 'recent' ? 'all' : filter,
+    sort,
+  );
+  const active = starredThreads.find((thread) => thread.id === activeId) ?? queue[0] ?? null;
+  const sections = unrepliedSections(queue);
   useEffect(() => {
     if (route.params?.threadId) setActiveId(route.params.threadId);
-  }, [route.params?.threadId]);
+    if (route.params?.filter === 'unread') {
+      setFilter('unread');
+      setMode('all');
+    }
+    if (route.params?.draft) setDraft(route.params.draft);
+  }, [route.params?.threadId, route.params?.filter, route.params?.draft]);
 
   return (
     <OwnerPage testID="messages-screen">
@@ -66,7 +126,33 @@ export default function MessagesScreen() {
               </Pressable>
             </View>
           ) : null}
-          <Text style={styles.title}>Messages</Text>
+          <View style={styles.titleRow}>
+            <Text style={styles.title}>Messages</Text>
+            <ThemeToggle />
+          </View>
+          <TextInput
+            testID="messages-search"
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search a person"
+            placeholderTextColor={ownerBright.muted}
+            style={styles.search}
+            autoCorrect={false}
+          />
+          <View style={styles.switcher}>
+            {([
+              ['recent', 'Recent'],
+              ['unread', 'Unread'],
+              ['starred', 'Starred'],
+            ] as const).map(([id, label]) => (
+              <Pressable key={id} testID={`filter-${id}`} onPress={() => setFilter(id)} style={[styles.mode, filter === id && styles.modeOn]}>
+                <Text style={[styles.modeText, filter === id && styles.modeTextOn]}>{label}</Text>
+              </Pressable>
+            ))}
+            <Pressable testID="sort-name" onPress={() => setSort((value) => (value === 'name' ? 'recent' : 'name'))} style={[styles.mode, sort === 'name' && styles.modeOn]}>
+              <Text style={[styles.modeText, sort === 'name' && styles.modeTextOn]}>Sort A–Z</Text>
+            </Pressable>
+          </View>
           <View style={styles.switcher}>
             <Pressable testID="mode-unreplied" onPress={() => setMode('unreplied')} style={[styles.mode, mode === 'unreplied' && styles.modeOn]}>
               <Text style={[styles.modeText, mode === 'unreplied' && styles.modeTextOn]}>Unreplied ({unrepliedThreads(owner.state).length})</Text>
@@ -135,12 +221,32 @@ export default function MessagesScreen() {
                 </View>
               ))}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+                <Pressable
+                  testID="suggest-reply"
+                  style={styles.chip}
+                  onPress={() => {
+                    setSuggesting(true);
+                    setSuggestError(null);
+                    void draftSuggestedReply({ thread: active, preview: owner.preview, state: owner.state }).then((result) => {
+                      setSuggesting(false);
+                      if (!result.ok) {
+                        setSuggestError(result.error);
+                        return;
+                      }
+                      setDraft(result.text);
+                    });
+                  }}
+                >
+                  <Text style={styles.chipText}>{suggesting ? 'Drafting…' : 'Suggest reply'}</Text>
+                </Pressable>
                 {CHIPS.map((chip) => (
                   <Pressable key={chip.id} testID={`chip-${chip.id}`} style={styles.chip} onPress={() => setDraft(chip.text)}>
                     <Text style={styles.chipText}>{chip.label}</Text>
                   </Pressable>
                 ))}
               </ScrollView>
+              {suggestError ? <Text testID="suggest-reply-error" style={styles.retry}>{suggestError}</Text> : null}
+              <Text testID="suggest-reply-note" style={styles.threadMeta}>Suggested replies stay in the box until you press Send.</Text>
               <View style={styles.composer}>
                 <TextInput
                   testID="message-input"
@@ -150,7 +256,16 @@ export default function MessagesScreen() {
                   placeholderTextColor={ownerBright.muted}
                   style={styles.composerInput}
                 />
-                <Pressable testID="message-call" accessibilityRole="button" accessibilityLabel="Call" style={styles.round} onPress={() => setDraft((value) => value || 'Calling now.')}>
+                <Pressable
+                  testID="message-call"
+                  accessibilityRole="button"
+                  accessibilityLabel="Call"
+                  style={styles.round}
+                  onPress={() => {
+                    setCallIntent('in-app-call');
+                    setCallThread(active);
+                  }}
+                >
                   <Phone color={ownerBright.success} size={18} strokeWidth={2.2} />
                 </Pressable>
                 <Pressable
@@ -170,28 +285,50 @@ export default function MessagesScreen() {
 
           {mode !== 'announce' ? (
             <View testID="next-unreplied">
-              <Text style={styles.nextLabel}>Next unreplied</Text>
-              <View style={styles.nextCard}>
-                {next.map((thread) => (
-                  <Pressable key={thread.id} testID={`next-${thread.id}`} style={styles.nextRow} onPress={() => setActiveId(thread.id)}>
-                    <Avatar initials={thread.initials} />
-                    <View style={styles.threadCopy}>
-                      <Text style={styles.threadName}>{thread.name}</Text>
-                      <Text style={styles.threadMeta} numberOfLines={1}>{thread.messages[thread.messages.length - 1]?.text}</Text>
-                    </View>
-                    <Text style={styles.threadMeta}>{thread.atLabel}</Text>
-                  </Pressable>
-                ))}
-              </View>
+              <Text style={styles.nextLabel}>Unreplied · {unrepliedThreads(owner.state).length} total, none hidden</Text>
+              {([
+                ['priorities', 'Priorities', sections.priorities],
+                ['callbacks', 'Callbacks', sections.callbacks],
+                ['rest', 'Unreplied', sections.unreplied],
+              ] as const).map(([id, label, rows]) => (
+                <View key={id} testID={`unreplied-${id}`}>
+                  <Text style={styles.sectionLabel}>{label} ({rows.length})</Text>
+                  {rows.map((thread) => (
+                    <ThreadRow
+                      key={thread.id}
+                      thread={thread}
+                      starred={!!stars[thread.id]}
+                      onOpen={() => setActiveId(thread.id)}
+                      onStar={() => setStars((current) => ({ ...current, [thread.id]: !current[thread.id] }))}
+                      onCall={() => {
+                        setCallIntent('in-app-call');
+                        setCallThread(thread);
+                      }}
+                    />
+                  ))}
+                  {!rows.length ? <Text style={styles.empty}>None in {label.toLowerCase()}.</Text> : null}
+                </View>
+              ))}
             </View>
           ) : null}
+
+          <CallSheet
+            visible={!!callThread}
+            thread={callThread}
+            name={callThread?.name ?? ''}
+            phone={callThread?.phone ?? ''}
+            onClose={() => setCallThread(null)}
+            onFollowUp={(text) => setDraft(text)}
+          />
+          <View testID="messages-call-intent" accessibilityLabel={callIntent} />
         </View>
       </ScrollView>
     </OwnerPage>
   );
 }
 
-const styles = StyleSheet.create({
+function makeStyles(ownerBright: OwnerPalette) {
+  return StyleSheet.create({
   scroll: { paddingBottom: 28 },
   banner: {
     marginHorizontal: 16,
@@ -207,7 +344,23 @@ const styles = StyleSheet.create({
   bannerKicker: { color: ownerBright.gold, fontFamily: fontFamilies.interSemiBold, fontSize: 12 },
   bannerTitle: { color: ownerBright.onInk, fontFamily: fontFamilies.interSemiBold, marginTop: 2 },
   bannerOpen: { color: ownerBright.onInk, fontFamily: fontFamilies.interBold },
-  title: { paddingHorizontal: 20, marginTop: 16, fontFamily: fontFamilies.interBold, fontSize: 34, color: ownerBright.ink },
+  titleRow: { paddingHorizontal: 20, marginTop: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  title: { fontFamily: fontFamilies.interBold, fontSize: 34, color: ownerBright.ink },
+  search: {
+    marginHorizontal: 16,
+    marginTop: 8,
+    minHeight: ownerHit.row,
+    borderRadius: 16,
+    backgroundColor: ownerBright.card,
+    paddingHorizontal: 14,
+    fontFamily: fontFamilies.interRegular,
+    fontSize: 16,
+    color: ownerBright.ink,
+  },
+  sectionLabel: { marginTop: 10, marginHorizontal: 16, fontFamily: fontFamilies.interSemiBold, color: ownerBright.secondary, fontSize: 13 },
+  reviews: { marginHorizontal: 16, marginTop: 16, padding: 14, borderRadius: 18, backgroundColor: ownerBright.card, gap: 6 },
+  reviewActions: { gap: 8, marginTop: 8 },
+  good: { fontFamily: fontFamilies.interMedium, color: ownerBright.success },
   switcher: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginTop: 12 },
   mode: { minHeight: ownerHit.min, paddingHorizontal: 14, borderRadius: 999, backgroundColor: ownerBright.quiet, justifyContent: 'center' },
   modeOn: { backgroundColor: ownerBright.card },
@@ -253,3 +406,4 @@ const styles = StyleSheet.create({
   send: { minHeight: ownerHit.primary, borderRadius: 14, backgroundColor: ownerBright.ink, alignItems: 'center', justifyContent: 'center' },
   sendText: { color: ownerBright.onInk, fontFamily: fontFamilies.interBold },
 });
+}

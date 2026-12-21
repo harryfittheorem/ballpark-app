@@ -578,7 +578,14 @@ test('saved-card POS, linked revenue, replay, receipt error and legacy resend',a
   Object.assign(db.tables,{pos_orders:[],pos_order_items:[],tenants:[{id:'tenant-1',name:'Fixture'}],payment_events:[]});
   db.tables.families.push({id:FAMILY,tenant_id:'tenant-1',primary_location_id:LOCATION,parent_email:to,stripe_connected_customer_id:'cus_fixture'});
   const sends=[];let charges=0, fail=false;
-  mocks['@/lib/email']={buildEmailSender:()=>({from:'shop@example.test'}),sendResendEmail:async mail=>{sends.push(mail);return fail?{ok:false,error:'Fixture declined email'}:{ok:true}}};
+  mocks['@/lib/email']={
+    buildEmailSender:()=>({from:'shop@example.test'}),
+    sendResendEmail:async mail=>{sends.push(mail);return fail?{ok:false,error:'Fixture declined email'}:{ok:true}},
+    resolveEmailBranding:async(_sb,opts={})=>({theme:'light',businessName:opts.businessNameOverride||opts.fallbackBusinessName||'Fixture',logoUrl:null,locationName:null,replyToEmail:opts.replyToEmailOverride||null}),
+    renderEmailLayout:(opts={})=>`<html><body><h1>${opts.heading||''}</h1></body></html>`,
+    escapeEmailHtml:(s)=>String(s),
+    getEmailPalette:()=>({accent:'#8a5f14',text:'#181614',textMuted:'#524e4a',textSubtle:'#57534e',border:'#ddd9ce'}),
+  };
   mocks['@/lib/pos/staffAuth']={requireStaffPosAuth:async()=>({ok:true,tenantId:'tenant-1',userId:'fixture'})};
   mocks['@/lib/pos/finalizeOrder']=fixtureModule('lib/pos/finalizeOrder.ts',mocks);
   const api=fixtureModule('app/api/owner/pos/create-intent/route.ts',mocks,async(url,opts)=>{
@@ -635,7 +642,14 @@ test('waiver handlers allow entitled owner/admin sessions, never coaches',async(
     mocks['@/lib/auth'].readAppRole=()=>role;
     mocks['next/cache']={revalidatePath:()=>{}};
     mocks['next/navigation']={redirect:()=>{throw Error('Denied')}};
-    mocks['@/lib/email']={buildEmailSender:()=>({}),sendResendEmail:async()=>{writes++;return {ok:true}}};
+    mocks['@/lib/email']={
+      buildEmailSender:()=>({}),
+      sendResendEmail:async()=>{writes++;return {ok:true}},
+      resolveEmailBranding:async(_sb,opts={})=>({theme:'light',businessName:opts.businessNameOverride||opts.fallbackBusinessName||'Fixture',logoUrl:null,locationName:null,replyToEmail:opts.replyToEmailOverride||null}),
+      renderEmailLayout:(opts={})=>`<html><body><h1>${opts.heading||''}</h1></body></html>`,
+      escapeEmailHtml:(s)=>String(s),
+      getEmailPalette:()=>({accent:'#8a5f14',text:'#181614',textMuted:'#524e4a',textSubtle:'#57534e',border:'#ddd9ce'}),
+    };
     db.client.rpc=async(name,args)=>{assert.equal(name,'publish_waiver_version');assert.equal(args.p_tenant_id,'tenant-1');writes++;return {data:[{new_version:4}]}};
     const api=fixtureModule('app/admin/waivers/actions.ts',mocks);
     const form=new FormData();form.set('body_text','Example release');

@@ -51,6 +51,35 @@ export async function checked(query: PromiseLike<{ data: any; error: any }>) {
 export async function agreement(db: DB, membership: string, tenant: string): Promise<Merchant> {
   return rpc<Merchant>(db, 'billing_bind', { p_membership: membership, p_tenant: tenant });
 }
+
+// billing-safety.sql is approval-gated and is not on the shared database.
+// A missing billing_bind / billing_agreements object means destination charges
+// stay in use. A real bind failure, including legacy ownership, still throws.
+const MISSING_BILLING_SAFETY_SCHEMA =
+  /Could not find the function public\.billing_bind|Could not find the table 'public\.billing_(agreements|reconciliation|legacy_memberships|requests|obligations)'|billing_bind.*schema cache/i;
+
+export function missingBillingSafetySchema(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return MISSING_BILLING_SAFETY_SCHEMA.test(message);
+}
+
+export async function agreementIfSchemaReady(db: DB, membership: string, tenant: string): Promise<Merchant | null> {
+  try {
+    return await agreement(db, membership, tenant);
+  } catch (error) {
+    if (missingBillingSafetySchema(error)) return null;
+    throw error;
+  }
+}
+
+export async function familyMerchantIfSchemaReady(db: DB, family: string): Promise<Merchant | null> {
+  try {
+    return await familyMerchant(db, family);
+  } catch (error) {
+    if (missingBillingSafetySchema(error)) return null;
+    throw error;
+  }
+}
 export async function ready(stripe: Provider, account: string) {
   if (!account?.startsWith('acct_')) throw new Error('An originating merchant account is required');
   const a = await stripe(`accounts/${encodeURIComponent(account)}`);

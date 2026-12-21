@@ -46,6 +46,7 @@ const PLACEHOLDER_UPCOMING_BOOKINGS = 3;
 
 export default function CoachHomeScreen() {
   const navigation = useNavigation<Nav>();
+  const embeddedInOwner = navigation.getParent()?.getState()?.routeNames?.includes('FranchiseTools') ?? false;
   const { user, appRole, rawAppRole, session } = useAuth();
   const { firstName } = useCoach();
   const qc = useQueryClient();
@@ -137,6 +138,16 @@ export default function CoachHomeScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
+      {embeddedInOwner ? (
+        <TouchableOpacity
+          testID="franchise-back"
+          accessibilityRole="button"
+          onPress={() => navigation.getParent()?.goBack()}
+          style={styles.signOutBtn}
+        >
+          <Text style={styles.signOutText}>Back to Today</Text>
+        </TouchableOpacity>
+      ) : null}
       <CoachGreetingHeader firstName={firstName} appRole={appRole} />
 
       {/* Sub-tab pill bar */}

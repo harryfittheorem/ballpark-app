@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Input, Select, Textarea } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
@@ -22,6 +23,7 @@ import './player-videos.css';
 interface PlayerVideosLibraryProps {
   playerId: string;
   playerName: string;
+  sectionId?: string | null;
 }
 
 function formatDuration(seconds: number | null): string {
@@ -38,7 +40,7 @@ function formatDate(value: string | null, fallback: string): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-export function PlayerVideosLibrary({ playerId, playerName }: PlayerVideosLibraryProps) {
+export function PlayerVideosLibrary({ playerId, playerName, sectionId = 'player-videos' }: PlayerVideosLibraryProps) {
   const [videos, setVideos] = useState<PlayerVideoRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +52,9 @@ export function PlayerVideosLibrary({ playerId, playerName }: PlayerVideosLibrar
   const [editAngle, setEditAngle] = useState<CameraAngle>('side_view');
   const [editNotes, setEditNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<PlayerVideoRecord | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const deletingIdsRef = useRef<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     const response = await fetch(`/api/owner/players/${playerId}/videos`, { cache: 'no-store' });
@@ -110,20 +115,32 @@ export function PlayerVideosLibrary({ playerId, playerName }: PlayerVideosLibrar
     }
   }
 
-  async function removeClip(video: PlayerVideoRecord) {
-    if (!window.confirm(`Delete “${video.title}”? This cannot be undone.`)) return;
-    const response = await fetch(`/api/owner/players/${playerId}/videos/${video.id}`, { method: 'DELETE' });
-    const payload = await response.json().catch(() => ({})) as { error?: string };
-    if (!response.ok) {
-      setError(payload.error || 'Unable to delete clip.');
-      return;
+  async function confirmRemoveClip() {
+    const video = pendingDelete;
+    if (!video || deletingIdsRef.current.has(video.id)) return;
+    deletingIdsRef.current.add(video.id);
+    setDeletingId(video.id);
+    setError(null);
+    try {
+      const response = await fetch(`/api/owner/players/${playerId}/videos/${video.id}`, { method: 'DELETE' });
+      const payload = await response.json().catch(() => ({})) as { error?: string };
+      if (!response.ok) {
+        setError(payload.error || 'Unable to delete clip.');
+        return;
+      }
+      setPendingDelete(null);
+      setSelected((current) => current.filter((id) => id !== video.id));
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete clip.');
+    } finally {
+      deletingIdsRef.current.delete(video.id);
+      setDeletingId((current) => (current === video.id ? null : current));
     }
-    setSelected((current) => current.filter((id) => id !== video.id));
-    await load();
   }
 
   return (
-    <section id="player-videos" className="owner-history-section">
+    <section id={sectionId ?? undefined} className="owner-history-section">
       <div className="pv-library-toolbar">
         <div>
           <h2>Videos</h2>
@@ -131,7 +148,7 @@ export function PlayerVideosLibrary({ playerId, playerName }: PlayerVideosLibrar
         </div>
         <div className="pv-actions">
           <Button onClick={() => setUploadOpen(true)}>Upload Video</Button>
-          <Link className="ui-btn ui-btn--secondary" href={studioHref}>Open Side-by-Side Studio</Link>
+          <Link className="ui-btn ui-btn--secondary ui-btn--md" href={studioHref}>Open Side-by-Side Studio</Link>
         </div>
       </div>
       {error ? <p role="alert">{error}</p> : null}
@@ -166,7 +183,11 @@ export function PlayerVideosLibrary({ playerId, playerName }: PlayerVideosLibrar
                   </div>
                   <div className="pv-actions">
                     <Link href={`/owner/players/${playerId}/videos/studio?left=${video.id}`}>Analyze</Link>
-                    <button type="button" onClick={() => toggleSelect(video.id)}>
+                    <button
+                      type="button"
+                      aria-pressed={selected.includes(video.id)}
+                      onClick={() => toggleSelect(video.id)}
+                    >
                       {selected.includes(video.id) ? 'Selected' : 'Compare'}
                     </button>
                     <button type="button" onClick={() => {
@@ -176,7 +197,16 @@ export function PlayerVideosLibrary({ playerId, playerName }: PlayerVideosLibrar
                       setEditAngle(video.camera_angle);
                       setEditNotes(video.notes ?? '');
                     }}>Edit</button>
-                    <button type="button" onClick={() => { void removeClip(video); }}>Delete</button>
+                    <button
+                      type="button"
+                      disabled={deletingId === video.id}
+                      onClick={() => {
+                        if (deletingIdsRef.current.has(video.id)) return;
+                        setPendingDelete(video);
+                      }}
+                    >
+                      {deletingId === video.id ? 'Deleting…' : 'Delete'}
+                    </button>
                   </div>
                 </div>
               </article>
@@ -221,6 +251,18 @@ export function PlayerVideosLibrary({ playerId, playerName }: PlayerVideosLibrar
           <Textarea id="pv-edit-notes" label="Notes" optional value={editNotes} onChange={(event) => setEditNotes(event.target.value)} />
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        onClose={() => { if (!deletingId) setPendingDelete(null); }}
+        onConfirm={confirmRemoveClip}
+        title="Delete swing clip?"
+        description={pendingDelete ? `Delete “${pendingDelete.title}”?` : undefined}
+        warning="This permanently removes the clip and cannot be undone."
+        confirmLabel="Delete clip"
+        tone="danger"
+        loading={Boolean(deletingId)}
+      />
     </section>
   );
 }

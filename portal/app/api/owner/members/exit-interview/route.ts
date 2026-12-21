@@ -2,15 +2,31 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function POST(req: NextRequest) {
   try {
     const { user, tenantId } = await requireOwnerContext();
     const staffEmail = user.email;
-    const { membershipId, field, value } = await req.json() as { membershipId: string; field: 'exit_interview_requested' | 'waiver_authorized'; value: boolean };
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    }
+    const { membershipId, field, value } = body as Record<string, unknown>;
 
-    if (!membershipId) return NextResponse.json({ error: 'Missing membershipId' }, { status: 400 });
+    if (typeof membershipId !== 'string' || !UUID_RE.test(membershipId)) {
+      return NextResponse.json({ error: 'Invalid membershipId' }, { status: 400 });
+    }
     if (field !== 'exit_interview_requested' && field !== 'waiver_authorized') {
       return NextResponse.json({ error: 'Invalid field' }, { status: 400 });
+    }
+    if (typeof value !== 'boolean') {
+      return NextResponse.json({ error: 'value must be a boolean' }, { status: 400 });
     }
 
     const patch: Record<string, unknown> = { [field]: value };
@@ -21,8 +37,15 @@ export async function POST(req: NextRequest) {
     }
 
     const supabase = createServiceClient();
-    const { error } = await supabase.from('memberships').update(patch).eq('id', membershipId).eq('tenant_id', tenantId);
+    const { data: updated, error } = await supabase
+      .from('memberships')
+      .update(patch)
+      .eq('id', membershipId)
+      .eq('tenant_id', tenantId)
+      .select('id')
+      .maybeSingle();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (!updated) return NextResponse.json({ error: 'Membership not found' }, { status: 404 });
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Unknown error' }, { status: 500 });

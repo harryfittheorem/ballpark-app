@@ -18,7 +18,7 @@ const STRIPE_VERSION = '2024-06-20';
  * Body: { order_id: string, payment_intent_id?: string }
  */
 export async function POST(req: NextRequest) {
-  const auth = await requireStaffPosAuth();
+  const auth = await requireStaffPosAuth(req);
   if (!auth.ok) return auth.response;
 
   const stripeKey = process.env.STRIPE_SECRET_KEY;
@@ -77,18 +77,25 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Authoritatively verify PaymentIntent status on Stripe
-  const piRes = await fetch(
-    `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(piId)}?expand[]=latest_charge&expand[]=payment_method`,
-    {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${stripeKey}`,
-        'Stripe-Version': STRIPE_VERSION,
-        'Stripe-Account': order.stripe_account_id,
+  // Authoritatively verify PaymentIntent status on the PLATFORM account
+  // (Destination Charges), with legacy fallback to connected account if 404.
+  const fetchPi = (stripeAccount?: string) =>
+    fetch(
+      `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(piId)}?expand[]=latest_charge&expand[]=payment_method`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${stripeKey}`,
+          'Stripe-Version': STRIPE_VERSION,
+          ...(stripeAccount ? { 'Stripe-Account': stripeAccount } : {}),
+        },
       },
-    },
-  );
+    );
+
+  let piRes = await fetchPi();
+  if (piRes.status === 404 && order.stripe_account_id) {
+    piRes = await fetchPi(order.stripe_account_id);
+  }
   const piData = (await piRes.json()) as {
     id?: string;
     status?: string;

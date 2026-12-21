@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { getTenantName } from '@/lib/supabase/ownerQueries';
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import { buildEmailSender, resolveEmailBranding, sendResendEmail } from '@/lib/email';
 import {
   claimIdempotencyKey,
   completeIdempotencyKey,
@@ -126,6 +127,10 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   }
 
   const facilityName = tenantId ? await getTenantName(supabase, tenantId) : 'Your Training Facility';
+  const branding = await resolveEmailBranding(createServiceClient(), {
+    tenantId,
+    businessNameOverride: facilityName,
+  });
   const sender = buildEmailSender({ businessName: facilityName });
   const resendKey = process.env.RESEND_API_KEY;
   const batchId = crypto.randomUUID();
@@ -184,7 +189,10 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
       continue;
     }
 
-    const template = buildFollowUpEmailTemplate(category, recipient, facilityName);
+    const template = buildFollowUpEmailTemplate(category, recipient, facilityName, {
+      theme: branding.theme,
+      logoUrl: branding.logoUrl,
+    });
 
     if (!resendKey) {
       notConfigured = true;

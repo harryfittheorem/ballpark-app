@@ -13,6 +13,18 @@ export type CustomValue = { definition_id: string; subject_id: string; value: Cu
 export type CustomSnapshot = { definitions: CustomDefinition[]; folders: CustomFolder[]; values: CustomValue[]; manage: boolean };
 export const CUSTOM_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const customToken = (id: string) => `{{custom.${id}}}`;
+
+/** Normalize any human-entered key or label into a valid lowercase custom-field key (`^[a-z][a-z0-9_]{0,63}$`). */
+export function normalizeCustomKey(input: string): string {
+  const cleaned = String(input || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  if (!cleaned) return "";
+  const withPrefix = /^[a-z]/.test(cleaned) ? cleaned : `f_${cleaned}`;
+  return withPrefix.slice(0, 64);
+}
 export function assertResolvedCustomWording(...parts: string[]) {
   if (parts.some(part => /\{\{|\}\}/.test(part))) throw new Error("Unresolved merge references block sending. Review the custom-data preview; no message was sent.");
 }
@@ -43,11 +55,20 @@ export function validateCustomValue(def: CustomDefinition, value: unknown): asse
 }
 
 export function validateCustomDefinition(def: CustomDefinition) {
-  if (!CUSTOM_UUID.test(def.id) || !/^[a-z][a-z0-9_]{0,63}$/.test(def.key) ||
-    !def.label?.trim() || def.label.length > 120 || !CUSTOM_TYPES.includes(def.type) ||
-    !["contact", "opportunity", "location"].includes(def.scope) || !Number.isInteger(def.order) ||
-    Math.abs(def.order) > 100000 || typeof def.archived !== "boolean" ||
-    (def.folder_id !== null && !CUSTOM_UUID.test(def.folder_id))) throw new Error("Invalid custom definition");
+  if (!CUSTOM_UUID.test(def.id)) throw new Error("Invalid custom definition ID");
+  if (!def.label?.trim() || def.label.length > 120) {
+    throw new Error("Label is required and must be 120 characters or fewer");
+  }
+  if (!/^[a-z][a-z0-9_]{0,63}$/.test(def.key)) {
+    throw new Error(
+      "Immutable key must start with a lowercase letter and use only lowercase letters, numbers, and underscores (for example: test_link)",
+    );
+  }
+  if (!CUSTOM_TYPES.includes(def.type)) throw new Error("Invalid custom field type");
+  if (!["contact", "opportunity", "location"].includes(def.scope)) throw new Error("Invalid subject scope");
+  if (!Number.isInteger(def.order) || Math.abs(def.order) > 100000) throw new Error("Order must be a whole number");
+  if (typeof def.archived !== "boolean") throw new Error("Invalid archived flag");
+  if (def.folder_id !== null && !CUSTOM_UUID.test(def.folder_id)) throw new Error("Invalid folder selection");
   if (!Array.isArray(def.options) || def.options.length > 100 ||
     new Set(def.options.map(o => o.id)).size !== def.options.length ||
     def.options.some(o => !CUSTOM_UUID.test(o.id) || !o.label?.trim() || o.label.length > 120 || typeof o.archived !== "boolean") ||

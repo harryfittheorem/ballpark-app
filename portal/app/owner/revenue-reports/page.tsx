@@ -18,9 +18,13 @@ export default async function RevenueReportsPage({
   const today = formatDateInTimeZone(new Date(), REPORT_TIME_ZONE)!;
   const range = parseRevenueRange(params, today);
 
-  const [data, transactions] = await Promise.all([
+  const startIso = new Date(`${range.from}T00:00:00`).toISOString();
+  const endIso = new Date(new Date(`${range.to}T00:00:00`).getTime() + 86_400_000).toISOString();
+
+  const [data, transactions, periodAdjustments] = await Promise.all([
     getRevenueReportsData(supabase, tenantId, range),
     getRevenueTransactions(supabase, tenantId, range.from, range.to),
+    getPaymentAdjustments(supabase, tenantId, { startIso, endIso }),
   ]);
 
   const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -39,6 +43,7 @@ export default async function RevenueReportsPage({
       transactions={transactions}
       range={range}
       today={today}
+      periodSummary={{ gross, refunds, chargebacks, net }}
     />
   );
 }

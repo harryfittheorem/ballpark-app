@@ -26,10 +26,6 @@ type Props = {
   range: RevenueRange;
   today: string;
   periodSummary?: RevenuePeriodSummary;
-  startDate: string;
-  endDate: string;
-  defaultStart: string;
-  defaultEnd: string;
 };
 
 // ── Helpers ──────────────────────────────────────────────────────────────
@@ -106,7 +102,7 @@ function ProgramDonut({ programs, total }: { programs: Array<{ name: string; cou
 
 // ── Component ──────────────────────────────────────────────────────────────
 
-export function RevenueReportsContent({ data, transactions, range, today }: Props) {
+export function RevenueReportsContent({ data, transactions, range, today, periodSummary }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const { eftVsOtc, packages /* , monthly, programBreakdown, cohortRetention */ } = data;

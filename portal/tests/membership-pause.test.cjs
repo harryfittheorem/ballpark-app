@@ -267,7 +267,7 @@ function withSubscription() {
   db.tables.locations = [{ id: LOCATION, stripe_account_id: 'acct_location' }];
 }
 
-test('immediate EFT pause voids Stripe collection on the connected account until the resume date', async () => {
+test('immediate EFT pause voids Stripe collection on the platform account until the resume date', async () => {
   withSubscription();
   const r = await pauseDirect({ pauseStartDate: TODAY, expectedResumeDate: NEXT_WEEK });
   assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -275,7 +275,7 @@ test('immediate EFT pause voids Stripe collection on the connected account until
   const call = r.stripeCalls[0];
   assert.equal(call.url, 'https://api.stripe.com/v1/subscriptions/sub_123');
   assert.equal(call.init.method, 'POST');
-  assert.equal(call.init.headers['Stripe-Account'], 'acct_location');
+  assert.equal(call.init.headers['Stripe-Account'], undefined);
   const form = new URLSearchParams(call.init.body);
   assert.equal(form.get('pause_collection[behavior]'), 'void');
   assert.equal(form.get('pause_collection[resumes_at]'), String(Date.parse(`${NEXT_WEEK}T00:00:00Z`) / 1000));

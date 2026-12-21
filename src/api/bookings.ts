@@ -8,6 +8,7 @@
  */
 
 import { supabase } from '@/lib/supabase';
+import { locationDayBounds, zonedWallTimeToUtc } from '@/owner/dayBounds';
 import type { Tables, TablesInsert } from '@/types/database';
 import { uuidv4 } from '@/utils/uuid';
 
@@ -333,6 +334,11 @@ export type StaffBooking = {
   session_type_name: string | null;
   membership_status: string | null;
   pending_assignment_count: number;
+  is_lead?: boolean;
+  lead_appointment_id?: string | null;
+  crm_prospect_id?: string | null;
+  lead_parent_name?: string | null;
+  lead_athlete_name?: string | null;
 };
 
 /**
@@ -347,17 +353,31 @@ export type StaffBooking = {
  *
  * Cancelled rows are excluded. Sorted by `scheduled_start` ascending.
  */
-export async function getTodayStaffBookings(day?: string): Promise<StaffBooking[]> {
+export async function getTodayStaffBookings(day?: string, timeZone?: string): Promise<StaffBooking[]> {
   // Server contract applies tenant, location and instructor scope. Do not
   // filter unassigned facility lessons out on the client.
-  const start = day ? new Date(`${day}T00:00:00`) : new Date();
-  if (Number.isNaN(start.getTime())) throw new Error('Choose a valid roster date.');
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start); end.setDate(end.getDate() + 1);
+  const zone = timeZone || 'America/Chicago';
+  const bounds = day
+    ? (() => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('Choose a valid roster date.');
+      const start = zonedWallTimeToUtc(day, '00:00', zone);
+      const next = new Date(`${day}T00:00:00Z`);
+      next.setUTCDate(next.getUTCDate() + 1);
+      return { start, end: zonedWallTimeToUtc(next.toISOString().slice(0, 10), '00:00', zone) };
+    })()
+    : locationDayBounds(zone);
   const { data, error } = await (supabase as unknown as import('@supabase/supabase-js').SupabaseClient)
-    .rpc('get_staff_checkin_roster', { p_start: start.toISOString(), p_end: end.toISOString() });
+    .rpc('get_staff_checkin_roster', { p_start: bounds.start.toISOString(), p_end: bounds.end.toISOString() });
   if (error) throw error;
-  return (data ?? []) as StaffBooking[];
+  if (typeof data === 'string') {
+    try {
+      const parsed = JSON.parse(data) as unknown;
+      return Array.isArray(parsed) ? parsed as StaffBooking[] : [];
+    } catch {
+      return [];
+    }
+  }
+  return (Array.isArray(data) ? data : []) as StaffBooking[];
 }
 
 /**
