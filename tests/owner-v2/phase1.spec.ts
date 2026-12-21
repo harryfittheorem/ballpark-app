@@ -302,10 +302,8 @@ test.describe('messages', () => {
     await expect(page.getByTestId('thread-card').getByText('Couldn’t send')).toHaveCount(0);
     await expect(page.getByText('See you Saturday')).toBeVisible();
 
-    await page.getByTestId('messages-search').fill('Sam');
+    await expect(page.getByTestId('messages-search')).toHaveCount(0);
     await expect(page.getByTestId('next-sam')).toBeVisible();
-    await expect(page.getByTestId('next-jordan')).toHaveCount(0);
-    await page.getByTestId('messages-search').fill('');
     await page.getByTestId('call-sam').click();
     await expect(page.getByTestId('call-sheet')).toBeVisible();
     await expect(page.getByTestId('messages-call-intent')).toHaveAttribute('aria-label', 'in-app-call');

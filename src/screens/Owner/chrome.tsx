@@ -1,5 +1,5 @@
-import { ChevronLeft, Search } from 'lucide-react-native';
-import { useMemo, type ReactNode } from 'react';
+import { ChevronLeft, LogOut, Search, User } from 'lucide-react-native';
+import { useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Keyboard,
@@ -15,11 +15,16 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { signOut } from '@/api/auth';
+import { useOptionalAuth } from '@/hooks/useAuth';
 import { useKeyboardHeight } from '@/hooks/useKeyboardHeight';
+import { formatOwnerAccountEmail, formatOwnerRole } from '@/owner/account';
 import { OWNER_SCROLL_CLEARANCE } from '@/owner/money';
+import { useOwner } from '@/owner/workspace';
 import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
 import { ThemeToggle, useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
+import { errorMessage } from '@/utils/error';
 import { computeSheetKeyboardLayout } from '@/utils/sheetKeyboard';
 
 /** Extra room so the last card can scroll fully clear of the bottom tab bar. */
@@ -63,6 +68,104 @@ export function OwnerPage({
   );
 }
 
+export function AccountButton() {
+  const { palette, styles } = useChromeStyles();
+  const auth = useOptionalAuth();
+  const owner = useOwner();
+  const [open, setOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+
+  const email = formatOwnerAccountEmail(auth?.user?.email, owner.preview);
+  const roleLabel = formatOwnerRole(auth?.rawAppRole, owner.preview);
+  const locationName =
+    owner.today?.locationName
+    ?? owner.state.locations.find((loc) => loc.id === owner.state.locationId)?.name
+    ?? 'No location selected';
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    if (owner.preview && !auth?.session) {
+      setLogoutError('Preview mode has no active login session to sign out of.');
+      return;
+    }
+    setSigningOut(true);
+    setLogoutError(null);
+    try {
+      await signOut();
+      setOpen(false);
+    } catch (error) {
+      setLogoutError(errorMessage(error));
+    } finally {
+      setSigningOut(false);
+    }
+  };
+
+  return (
+    <>
+      <Pressable
+        testID="owner-account-button"
+        accessibilityRole="button"
+        accessibilityLabel="Account"
+        onPress={() => {
+          setLogoutError(null);
+          setOpen(true);
+        }}
+        style={styles.iconButton}
+      >
+        <User color={palette.ink} size={18} strokeWidth={2.2} />
+      </Pressable>
+      <Sheet
+        testID="owner-account-sheet"
+        visible={open}
+        title="Account"
+        onClose={() => {
+          if (!signingOut) setOpen(false);
+        }}
+      >
+        <View style={styles.accountRows}>
+          <View style={styles.accountRow}>
+            <Text style={styles.accountLabel}>Signed in as</Text>
+            <Text testID="owner-account-email" style={styles.accountValue} numberOfLines={1}>
+              {email}
+            </Text>
+          </View>
+          <View style={styles.accountRow}>
+            <Text style={styles.accountLabel}>Role</Text>
+            <Text testID="owner-account-role" style={styles.accountValue}>
+              {roleLabel}
+            </Text>
+          </View>
+          <View style={styles.accountRow}>
+            <Text style={styles.accountLabel}>Active location</Text>
+            <Text testID="owner-account-location" style={styles.accountValue} numberOfLines={1}>
+              {locationName}
+            </Text>
+          </View>
+        </View>
+        {logoutError ? (
+          <Text testID="owner-logout-error" style={styles.accountError}>
+            {logoutError}
+          </Text>
+        ) : null}
+        <Pressable
+          testID="owner-logout-button"
+          accessibilityRole="button"
+          accessibilityLabel="Log out"
+          disabled={signingOut}
+          onPress={() => { void handleSignOut(); }}
+          style={[styles.logoutButton, signingOut && styles.disabled]}
+        >
+          <LogOut color={palette.danger} size={18} strokeWidth={2.2} />
+          <Text style={styles.logoutButtonText}>
+            {signingOut ? 'Logging out…' : 'Log out'}
+          </Text>
+        </Pressable>
+      </Sheet>
+    </>
+  );
+}
+
 export function TopBar({
   onLocation,
   locationName,
@@ -92,6 +195,7 @@ export function TopBar({
       </Pressable>
       <View style={styles.topActions}>
         <ThemeToggle />
+        <AccountButton />
         {trailing ?? (
           <Pressable
             testID="today-search"
@@ -418,5 +522,54 @@ function makeStyles(ownerBright: OwnerPalette) {
       padding: 12,
     },
     noticeText: { fontFamily: fontFamilies.interMedium, color: ownerBright.ink, fontSize: 13, lineHeight: 18 },
+    accountRows: {
+      backgroundColor: ownerBright.canvas,
+      borderRadius: 18,
+      paddingHorizontal: 14,
+      paddingVertical: 4,
+      marginBottom: 14,
+    },
+    accountRow: {
+      minHeight: 48,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: ownerBright.hairline,
+    },
+    accountLabel: {
+      fontFamily: fontFamilies.interMedium,
+      fontSize: 13,
+      color: ownerBright.secondary,
+    },
+    accountValue: {
+      flex: 1,
+      textAlign: 'right',
+      fontFamily: fontFamilies.interSemiBold,
+      fontSize: 14,
+      color: ownerBright.ink,
+    },
+    accountError: {
+      fontFamily: fontFamilies.interMedium,
+      fontSize: 13,
+      color: ownerBright.danger,
+      marginBottom: 10,
+    },
+    logoutButton: {
+      minHeight: ownerHit.row,
+      borderRadius: 18,
+      backgroundColor: ownerBright.dangerBg,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      paddingHorizontal: 16,
+    },
+    logoutButtonText: {
+      fontFamily: fontFamilies.interBold,
+      fontSize: 15,
+      color: ownerBright.danger,
+    },
   });
 }

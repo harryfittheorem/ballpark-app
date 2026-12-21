@@ -13,8 +13,8 @@
 
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Video as VideoIcon, X } from 'lucide-react-native';
-import { useEffect, useMemo } from 'react';
+import { Calendar, Video as VideoIcon, X } from 'lucide-react-native';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -31,6 +31,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { createAssignment } from '@/api/assignments';
 import { Button } from '@/components/ui/Button';
+import { CalendarDatePickerSheet } from '@/components/ui/CalendarDatePickerSheet';
 import { useToast } from '@/components/ui';
 import { useCoach } from '@/hooks/useCoach';
 import { useStaffLocation } from '@/hooks/useStaffLocation';
@@ -41,6 +42,7 @@ import { CoachBackBar } from '@/screens/Coach/CoachBackBar';
 import { fontFamilies, fontSizes, radius, spacing } from '@/theme';
 import { type OwnerPalette } from '@/theme/ownerBright';
 import { useOwnerPalette } from '@/theme/ownerTheme';
+import { formatDisplayDate } from '@/utils/calendarDate';
 import { errorMessage } from '@/utils/error';
 
 type Nav = CoachInboxStackScreenProps<'CreateAssignment'>['navigation'];
@@ -82,6 +84,8 @@ export default function CreateAssignmentScreen() {
   const dueDate = draft?.dueDate ?? '';
   const points = draft?.points ?? String(DEFAULT_POINTS);
   const drillVideoId = draft?.drillVideoId ?? null;
+
+  const [calendarOpen, setCalendarOpen] = useState(false);
 
   const setTitle = (v: string) => setDraftPatch({ title: v });
   const setDescription = (v: string) => setDraftPatch({ description: v });
@@ -218,8 +222,32 @@ export default function CreateAssignmentScreen() {
           <Text style={styles.fieldLabel}>Estimated minutes</Text>
           <TextInput value={duration} onChangeText={setDuration} keyboardType="number-pad" placeholder="15" placeholderTextColor={palette.muted} style={styles.field} />
           {durationError ? <Text style={styles.fieldError}>{durationError}</Text> : null}
-          <Text style={styles.fieldLabel}>Due date (YYYY-MM-DD)</Text>
-          <TextInput value={dueDate} onChangeText={setDueDate} placeholder="2026-05-12" placeholderTextColor={palette.muted} style={styles.field} keyboardType="numbers-and-punctuation" autoCapitalize="none" />
+          <Text style={styles.fieldLabel}>Due date (optional)</Text>
+          <View style={styles.dateRow}>
+            <Pressable
+              testID="assign-due-date-picker"
+              accessibilityRole="button"
+              accessibilityLabel="Pick due date"
+              onPress={() => setCalendarOpen(true)}
+              style={styles.datePickerBtn}
+            >
+              <Calendar size={18} color={palette.gold} strokeWidth={2.2} />
+              <Text style={dueDate ? styles.dateValue : styles.datePlaceholder}>
+                {dueDate ? (formatDisplayDate(dueDate) ?? dueDate) : 'Pick a date'}
+              </Text>
+            </Pressable>
+            {dueDate ? (
+              <Pressable
+                testID="assign-due-date-clear"
+                accessibilityRole="button"
+                accessibilityLabel="Clear due date"
+                onPress={() => setDueDate('')}
+                style={styles.dateClearBtn}
+              >
+                <X size={16} color={palette.secondary} />
+              </Pressable>
+            ) : null}
+          </View>
           {dueError ? <Text style={styles.fieldError}>{dueError}</Text> : null}
           <Text style={styles.fieldLabel}>Points reward</Text>
           <TextInput value={points} onChangeText={setPoints} keyboardType="number-pad" placeholderTextColor={palette.muted} style={styles.field} />
@@ -278,6 +306,13 @@ export default function CreateAssignmentScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      <CalendarDatePickerSheet
+        visible={calendarOpen}
+        value={dueDate}
+        title="Pick due date"
+        onSelect={setDueDate}
+        onClose={() => setCalendarOpen(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -319,6 +354,43 @@ function makeStyles(palette: OwnerPalette) {
       color: palette.ink,
     },
     fieldMulti: { minHeight: 88, paddingTop: 12, textAlignVertical: 'top' },
+    dateRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    datePickerBtn: {
+      flex: 1,
+      minHeight: 48,
+      borderRadius: 14,
+      backgroundColor: palette.card,
+      borderWidth: 1,
+      borderColor: palette.hairline,
+      paddingHorizontal: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    dateValue: {
+      fontFamily: fontFamilies.interSemiBold,
+      fontSize: 16,
+      color: palette.ink,
+    },
+    datePlaceholder: {
+      fontFamily: fontFamilies.interRegular,
+      fontSize: 16,
+      color: palette.muted,
+    },
+    dateClearBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: 14,
+      backgroundColor: palette.quiet,
+      borderWidth: 1,
+      borderColor: palette.hairline,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     fieldError: {
       color: palette.danger,
       fontFamily: fontFamilies.interMedium,

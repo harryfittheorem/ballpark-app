@@ -32,6 +32,7 @@ import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
 import { BackHeader, Card, OwnerPage, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
+import { BookSessionSheet } from './BookSessionSheet';
 import { PrimaryButton, QuietButton } from './moneyUi';
 import { CardFields } from './CardFields';
 import { SignaturePad, SignaturePreview } from './SignaturePad';
@@ -55,6 +56,8 @@ export default function NewMemberScreen() {
   const [cardOpen, setCardOpen] = useState(false);
   const [submittingCard, setSubmittingCard] = useState(false);
   const [sendingLink, setSendingLink] = useState<'card-link' | 'text-link' | null>(null);
+  const [bookSessionOpen, setBookSessionOpen] = useState(false);
+  const [bookingMemberId, setBookingMemberId] = useState<string | null>(null);
   const [lastMethod, setLastMethod] = useState<PayMethod | 'later'>('card');
   const [pan, setPan] = useState('');
   const [exp, setExp] = useState('');
@@ -663,22 +666,54 @@ export default function NewMemberScreen() {
       </Sheet>
 
       <Sheet testID="book-prompt" visible={form.bookOpen} title="Book the first session" onClose={() => owner.closeBookPrompt()}>
-        <Text style={styles.kicker}>Membership is active. Pick a time that is already on today’s floor.</Text>
-        {(owner.today?.sessions ?? []).filter((session) => !session.cancelled).map((session) => (
-          <Pressable
-            key={session.id}
-            testID={`book-first-${session.id}`}
-            style={styles.planOption}
-            onPress={() => {
-              if (form.memberId) owner.bookMember(session.id, form.memberId);
-              owner.closeBookPrompt();
-            }}
-          >
-            <Text style={styles.planName}>{session.title}</Text>
-          </Pressable>
-        ))}
-        {(owner.today?.sessions ?? []).length === 0 ? <Text style={styles.kicker}>No sessions are on the floor yet.</Text> : null}
+        {(() => {
+          const todaySessions = (owner.today?.sessions ?? []).filter((session) => !session.cancelled);
+          return (
+            <>
+              <Text style={styles.kicker}>
+                {todaySessions.length > 0
+                  ? 'Membership is active. Tap a session on today’s floor, or pick any session type, day, coach, and time.'
+                  : 'Membership is active. No sessions are on today’s floor yet — pick a session type, day, coach, and time below.'}
+              </Text>
+              {todaySessions.map((session) => (
+                <Pressable
+                  key={session.id}
+                  testID={`book-first-${session.id}`}
+                  style={styles.planOption}
+                  onPress={() => {
+                    if (form.memberId) owner.bookMember(session.id, form.memberId);
+                    owner.closeBookPrompt();
+                  }}
+                >
+                  <Text style={styles.planName}>{session.title}</Text>
+                </Pressable>
+              ))}
+              <View style={styles.spacer} />
+              <PrimaryButton
+                testID="book-prompt-pick-session"
+                label="Pick a session & time"
+                onPress={() => {
+                  setBookingMemberId(form.memberId);
+                  owner.closeBookPrompt();
+                  setBookSessionOpen(true);
+                }}
+              />
+              <View style={styles.spacer} />
+              <QuietButton
+                testID="book-prompt-later"
+                label="Not now"
+                onPress={() => owner.closeBookPrompt()}
+              />
+            </>
+          );
+        })()}
       </Sheet>
+
+      <BookSessionSheet
+        visible={bookSessionOpen}
+        member={(bookingMemberId ?? form.memberId) ? owner.member((bookingMemberId ?? form.memberId)!) : null}
+        onClose={() => setBookSessionOpen(false)}
+      />
     </OwnerPage>
   );
 }

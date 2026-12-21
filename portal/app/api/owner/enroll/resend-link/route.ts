@@ -137,14 +137,14 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   const [{ data: tenantRow }, { data: locationRow }] = await Promise.all([
     serviceClient.from('tenants').select('name').eq('id', tenantId).maybeSingle(),
     fam.primary_location_id
-      ? serviceClient.from('locations').select('name, reply_to_email').eq('id', fam.primary_location_id).maybeSingle()
+      ? serviceClient.from('locations').select('name, email').eq('id', fam.primary_location_id).maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
 
   const businessName = (locationRow as { name?: string } | null)?.name
     || (tenantRow as { name?: string } | null)?.name
     || 'Infinite Hitting';
-  const replyToEmail = (locationRow as { reply_to_email?: string | null } | null)?.reply_to_email ?? null;
+  const replyToEmail = (locationRow as { email?: string | null } | null)?.email ?? null;
   const kidFullName = [kid.first_name, kid.last_name].filter(Boolean).join(' ');
   const amountLabel = `$${((mem.amount_cents ?? 0) / 100).toFixed(2)}${mem.plan_type === 'eft' ? '/mo' : ' one-time'}`;
   const resumePath = `/owner/enroll?resume=${encodeURIComponent(membershipId)}`;

@@ -16,7 +16,7 @@ import { fontFamilies } from '@/theme';
 
 import { ThemeToggle } from '@/theme/ownerTheme';
 
-import { Avatar, Notice, OwnerPage, Sheet, useOwnerFrame } from './chrome';
+import { AccountButton, Avatar, Notice, OwnerPage, Sheet, useOwnerFrame } from './chrome';
 import { PrimaryButton } from './moneyUi';
 
 const FILTERS: { id: PeopleFilter; label: string }[] = [
@@ -127,6 +127,7 @@ export default function PeopleScreen() {
             <Text style={styles.title}>People</Text>
             <View style={styles.titleActions}>
               <ThemeToggle />
+              <AccountButton />
               <Pressable testID="people-add" accessibilityRole="button" onPress={() => setAddOpen(true)} style={styles.add}>
                 <Text style={styles.addText}>Add</Text>
               </Pressable>

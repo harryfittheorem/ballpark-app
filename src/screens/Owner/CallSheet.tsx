@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { loadCallRecap, type CallRecap } from '@/owner/callRecap';
-import { CALL_SHEET_HELP } from '@/owner/callCopy';
+import { CALL_SHEET_HELP, formatCallingHelp } from '@/owner/callCopy';
 import { liveStartCall } from '@/owner/live';
 import { portalSend } from '@/owner/moneyLive';
 import { errorMessage } from '@/utils/error';
@@ -15,17 +15,6 @@ import { Sheet } from './chrome';
 import { PrimaryButton, QuietButton } from './moneyUi';
 
 const CALL_TIMEOUT_MS = 10_000;
-
-function callingHelp(message: string): string {
-  const lower = message.toLowerCase();
-  if (lower.includes('handset') || lower.includes('staff phone') || lower.includes('your phone')) {
-    return `${message} Add the staff handset in front-desk calling settings, then try again.`;
-  }
-  if (lower.includes('twilio') || lower.includes('not connected') || lower.includes('calling')) {
-    return `${message} Check Twilio and the location calling setup on the front desk.`;
-  }
-  return message;
-}
 
 export function CallSheet({
   visible,
@@ -46,26 +35,81 @@ export function CallSheet({
   const palette = useOwnerPalette();
   const styles = useMemo(() => makeStyles(palette), [palette]);
   const [status, setStatus] = useState('Ready to call through the front desk.');
+  const [checking, setChecking] = useState(false);
+  const [phoneReady, setPhoneReady] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  const [callStarted, setCallStarted] = useState(false);
   const [callId, setCallId] = useState<string | null>(null);
   const [recap, setRecap] = useState<CallRecap | null>(null);
 
   useEffect(() => {
     if (!visible) {
       setStatus('Ready to call through the front desk.');
+      setChecking(false);
+      setPhoneReady(null);
       setBusy(false);
+      setCallStarted(false);
       setCallId(null);
       setRecap(null);
       return;
     }
     if (!thread) {
+      setPhoneReady(false);
       setStatus('Open this person’s conversation first so the call can be logged.');
       return;
     }
     if (!phone.trim()) {
+      setPhoneReady(false);
       setStatus('No phone number is on file for this person. Add a number before calling.');
+      return;
     }
-  }, [visible, thread, phone]);
+    if (owner.preview) {
+      setPhoneReady(true);
+      setStatus('Ready to call through the front desk.');
+      return;
+    }
+
+    let cancelled = false;
+    const locationId = owner.today?.locationId ?? owner.state.locationId;
+    setChecking(true);
+    setPhoneReady(null);
+    setStatus('Checking calling readiness…');
+
+    void portalSend(
+      'GET',
+      `/api/crm/calls?location_id=${encodeURIComponent(locationId)}&thread_id=${encodeURIComponent(thread.id)}`,
+      undefined,
+      CALL_TIMEOUT_MS,
+    ).then((result) => {
+      if (cancelled) return;
+      if (!result.ok) {
+        setPhoneReady(false);
+        setStatus(formatCallingHelp(result.message));
+        return;
+      }
+      const calling = result.json?.calling as {
+        methods?: { phone?: { ready?: boolean; reason?: string | null } };
+      } | undefined;
+      const phoneMethod = calling?.methods?.phone;
+      if (phoneMethod && phoneMethod.ready === false) {
+        setPhoneReady(false);
+        setStatus(formatCallingHelp(phoneMethod.reason || 'Calling is not ready for this contact.'));
+        return;
+      }
+      setPhoneReady(true);
+      setStatus('Ready to call through the front desk.');
+    }).catch((error) => {
+      if (cancelled) return;
+      setPhoneReady(false);
+      setStatus(formatCallingHelp(errorMessage(error)));
+    }).finally(() => {
+      if (!cancelled) setChecking(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, thread, phone, owner.preview, owner.today?.locationId, owner.state.locationId]);
 
   const start = async () => {
     if (!thread) {
@@ -76,8 +120,10 @@ export function CallSheet({
       setStatus('No phone number is on file for this person. Add a number before calling.');
       return;
     }
+    if (phoneReady === false) return;
     if (owner.preview) {
       setCallId(`preview-${thread.id}`);
+      setCallStarted(true);
       setStatus('Preview call started. No customer was called.');
       return;
     }
@@ -98,14 +144,15 @@ export function CallSheet({
         CALL_TIMEOUT_MS,
       );
       if (!result.ok) {
-        setStatus(callingHelp(result.message));
+        setStatus(formatCallingHelp(result.message));
         return;
       }
       const calling = result.json?.calling as { calls?: Array<{ id?: string }> } | undefined;
       setCallId(calling?.calls?.[0]?.id ?? null);
+      setCallStarted(true);
       setStatus(CALL_SHEET_HELP);
     } catch (error) {
-      setStatus(callingHelp(errorMessage(error)));
+      setStatus(formatCallingHelp(errorMessage(error)));
     } finally {
       setBusy(false);
     }
@@ -153,9 +200,18 @@ export function CallSheet({
         <>
           <Text testID="call-status" style={styles.status}>{status}</Text>
           <Text testID="call-help" style={styles.help}>{CALL_SHEET_HELP} After the call ends, the recap and follow-up draft appear here. Nothing is sent automatically.</Text>
-          <PrimaryButton testID="call-start" label={busy ? 'Starting…' : 'Start call'} disabled={busy} onPress={() => { void start(); }} />
+          <PrimaryButton
+            testID="call-start"
+            label={busy ? 'Starting…' : checking ? 'Checking…' : 'Start call'}
+            disabled={busy || checking || !thread || !phone.trim() || phoneReady === false}
+            onPress={() => { void start(); }}
+          />
           <View style={styles.gap} />
-          <QuietButton testID="call-done" label="Call ended" onPress={() => { void finish(); }} />
+          {callStarted ? (
+            <QuietButton testID="call-done" label="Call ended" onPress={() => { void finish(); }} />
+          ) : (
+            <QuietButton testID="call-close" label="Close" onPress={onClose} />
+          )}
         </>
       ) : (
         <View testID="call-recap">

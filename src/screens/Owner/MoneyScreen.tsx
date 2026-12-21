@@ -16,7 +16,7 @@ import { fontFamilies } from '@/theme';
 import { ThemeToggle } from '@/theme/ownerTheme';
 
 import { CardFields } from './CardFields';
-import { Card, Notice, OwnerPage, Pill, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
+import { AccountButton, Card, Notice, OwnerPage, Pill, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
 import { PrimaryButton, QuietButton, SectionHead, Segmented, SwitchToggle } from './moneyUi';
 
 type MoneyView = 'today' | 'week';
@@ -117,6 +117,7 @@ export default function MoneyScreen() {
       method,
       redeemRewards: Boolean(customer) && redeemRewards,
       splitOn: false,
+      error: null,
     });
   };
   const requireSale = (): boolean => {
@@ -141,7 +142,10 @@ export default function MoneyScreen() {
             <>
               <View style={styles.posHead}>
                 <Text testID="pos-title" style={styles.posTitle}>Front-Desk Quick Sale (POS)</Text>
-                <ThemeToggle />
+                <View style={styles.posActions}>
+                  <ThemeToggle />
+                  <AccountButton />
+                </View>
               </View>
               <Text style={styles.posHelp}>Ring up retail merchandise, drop-ins, and non-membership sales.</Text>
               <Notice text={owner.notice} onDismiss={owner.clearNotice} />
@@ -637,6 +641,7 @@ function makeStyles(ownerBright: OwnerPalette) {
   return StyleSheet.create({
   scroll: { paddingBottom: 8 },
   posHead: { paddingHorizontal: 20, paddingTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  posActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   posTitle: { flex: 1, fontFamily: fontFamilies.interBold, fontSize: 28, color: ownerBright.ink },
   posHelp: { paddingHorizontal: 20, marginBottom: 8, fontFamily: fontFamilies.interRegular, fontSize: 14, color: ownerBright.secondary },
   catRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, marginBottom: 8 },

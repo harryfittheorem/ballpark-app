@@ -17,7 +17,7 @@ import { fontFamilies } from '@/theme';
 import { ThemeToggle } from '@/theme/ownerTheme';
 
 import { CallSheet } from './CallSheet';
-import { Avatar, Notice, OwnerPage, useOwnerFrame } from './chrome';
+import { AccountButton, Avatar, Notice, OwnerPage, useOwnerFrame } from './chrome';
 import { NewMessageSheet } from './NewMessageSheet';
 
 type Mode = 'unreplied' | 'all' | 'announce';
@@ -93,7 +93,6 @@ export default function MessagesScreen() {
   const [draft, setDraft] = useState('');
   const [announceTitle, setAnnounceTitle] = useState('This week at the gym');
   const [announceBody, setAnnounceBody] = useState('');
-  const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<MessageFilter>(route.params?.filter === 'unread' ? 'unread' : 'recent');
   const [sort, setSort] = useState<MessageSort>('recent');
   const [stars, setStars] = useState<Record<string, boolean>>({});
@@ -110,7 +109,7 @@ export default function MessagesScreen() {
   );
   const queue = filterThreads(
     mode === 'all' ? starredThreads : starredThreads.filter((thread) => thread.unreplied),
-    query,
+    '',
     filter === 'recent' ? 'all' : filter,
     sort,
   );
@@ -175,17 +174,9 @@ export default function MessagesScreen() {
                 <Text style={styles.newBtnText}>New Message</Text>
               </Pressable>
               <ThemeToggle />
+              <AccountButton />
             </View>
           </View>
-          <TextInput
-            testID="messages-search"
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search a person"
-            placeholderTextColor={ownerBright.muted}
-            style={styles.search}
-            autoCorrect={false}
-          />
           <View style={styles.switcher}>
             {([
               ['recent', 'Recent'],

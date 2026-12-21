@@ -83,11 +83,16 @@ export default function TakePaymentScreen() {
     setSplitOpen(true);
   };
 
+  const openCardSheet = () => {
+    owner.patchCheckout({ error: null });
+    setCardOpen(true);
+  };
+
   useEffect(() => {
     if (owner.preview && owner.hydration !== 'fresh') return;
     const memberId = route.params?.memberId;
     if (memberId && owner.state.money.checkout.memberId !== memberId) {
-      owner.patchCheckout({ memberId, method: 'saved-card' });
+      owner.patchCheckout({ memberId, method: 'saved-card', error: null });
     }
     if (shot === 'split-pay' && owner.state.money.checkout.splitFirst !== 'cash') {
       owner.patchCheckout({
@@ -111,8 +116,8 @@ export default function TakePaymentScreen() {
       return;
     }
     if (method === 'saved-card' && !member?.cardLabel) {
-      setCardOpen(true);
       owner.patchCheckout({ method: 'card', error: null });
+      setCardOpen(true);
       return;
     }
     owner.patchCheckout({ method, error: null });
@@ -331,7 +336,7 @@ export default function TakePaymentScreen() {
                   return;
                 }
                 if (checkout.method === 'card' || (checkout.method === 'saved-card' && !member?.cardLabel)) {
-                  setCardOpen(true);
+                  openCardSheet();
                   return;
                 }
                 charge(checkout.method ?? (member?.cardLabel ? 'saved-card' : 'card'));
@@ -355,9 +360,9 @@ export default function TakePaymentScreen() {
               <QuietButton testID="charge-retry" label="Retry" onPress={() => charge(checkout.method ?? 'saved-card', checkout.method === 'card' ? { pan, exp, cvc } : undefined)} />
             ) : null}
             <View style={styles.methods}>
-              <QuietButton testID="method-saved" style={styles.methodWide} label={member?.cardLabel ?? 'Saved card'} disabled={!member?.cardLabel} onPress={() => owner.patchCheckout({ method: 'saved-card', splitOn: false })} />
-              <QuietButton testID="method-cash" style={styles.methodShort} label="Cash" onPress={() => owner.patchCheckout({ method: 'cash', splitOn: false })} />
-              <QuietButton testID="method-link" style={styles.methodWide} label="Enter Card / Link" onPress={() => { owner.patchCheckout({ method: 'link', splitOn: false }); setCardOpen(true); }} />
+              <QuietButton testID="method-saved" style={styles.methodWide} label={member?.cardLabel ?? 'Saved card'} disabled={!member?.cardLabel} onPress={() => owner.patchCheckout({ method: 'saved-card', splitOn: false, error: null })} />
+              <QuietButton testID="method-cash" style={styles.methodShort} label="Cash" onPress={() => owner.patchCheckout({ method: 'cash', splitOn: false, error: null })} />
+              <QuietButton testID="method-link" style={styles.methodWide} label="Enter Card / Link" onPress={() => { owner.patchCheckout({ method: 'link', splitOn: false, error: null }); setCardOpen(true); }} />
             </View>
           </View>
           <View testID="pay-scroll-clearance" style={{ height: clearance }} />
@@ -368,7 +373,7 @@ export default function TakePaymentScreen() {
         <View testID="member-sheet" style={[styles.picker, { paddingBottom: insets.bottom, backgroundColor: ownerBright.canvas }]}>
           <BackHeader backLabel="Back" title="Who is paying?" onBack={() => setPeopleOpen(false)} />
           <ScrollView contentContainerStyle={styles.pickerList} keyboardShouldPersistTaps="handled">
-            <Pressable testID="member-option-walk-in" style={styles.personCard} onPress={() => { owner.patchCheckout({ memberId: 'walk-in', method: 'cash' }); setPeopleOpen(false); }}>
+            <Pressable testID="member-option-walk-in" style={styles.personCard} onPress={() => { owner.patchCheckout({ memberId: 'walk-in', method: 'cash', error: null }); setPeopleOpen(false); }}>
               <Text style={styles.itemName}>Walk-in</Text>
             </Pressable>
             {owner.state.members.filter((person) => person.locationId === owner.state.locationId).map((person) => (
@@ -377,7 +382,7 @@ export default function TakePaymentScreen() {
                 testID={`member-option-${person.id}`}
                 style={styles.personCard}
                 onPress={() => {
-                  owner.patchCheckout({ memberId: person.id, method: person.cardLabel ? 'saved-card' : 'link' });
+                  owner.patchCheckout({ memberId: person.id, method: person.cardLabel ? 'saved-card' : 'link', error: null });
                   setPeopleOpen(false);
                 }}
               >

@@ -18,6 +18,7 @@ import { readTodayCache, writeTodayCache } from './cache';
 import { createEmptyOwnerState } from './empty';
 import { createOwnerState } from './fixtures';
 import { isUuid } from './ids';
+import { resolvePosCustomer } from './posCustomer';
 import { currentToday, findMember, findSession } from './logic';
 import {
   liveAnnounce,
@@ -844,7 +845,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             ? items
             : [{ item_type: 'custom' as const, name: 'Sale', unit_price_cents: planned.totalCents, quantity: 1, category: 'misc' }];
           const locationUuid = isUuid(current.locationId) ? current.locationId : null;
-          const familyUuid = member && isUuid(member.id) ? member.id : null;
+          const posCustomer = resolvePosCustomer(member);
 
           // ── Split Pay (handle BEFORE single-method branches so saved-card / link legs never charge the full total) ──
           if (current.money.checkout.splitOn) {
@@ -862,8 +863,10 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             if (savedCardLeg) {
               const cardResult = await portalSend('POST', '/api/owner/pos/create-intent', {
                 location_id: locationUuid,
-                customer_type: member ? 'family' : 'walk_in',
-                family_id: familyUuid,
+                customer_type: posCustomer.customerType,
+                family_id: posCustomer.familyId,
+                customer_name: posCustomer.customerName,
+                customer_email: posCustomer.customerEmail,
                 payment_mode: 'saved_card',
                 promo_code: current.money.checkout.promoCode,
                 idempotency_key: uuidv4(),
@@ -880,10 +883,10 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             if (linkLeg) {
               const linkResult = await portalSend('POST', '/api/owner/pos/send-link', {
                 location_id: locationUuid,
-                customer_type: member ? 'family' : 'walk_in',
-                family_id: familyUuid,
-                customer_name: member?.name ?? 'Walk-in',
-                customer_email: input.linkEmail?.trim() || member?.email || null,
+                customer_type: posCustomer.customerType,
+                family_id: posCustomer.familyId,
+                customer_name: posCustomer.customerName,
+                customer_email: input.linkEmail?.trim() || posCustomer.customerEmail,
                 promo_code: current.money.checkout.promoCode,
                 idempotency_key: uuidv4(),
                 items: intentItems,
@@ -901,9 +904,9 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             if (cashLeg) {
               const cashResult = await portalSend('POST', '/api/owner/pos/record-tender', {
                 locationId: current.locationId,
-                familyId: member?.id ?? null,
+                familyId: posCustomer.familyId,
                 description: `${cartChargeSummary(current.money)} (split cash)`,
-                customerName: member?.name ?? 'Walk-in',
+                customerName: posCustomer.customerName,
                 legs: [{ method: 'cash' as const, amountCents: cashLeg.amountCents }],
               });
               if (!cashResult.ok) {
@@ -926,8 +929,10 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           if (planned.method === 'saved-card') {
             const result = await portalPost('/api/owner/pos/create-intent', {
               location_id: locationUuid,
-              customer_type: member ? 'family' : 'walk_in',
-              family_id: familyUuid,
+              customer_type: posCustomer.customerType,
+              family_id: posCustomer.familyId,
+              customer_name: posCustomer.customerName,
+              customer_email: posCustomer.customerEmail,
               payment_mode: 'saved_card',
               promo_code: current.money.checkout.promoCode,
               idempotency_key: uuidv4(),
@@ -943,9 +948,9 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           if (planned.method === 'cash') {
             const result = await portalSend('POST', '/api/owner/pos/record-tender', {
               locationId: current.locationId,
-              familyId: member?.id ?? null,
+              familyId: posCustomer.familyId,
               description: cartChargeSummary(current.money),
-              customerName: member?.name ?? 'Walk-in',
+              customerName: posCustomer.customerName,
               legs: [{ method: 'cash' as const, amountCents: planned.totalCents }],
             });
             if (!result.ok) {
@@ -964,10 +969,10 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           if (planned.method === 'link') {
             const result = await portalSend('POST', '/api/owner/pos/send-link', {
               location_id: locationUuid,
-              customer_type: member ? 'family' : 'walk_in',
-              family_id: familyUuid,
-              customer_name: member?.name ?? 'Walk-in',
-              customer_email: input.linkEmail?.trim() || member?.email || null,
+              customer_type: posCustomer.customerType,
+              family_id: posCustomer.familyId,
+              customer_name: posCustomer.customerName,
+              customer_email: input.linkEmail?.trim() || posCustomer.customerEmail,
               promo_code: current.money.checkout.promoCode,
               idempotency_key: uuidv4(),
               items: intentItems,
@@ -995,6 +1000,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         const member = current.money.checkout.memberId === 'walk-in'
           ? null
           : current.members.find((row) => row.id === current.money.checkout.memberId) ?? null;
+        const posCustomer = resolvePosCustomer(member);
         const items = posIntentItems(current.money);
         if (items.length === 0) {
           dispatch({ type: 'fail-charge', message: 'Choose what they are buying before taking a card.' });
@@ -1004,10 +1010,10 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         void (async () => {
           const result = await portalSend('POST', '/api/owner/pos/create-intent', {
             location_id: isUuid(current.locationId) ? current.locationId : null,
-            customer_type: member ? 'family' : 'walk_in',
-            family_id: member && isUuid(member.id) ? member.id : null,
-            customer_name: member?.name ?? 'Walk-in',
-            customer_email: member?.email ?? null,
+            customer_type: posCustomer.customerType,
+            family_id: posCustomer.familyId,
+            customer_name: posCustomer.customerName,
+            customer_email: posCustomer.customerEmail,
             payment_mode: 'new_card',
             promo_code: current.money.checkout.promoCode,
             idempotency_key: uuidv4(),

@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
   type PosLocationRow = {
     id: string;
     name: string;
-    reply_to_email: string | null;
+    email: string | null;
     stripe_account_id: string | null;
     stripe_onboarding_status: string | null;
     pos_tax_rate_bps?: number | null;
@@ -111,20 +111,26 @@ export async function POST(req: NextRequest) {
   }
 
   if (requestedLocationId) {
-    const { data: loc } = await supabase
+    const { data: loc, error: locErr } = await supabase
       .from('locations')
-      .select('id, name, reply_to_email, stripe_account_id, stripe_onboarding_status, pos_tax_rate_bps')
+      .select('id, name, email, stripe_account_id, stripe_onboarding_status, pos_tax_rate_bps')
       .eq('id', requestedLocationId)
       .eq('tenant_id', auth.tenantId)
       .maybeSingle();
+    if (locErr) {
+      return err(500, 'Could not load location payment settings. Please try again.');
+    }
     locationRow = (loc as PosLocationRow | null) ?? null;
   } else {
-    const { data: locs } = await supabase
+    const { data: locs, error: locErr } = await supabase
       .from('locations')
-      .select('id, name, reply_to_email, stripe_account_id, stripe_onboarding_status, pos_tax_rate_bps')
+      .select('id, name, email, stripe_account_id, stripe_onboarding_status, pos_tax_rate_bps')
       .eq('tenant_id', auth.tenantId)
       .eq('stripe_onboarding_status', 'connected')
       .limit(1);
+    if (locErr) {
+      return err(500, 'Could not load location payment settings. Please try again.');
+    }
     locationRow = ((locs?.[0] as PosLocationRow | undefined) ?? null);
   }
 
@@ -365,9 +371,9 @@ export async function POST(req: NextRequest) {
       tenantId: auth.tenantId,
       locationId: locationRow.id,
       businessNameOverride: businessName,
-      replyToEmailOverride: locationRow.reply_to_email,
+      replyToEmailOverride: locationRow.email,
     });
-    const sender = buildEmailSender({ businessName, replyToEmail: locationRow.reply_to_email });
+    const sender = buildEmailSender({ businessName, replyToEmail: locationRow.email });
     const html = renderEmailLayout({
       theme: branding.theme,
       businessName: branding.businessName,
