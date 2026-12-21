@@ -179,6 +179,7 @@ export interface ThreadMessage {
   atLabel: string;
   pending?: boolean;
   failed?: boolean;
+  error?: string;
 }
 
 export interface MessageThread {
@@ -189,6 +190,7 @@ export interface MessageThread {
   locationLabel: string;
   stage: string;
   atLabel: string;
+  lastAtMs?: number;
   channel: string;
   unreplied: boolean;
   isNewLead: boolean;

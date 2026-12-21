@@ -27,8 +27,12 @@ export function findThreadForContact(
 }
 
 export function findThreadForMember(threads: MessageThread[], member: MemberProfile): MessageThread | null {
+  if (member.threadId) {
+    const byId = threads.find((thread) => thread.id === member.threadId);
+    if (byId) return byId;
+  }
   return findThreadForContact(threads, {
-    familyId: member.contactKind === 'lead' ? null : member.id,
+    familyId: member.contactKind === 'lead' ? null : (member.familyId ?? member.id),
     kidId: member.kidId,
     phone: member.phone,
     name: member.parentName || member.name,

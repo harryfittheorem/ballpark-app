@@ -15,7 +15,14 @@ import { isUuid, uuidList } from './ids';
 import { groupRoster, readAgentChecklist, type RosterSourceRow } from './logic';
 import { applyLiveAttendance, buildLiveMoney, portalSend } from './moneyLive';
 import { leadFromThread, threadIsLead } from './people';
-import { readSnapshotThreads } from './snapshot';
+import {
+  buildAppMessageThreads,
+  extractThreadFromSnapshot,
+  isRevisionConflictError,
+  mergeLocationThreads,
+  readSnapshotThreads,
+  type AppMessageRow,
+} from './snapshot';
 import { waitlistLoadError } from './waitlistCopy';
 import type { AnnouncementDraft, AttentionItem, ChecklistItem, MemberProfile, MessageThread, OwnerState, TodaySnapshot } from './types';
 
@@ -445,8 +452,7 @@ async function loadTodayRoster(
   });
 }
 
-async function loadThreads(locationId: string, locationName: string, notices: string[]): Promise<MessageThread[]> {
-  if (!isUuid(locationId)) return [];
+async function loadCrmThreads(locationId: string, locationName: string, notices: string[]): Promise<MessageThread[]> {
   const portal = await safe('Messages', notices, async () => {
     const result = await portalSend('GET', `/api/crm?location_id=${encodeURIComponent(locationId)}`);
     if (!result.ok) throw new Error(result.message);
@@ -458,52 +464,30 @@ async function loadThreads(locationId: string, locationName: string, notices: st
     if (error) throw error;
     return data;
   }, null);
-  const threads = readSnapshotThreads(snapshot, locationName);
-  if (threads.length) return threads;
-  return safe('Family messages', notices, () => loadCoachMessageThreads(locationName), []);
+  return readSnapshotThreads(snapshot, locationName);
 }
 
-async function loadCoachMessageThreads(locationName: string): Promise<MessageThread[]> {
-  const { data, error } = await supabase
+async function loadThreads(locationId: string, locationName: string, notices: string[]): Promise<MessageThread[]> {
+  if (!isUuid(locationId)) return [];
+  const [crmThreads, appThreads] = await Promise.all([
+    loadCrmThreads(locationId, locationName, notices),
+    safe('Family messages', notices, () => loadCoachMessageThreads(locationId, locationName), [] as MessageThread[]),
+  ]);
+  return mergeLocationThreads(crmThreads, appThreads);
+}
+
+async function loadCoachMessageThreads(locationId: string, locationName: string): Promise<MessageThread[]> {
+  const { data, error } = await db
     .from('coach_messages')
-    .select('id, created_at, sender_user_id, recipient_family_id, recipient_kid_id, message_text, sender_display')
+    .select(
+      'id, created_at, sender_user_id, sender_display, recipient_family_id, recipient_kid_id, recipient_coach_user_id, message_text, viewed_at, ' +
+      'recipient_kid:recipient_kid_id(first_name, last_name), ' +
+      'recipient_family:recipient_family_id(primary_location_id, parent_first_name, parent_last_name, parent_phone)',
+    )
     .order('created_at', { ascending: false })
-    .limit(40);
+    .limit(200);
   if (error) throw error;
-  const grouped = new Map<string, MessageThread>();
-  for (const row of data ?? []) {
-    const id = row.recipient_family_id;
-    const existing = grouped.get(id);
-    const text = row.message_text ?? '';
-    const bubble = {
-      id: row.id,
-      from: 'us' as const,
-      text,
-      atLabel: row.created_at,
-    };
-    if (existing) {
-      existing.messages.push(bubble);
-      continue;
-    }
-    const name = row.sender_display || 'Family';
-    grouped.set(id, {
-      id,
-      name,
-      initials: initials(name),
-      phone: '',
-      locationLabel: locationName,
-      stage: 'Member',
-      atLabel: row.created_at,
-      channel: 'App',
-      unreplied: false,
-      isNewLead: false,
-      revision: 0,
-      familyId: row.recipient_family_id,
-      kidId: row.recipient_kid_id,
-      messages: [bubble],
-    });
-  }
-  return Array.from(grouped.values());
+  return buildAppMessageThreads((data ?? []) as unknown as AppMessageRow[], locationId, locationName);
 }
 
 async function loadMembers(locationId: string, notices: string[]): Promise<MemberProfile[]> {
@@ -764,29 +748,169 @@ export async function liveSaveCredits(membershipId: string, credits: number): Pr
   }
 }
 
-export async function liveSendSms(locationId: string, threadId: string, revision: number, text: string): Promise<void> {
-  const portal = await portalSend('POST', `/api/crm?location_id=${encodeURIComponent(locationId)}`, {
+export interface LiveSendSmsResult {
+  revision: number;
+  thread: MessageThread | null;
+}
+
+export async function liveSendSms(
+  locationId: string,
+  threadId: string,
+  revision: number,
+  text: string,
+  locationName = 'Location',
+): Promise<LiveSendSmsResult> {
+  const sendViaPortal = (rev: number) => portalSend('POST', `/api/crm?location_id=${encodeURIComponent(locationId)}`, {
     location_id: locationId,
     command: {
       kind: 'send',
       key: `owner-v2-${uuidv4()}`,
       thread_id: threadId,
-      revision,
+      revision: rev,
       text,
     },
   });
-  if (portal.ok) return;
-  const { error } = await supabase.rpc('crm_execute', {
+
+  const portal = await sendViaPortal(revision);
+  if (portal.ok) {
+    const updated = extractThreadFromSnapshot(portal.json, threadId, locationName);
+    return { revision: updated?.revision ?? (revision + 1), thread: updated };
+  }
+
+  if (isRevisionConflictError(portal.status, portal.message)) {
+    let freshThread = extractThreadFromSnapshot(portal.json, threadId, locationName);
+    if (!freshThread) {
+      const refreshed = await portalSend('GET', `/api/crm?location_id=${encodeURIComponent(locationId)}`);
+      if (refreshed.ok) {
+        freshThread = extractThreadFromSnapshot(refreshed.json, threadId, locationName);
+      }
+    }
+    if (freshThread) {
+      const retryPortal = await sendViaPortal(freshThread.revision);
+      if (retryPortal.ok) {
+        const updated = extractThreadFromSnapshot(retryPortal.json, threadId, locationName);
+        return { revision: updated?.revision ?? (freshThread.revision + 1), thread: updated };
+      }
+      throw new Error(retryPortal.message);
+    }
+  }
+
+  if (portal.status !== 0) {
+    throw new Error(portal.message);
+  }
+
+  const sendViaRpc = (rev: number) => supabase.rpc('crm_execute', {
     p_location: locationId,
     p_command: {
       kind: 'send',
       key: `owner-v2-${uuidv4()}`,
       thread_id: threadId,
-      revision,
+      revision: rev,
       text,
     },
   });
-  if (error) throw new Error(portal.status === 0 ? error.message : (portal.message || error.message));
+
+  const firstRpc = await sendViaRpc(revision);
+  if (!firstRpc.error) {
+    const updated = extractThreadFromSnapshot(firstRpc.data, threadId, locationName);
+    return { revision: updated?.revision ?? (revision + 1), thread: updated };
+  }
+
+  if (/conversation changed|revision/i.test(firstRpc.error.message)) {
+    const snap = await supabase.rpc('crm_snapshot', { p_location: locationId });
+    const freshThread = !snap.error ? extractThreadFromSnapshot(snap.data, threadId, locationName) : null;
+    if (freshThread) {
+      const retryRpc = await sendViaRpc(freshThread.revision);
+      if (!retryRpc.error) {
+        const updated = extractThreadFromSnapshot(retryRpc.data, threadId, locationName);
+        return { revision: updated?.revision ?? (freshThread.revision + 1), thread: updated };
+      }
+      throw new Error(retryRpc.error.message);
+    }
+  }
+
+  throw new Error(firstRpc.error.message);
+}
+
+export async function liveSendAppMessage(input: {
+  userId: string;
+  tenantId: string;
+  familyId: string;
+  kidId: string;
+  text: string;
+  senderDisplay?: string;
+}): Promise<{ id: string; createdAt: string }> {
+  const { data, error } = await db
+    .from('coach_messages')
+    .insert({
+      sender_user_id: input.userId,
+      sender_display: input.senderDisplay || 'Infinite Hitting',
+      recipient_kid_id: input.kidId,
+      recipient_family_id: input.familyId,
+      message_text: input.text,
+      video_id: null,
+      label: null,
+      tenant_id: input.tenantId,
+    })
+    .select('id, created_at')
+    .single();
+  if (error) throw new Error(error.message);
+  return {
+    id: String((data as { id?: string } | null)?.id ?? uuidv4()),
+    createdAt: String((data as { created_at?: string } | null)?.created_at ?? new Date().toISOString()),
+  };
+}
+
+export async function liveStartCrmConversation(input: {
+  locationId: string;
+  contactId: string;
+  locationName: string;
+}): Promise<{ ok: true; threadId: string; thread: MessageThread | null } | { ok: false; error: string }> {
+  const profile = await portalSend(
+    'GET',
+    `/api/crm/contact-workspace?location_id=${encodeURIComponent(input.locationId)}&contact_id=${encodeURIComponent(input.contactId)}`,
+  );
+  if (!profile.ok) {
+    return { ok: false, error: profile.message };
+  }
+  const workspace = (profile.json?.workspace && typeof profile.json.workspace === 'object')
+    ? profile.json.workspace as {
+      contact?: { version?: number; name?: string; phone?: string };
+      threads?: Array<{ id?: string }>;
+    }
+    : null;
+  const existingThreadId = workspace?.threads?.find((t) => typeof t.id === 'string' && t.id)?.id ?? null;
+  let threadId = existingThreadId;
+
+  if (!threadId) {
+    const version = typeof workspace?.contact?.version === 'number' ? workspace.contact.version : 0;
+    const started = await portalSend('POST', '/api/crm/contact-workspace', {
+      location_id: input.locationId,
+      command: {
+        kind: 'conversation_start',
+        contact_id: input.contactId,
+        version,
+      },
+    });
+    if (!started.ok) {
+      return { ok: false, error: started.message };
+    }
+    const startedWorkspace = (started.json?.workspace && typeof started.json.workspace === 'object')
+      ? started.json.workspace as { thread_id?: string; threads?: Array<{ id?: string }> }
+      : null;
+    threadId = (typeof started.json?.thread_id === 'string' ? started.json.thread_id : null)
+      ?? (typeof startedWorkspace?.thread_id === 'string' ? startedWorkspace.thread_id : null)
+      ?? startedWorkspace?.threads?.find((t) => typeof t.id === 'string' && t.id)?.id
+      ?? null;
+  }
+
+  if (!threadId) {
+    return { ok: false, error: 'Could not start a CRM conversation for this contact.' };
+  }
+
+  const snap = await portalSend('GET', `/api/crm?location_id=${encodeURIComponent(input.locationId)}`);
+  const thread = snap.ok ? extractThreadFromSnapshot(snap.json, threadId, input.locationName) : null;
+  return { ok: true, threadId, thread };
 }
 
 export async function liveAnnounce(locationId: string, userId: string, tenantId: string, title: string, body: string): Promise<void> {

@@ -2,7 +2,7 @@ import { creditDetail } from './format';
 import { isUndoAvailable } from './logic';
 import { reduceMoney, type MoneyAction } from './moneyReducer';
 import { preserveSignupOnReplace } from './signupPreserve';
-import type { MemberProfile, OwnerSession, OwnerState, RosterPerson, TodaySnapshot } from './types';
+import type { MemberProfile, MessageThread, OwnerSession, OwnerState, RosterPerson, TodaySnapshot } from './types';
 
 export type OwnerAction =
   | { type: 'hydrate-today'; today: TodaySnapshot }
@@ -24,9 +24,10 @@ export type OwnerAction =
   | { type: 'pause-member'; memberId: string }
   | { type: 'book-member'; sessionId: string; memberId: string; bookingId: string }
   | { type: 'send-message'; threadId: string; messageId: string; text: string; atLabel: string }
-  | { type: 'fail-message'; threadId: string; messageId: string }
+  | { type: 'fail-message'; threadId: string; messageId: string; error?: string }
   | { type: 'retry-message'; threadId: string; messageId: string }
-  | { type: 'settle-message'; threadId: string; messageId: string }
+  | { type: 'settle-message'; threadId: string; messageId: string; revision?: number; serverThread?: MessageThread | null }
+  | { type: 'upsert-thread'; thread: MessageThread }
   | { type: 'announce'; id: string; title: string; body: string; atLabel: string }
   | { type: 'add-person'; person: MemberProfile }
   | MoneyAction;
@@ -267,19 +268,59 @@ export function ownerReducer(state: OwnerState, action: OwnerAction): OwnerState
         ...thread.messages,
         { id: action.messageId, from: 'us', text: action.text, atLabel: action.atLabel, pending: true },
       ];
+      thread.atLabel = action.atLabel;
+      thread.lastAtMs = Date.now();
       thread.unreplied = false;
       thread.isNewLead = false;
       return next;
     }
-    case 'fail-message':
-    case 'retry-message':
-    case 'settle-message': {
+    case 'fail-message': {
       const next = clone(state);
       const thread = next.threads.find((item) => item.id === action.threadId);
       const message = thread?.messages.find((item) => item.id === action.messageId);
       if (!message) return state;
-      message.pending = action.type === 'retry-message';
-      message.failed = action.type === 'fail-message';
+      message.pending = false;
+      message.failed = true;
+      message.error = action.error?.trim() || undefined;
+      return next;
+    }
+    case 'retry-message': {
+      const next = clone(state);
+      const thread = next.threads.find((item) => item.id === action.threadId);
+      const message = thread?.messages.find((item) => item.id === action.messageId);
+      if (!message) return state;
+      message.pending = true;
+      message.failed = false;
+      message.error = undefined;
+      return next;
+    }
+    case 'settle-message': {
+      const next = clone(state);
+      const thread = next.threads.find((item) => item.id === action.threadId);
+      const message = thread?.messages.find((item) => item.id === action.messageId);
+      if (!thread || !message) return state;
+      message.pending = false;
+      message.failed = false;
+      message.error = undefined;
+      if (typeof action.revision === 'number' && Number.isFinite(action.revision)) {
+        thread.revision = action.revision;
+      }
+      if (action.serverThread) {
+        thread.revision = action.serverThread.revision;
+        if (action.serverThread.stage) thread.stage = action.serverThread.stage;
+        if (action.serverThread.atLabel) thread.atLabel = action.serverThread.atLabel;
+        if (action.serverThread.lastAtMs) thread.lastAtMs = action.serverThread.lastAtMs;
+      }
+      return next;
+    }
+    case 'upsert-thread': {
+      const next = clone(state);
+      const idx = next.threads.findIndex((item) => item.id === action.thread.id);
+      if (idx >= 0) {
+        next.threads[idx] = { ...next.threads[idx], ...action.thread };
+      } else {
+        next.threads = [action.thread, ...next.threads];
+      }
       return next;
     }
     case 'announce': {

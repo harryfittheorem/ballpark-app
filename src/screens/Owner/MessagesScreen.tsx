@@ -1,11 +1,12 @@
 import { useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
-import { Phone, Send, Star } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Phone, Send, SquarePen, Star } from 'lucide-react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { OwnerTabParamList } from '@/navigation/types';
 import { filterThreads, newLeadThread, unrepliedSections, unrepliedThreads, type MessageFilter, type MessageSort } from '@/owner/logic';
+import { resolveThreadChannel } from '@/owner/snapshot';
 import { draftSuggestedReply } from '@/owner/suggestedReply';
 import type { MessageThread } from '@/owner/types';
 import { useOwner } from '@/owner/workspace';
@@ -17,6 +18,7 @@ import { ThemeToggle } from '@/theme/ownerTheme';
 
 import { CallSheet } from './CallSheet';
 import { Avatar, Notice, OwnerPage, useOwnerFrame } from './chrome';
+import { NewMessageSheet } from './NewMessageSheet';
 
 type Mode = 'unreplied' | 'all' | 'announce';
 
@@ -32,12 +34,14 @@ function bannerQuote(text: string): string {
 
 function ThreadRow({
   thread,
+  selected,
   starred,
   onOpen,
   onStar,
   onCall,
 }: {
   thread: MessageThread;
+  selected?: boolean;
   starred: boolean;
   onOpen: () => void;
   onStar: () => void;
@@ -45,11 +49,22 @@ function ThreadRow({
 }) {
   const ownerBright = useOwnerPalette();
   const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
+  const isApp = resolveThreadChannel(thread) === 'app';
+  const lastText = thread.messages[thread.messages.length - 1]?.text || 'No messages yet';
   return (
-    <View testID={`next-${thread.id}`} style={styles.nextRow}>
+    <View testID={`next-${thread.id}`} style={[styles.nextRow, selected && styles.nextRowActive]}>
       <Pressable onPress={onOpen} style={styles.threadCopy} accessibilityRole="button">
-        <Text style={styles.threadName}>{thread.name}</Text>
-        <Text style={styles.threadMeta} numberOfLines={1}>{thread.messages[thread.messages.length - 1]?.text}</Text>
+        <View style={styles.rowTitleLine}>
+          {thread.unreplied ? <View style={styles.unreadDot} /> : null}
+          <Text style={styles.threadName} numberOfLines={1}>{thread.name}</Text>
+          <Text
+            testID={`channel-${thread.id}`}
+            style={[styles.channelPill, isApp ? styles.channelApp : styles.channelSms]}
+          >
+            {isApp ? 'App' : 'SMS'}
+          </Text>
+        </View>
+        <Text style={styles.threadMeta} numberOfLines={1}>{lastText}</Text>
       </Pressable>
       <Pressable testID={`star-${thread.id}`} accessibilityRole="button" accessibilityLabel={starred ? 'Unstar' : 'Star'} onPress={onStar}>
         <Star color={starred ? ownerBright.gold : ownerBright.muted} size={16} fill={starred ? ownerBright.gold : 'transparent'} />
@@ -84,6 +99,8 @@ export default function MessagesScreen() {
   const [stars, setStars] = useState<Record<string, boolean>>({});
   const [callIntent, setCallIntent] = useState('');
   const [callThread, setCallThread] = useState<MessageThread | null>(null);
+  const [newOpen, setNewOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [suggestError, setSuggestError] = useState<string | null>(null);
   const lead = newLeadThread(owner.state);
@@ -98,9 +115,17 @@ export default function MessagesScreen() {
     sort,
   );
   const active = starredThreads.find((thread) => thread.id === activeId) ?? queue[0] ?? null;
+  const activeIsApp = active ? resolveThreadChannel(active) === 'app' : false;
   const sections = unrepliedSections(queue);
+  const handleRefresh = useCallback(() => {
+    setRefreshing(true);
+    void Promise.resolve(owner.refreshLive()).finally(() => setRefreshing(false));
+  }, [owner]);
   useEffect(() => {
-    if (route.params?.threadId) setActiveId(route.params.threadId);
+    if (route.params?.threadId) {
+      setActiveId(route.params.threadId);
+      setMode((current) => (current === 'announce' ? 'all' : current));
+    }
     if (route.params?.filter === 'unread') {
       setFilter('unread');
       setMode('all');
@@ -110,7 +135,17 @@ export default function MessagesScreen() {
 
   return (
     <OwnerPage testID="messages-screen">
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={ownerBright.gold}
+          />
+        }
+      >
         <View style={frame.page}>
           <Notice text={owner.notice} onDismiss={owner.clearNotice} />
           {lead ? (
@@ -128,7 +163,19 @@ export default function MessagesScreen() {
           ) : null}
           <View style={styles.titleRow}>
             <Text style={styles.title}>Messages</Text>
-            <ThemeToggle />
+            <View style={styles.titleActions}>
+              <Pressable
+                testID="messages-new"
+                accessibilityRole="button"
+                accessibilityLabel="New Message"
+                onPress={() => setNewOpen(true)}
+                style={styles.newBtn}
+              >
+                <SquarePen color={ownerBright.onInk} size={15} strokeWidth={2.2} />
+                <Text style={styles.newBtnText}>New Message</Text>
+              </Pressable>
+              <ThemeToggle />
+            </View>
           </View>
           <TextInput
             testID="messages-search"
@@ -203,21 +250,38 @@ export default function MessagesScreen() {
                 <Avatar initials={active.initials} gold />
                 <View style={styles.threadCopy}>
                   <Text style={styles.threadName}>{active.name}</Text>
-                  <Text style={styles.threadMeta}>{active.phone} · {active.locationLabel}</Text>
+                  <Text style={styles.threadMeta}>{[active.phone, active.locationLabel].filter(Boolean).join(' · ')}</Text>
                 </View>
-                <Text testID="stage-pill" style={styles.stage}>{active.stage}</Text>
+                <View style={styles.headBadges}>
+                  <Text
+                    testID="active-channel-pill"
+                    style={[styles.channelPill, activeIsApp ? styles.channelApp : styles.channelSms]}
+                  >
+                    {activeIsApp ? 'App' : 'SMS'}
+                  </Text>
+                  <Text testID="stage-pill" style={styles.stage}>{active.stage}</Text>
+                </View>
               </View>
+              {active.messages.length === 0 ? (
+                <Text style={styles.emptyThread}>No messages yet. Send the first message below.</Text>
+              ) : null}
               {active.messages.map((message) => (
                 <View key={message.id} style={message.from === 'us' ? styles.bubbleUs : styles.bubbleThem}>
                   <Text style={styles.bubbleText}>{message.text}</Text>
-                  <Text style={styles.bubbleMeta}>
-                    {message.failed ? 'Couldn’t send' : message.pending ? 'Sending…' : message.atLabel || active.channel}
-                  </Text>
                   {message.failed ? (
-                    <Pressable testID={`retry-${message.id}`} onPress={() => owner.retryMessage(active.id, message.id)}>
-                      <Text style={styles.retry}>Retry</Text>
-                    </Pressable>
-                  ) : null}
+                    <View style={styles.failedRow}>
+                      <Text testID={`error-${message.id}`} style={styles.failedText}>
+                        Couldn’t send{message.error ? ` · ${message.error}` : ''}
+                      </Text>
+                      <Pressable testID={`retry-${message.id}`} onPress={() => owner.retryMessage(active.id, message.id)}>
+                        <Text style={styles.retry}>Retry</Text>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <Text style={styles.bubbleMeta}>
+                      {message.pending ? 'Sending…' : message.atLabel || active.channel}
+                    </Text>
+                  )}
                 </View>
               ))}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
@@ -281,9 +345,46 @@ export default function MessagesScreen() {
                 </Pressable>
               </View>
             </View>
-          ) : <Text style={styles.empty}>No messages waiting.</Text>}
+          ) : (
+            <View testID="messages-empty" style={styles.emptyCard}>
+              <Text style={styles.emptyTitle}>No messages waiting.</Text>
+              <Text style={styles.emptySubtitle}>Start a conversation with any member, family, or lead at this location.</Text>
+              <Pressable
+                testID="messages-empty-new"
+                accessibilityRole="button"
+                onPress={() => setNewOpen(true)}
+                style={styles.emptyCta}
+              >
+                <Text style={styles.sendText}>New Message</Text>
+              </Pressable>
+            </View>
+          )}
 
-          {mode !== 'announce' ? (
+          {mode === 'all' ? (
+            <View testID="all-threads">
+              <Text style={styles.nextLabel}>All conversations · {queue.length}</Text>
+              {queue.length ? (
+                <View style={styles.nextCard}>
+                  {queue.map((thread) => (
+                    <ThreadRow
+                      key={thread.id}
+                      thread={thread}
+                      selected={active?.id === thread.id}
+                      starred={!!stars[thread.id]}
+                      onOpen={() => setActiveId(thread.id)}
+                      onStar={() => setStars((current) => ({ ...current, [thread.id]: !current[thread.id] }))}
+                      onCall={() => {
+                        setCallIntent('in-app-call');
+                        setCallThread(thread);
+                      }}
+                    />
+                  ))}
+                </View>
+              ) : (
+                <Text style={styles.empty}>No conversations match this filter.</Text>
+              )}
+            </View>
+          ) : mode === 'unreplied' ? (
             <View testID="next-unreplied">
               <Text style={styles.nextLabel}>Unreplied · {unrepliedThreads(owner.state).length} total, none hidden</Text>
               {([
@@ -297,6 +398,7 @@ export default function MessagesScreen() {
                     <ThreadRow
                       key={thread.id}
                       thread={thread}
+                      selected={active?.id === thread.id}
                       starred={!!stars[thread.id]}
                       onOpen={() => setActiveId(thread.id)}
                       onStar={() => setStars((current) => ({ ...current, [thread.id]: !current[thread.id] }))}
@@ -312,6 +414,14 @@ export default function MessagesScreen() {
             </View>
           ) : null}
 
+          <NewMessageSheet
+            visible={newOpen}
+            onClose={() => setNewOpen(false)}
+            onOpened={(threadId) => {
+              setMode('all');
+              setActiveId(threadId);
+            }}
+          />
           <CallSheet
             visible={!!callThread}
             thread={callThread}
@@ -344,7 +454,18 @@ function makeStyles(ownerBright: OwnerPalette) {
   bannerKicker: { color: ownerBright.gold, fontFamily: fontFamilies.interSemiBold, fontSize: 12 },
   bannerTitle: { color: ownerBright.onInk, fontFamily: fontFamilies.interSemiBold, marginTop: 2 },
   bannerOpen: { color: ownerBright.onInk, fontFamily: fontFamilies.interBold },
-  titleRow: { paddingHorizontal: 20, marginTop: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  titleRow: { paddingHorizontal: 20, marginTop: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  titleActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  newBtn: {
+    minHeight: ownerHit.min,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: ownerBright.ink,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  newBtnText: { color: ownerBright.onInk, fontFamily: fontFamilies.interSemiBold, fontSize: 13 },
   title: { fontFamily: fontFamilies.interBold, fontSize: 34, color: ownerBright.ink },
   search: {
     marginHorizontal: 16,
@@ -379,15 +500,31 @@ function makeStyles(ownerBright: OwnerPalette) {
     elevation: 2,
   },
   threadHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  threadCopy: { flex: 1 },
-  threadName: { fontFamily: fontFamilies.interBold, fontSize: 16, color: ownerBright.ink },
+  headBadges: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  rowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: ownerBright.gold },
+  channelPill: {
+    overflow: 'hidden',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    fontFamily: fontFamilies.interSemiBold,
+    fontSize: 11,
+  },
+  channelSms: { backgroundColor: ownerBright.champagne, color: ownerBright.ink },
+  channelApp: { backgroundColor: ownerBright.successBg, color: ownerBright.success },
+  threadCopy: { flex: 1, minWidth: 0 },
+  threadName: { flexShrink: 1, fontFamily: fontFamilies.interBold, fontSize: 16, color: ownerBright.ink },
   threadMeta: { fontFamily: fontFamilies.interRegular, color: ownerBright.muted, fontSize: 13 },
   stage: { backgroundColor: ownerBright.champagne, color: ownerBright.warning, overflow: 'hidden', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, fontFamily: fontFamilies.interSemiBold, fontSize: 12 },
+  emptyThread: { fontFamily: fontFamilies.interRegular, fontSize: 14, color: ownerBright.muted, paddingVertical: 8 },
   bubbleThem: { backgroundColor: ownerBright.search, borderRadius: 16, padding: 12 },
   bubbleUs: { backgroundColor: ownerBright.champagne, borderRadius: 16, padding: 12 },
   bubbleText: { fontFamily: fontFamilies.interRegular, fontSize: 15, color: ownerBright.ink, lineHeight: 21 },
   bubbleMeta: { marginTop: 6, fontFamily: fontFamilies.interRegular, color: ownerBright.muted, fontSize: 12 },
-  retry: { marginTop: 6, color: ownerBright.danger, fontFamily: fontFamilies.interBold },
+  failedRow: { marginTop: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' },
+  failedText: { flex: 1, minWidth: 0, fontFamily: fontFamilies.interMedium, color: ownerBright.danger, fontSize: 12 },
+  retry: { color: ownerBright.danger, fontFamily: fontFamilies.interBold, fontSize: 13 },
   chips: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   chip: { flexShrink: 0, minHeight: 36, paddingHorizontal: 10, borderRadius: 999, backgroundColor: ownerBright.champagne, justifyContent: 'center' },
   chipText: { fontFamily: fontFamilies.interSemiBold, color: ownerBright.ink, fontSize: 12 },
@@ -397,8 +534,19 @@ function makeStyles(ownerBright: OwnerPalette) {
   round: { width: ownerHit.min, height: ownerHit.min, borderRadius: 22, backgroundColor: ownerBright.successBg, alignItems: 'center', justifyContent: 'center' },
   roundOn: { backgroundColor: ownerBright.ink },
   nextLabel: { marginHorizontal: 20, marginBottom: 8, fontFamily: fontFamilies.interSemiBold, color: ownerBright.secondary },
-  nextCard: { marginHorizontal: 16, backgroundColor: ownerBright.card, borderRadius: 22, paddingHorizontal: 12 },
-  nextRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  nextCard: { marginHorizontal: 16, backgroundColor: ownerBright.card, borderRadius: 22, paddingHorizontal: 12, paddingVertical: 4 },
+  nextRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 6, borderRadius: 14 },
+  nextRowActive: { backgroundColor: ownerBright.search },
+  emptyCard: {
+    margin: 16,
+    padding: 20,
+    borderRadius: 22,
+    backgroundColor: ownerBright.card,
+    gap: 8,
+  },
+  emptyTitle: { fontFamily: fontFamilies.interBold, fontSize: 18, color: ownerBright.ink },
+  emptySubtitle: { fontFamily: fontFamilies.interRegular, fontSize: 14, color: ownerBright.secondary, lineHeight: 20 },
+  emptyCta: { marginTop: 6, minHeight: ownerHit.primary, borderRadius: 14, backgroundColor: ownerBright.ink, alignItems: 'center', justifyContent: 'center' },
   empty: { margin: 20, color: ownerBright.muted, fontFamily: fontFamilies.interRegular },
   announceHelp: { fontFamily: fontFamilies.interRegular, color: ownerBright.secondary, lineHeight: 20 },
   input: { minHeight: ownerHit.row, borderRadius: 14, backgroundColor: ownerBright.search, paddingHorizontal: 12, fontFamily: fontFamilies.interRegular, color: ownerBright.ink },

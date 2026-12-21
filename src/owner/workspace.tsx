@@ -13,6 +13,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { errorMessage } from '@/utils/error';
 import { uuidv4 } from '@/utils/uuid';
 
+import { findThreadForMember } from './comms';
 import { readTodayCache, writeTodayCache } from './cache';
 import { createEmptyOwnerState } from './empty';
 import { createOwnerState } from './fixtures';
@@ -31,11 +32,14 @@ import {
   liveRetry,
   liveSaveCoachHours,
   liveSaveCredits,
+  liveSendAppMessage,
   liveSendSms,
+  liveStartCrmConversation,
   liveToggleChecklist,
   liveUndo,
   loadLiveOwner,
 } from './live';
+import { buildAppThreadForMember, resolveThreadChannel } from './snapshot';
 import { cancelSmsSummary, textsForCancelledSession } from './cancelSms';
 import { buildEnrollBody } from './enrollPayload';
 import { rasterizeSignaturePaths } from './signaturePng';
@@ -88,9 +92,10 @@ export interface OwnerApi {
   pauseMember: (memberId: string) => void;
   bookMember: (sessionId: string, memberId: string) => void;
   bookSlot: (input: { memberId: string; sessionTypeId: string; startIso: string; endIso: string; coachId: string | null; cageNumber?: string | null }) => Promise<void>;
-  refreshLive: () => void;
+  refreshLive: () => Promise<void>;
   sendMessage: (threadId: string, text: string) => void;
   retryMessage: (threadId: string, messageId: string) => void;
+  startConversation: (member: MemberProfile) => Promise<{ ok: true; threadId: string } | { ok: false; error: string }>;
   announce: (title: string, body: string) => void;
   patchCheckout: (patch: Partial<CheckoutDraft>) => void;
   applyPromo: (code: string) => void;
@@ -508,18 +513,22 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         dispatch({ type: 'replace', state: loaded.state });
         setNotice(`Session booked for ${member.name}.`);
       },
-      refreshLive: () => {
+      refreshLive: async () => {
         if (preview || !auth.user) return;
-        void loadLiveOwner({
-          rawAppRole: auth.rawAppRole,
-          userId: auth.user.id,
-          locationId: isUuid(state.locationId) ? state.locationId : null,
-        }).then((loaded) => {
+        try {
+          const loaded = await loadLiveOwner({
+            rawAppRole: auth.rawAppRole,
+            userId: auth.user.id,
+            locationId: isUuid(stateRef.current.locationId) ? stateRef.current.locationId : null,
+          });
           dispatch({ type: 'replace', state: loaded.state });
-        }).catch((error) => setNotice(errorMessage(error)));
+          setNotice(loaded.notices[0] ?? null);
+        } catch (error) {
+          setNotice(errorMessage(error));
+        }
       },
       sendMessage: (threadId, text) => {
-        const thread = state.threads.find((item) => item.id === threadId);
+        const thread = stateRef.current.threads.find((item) => item.id === threadId);
         const messageId = uuidv4();
         const trimmed = text.trim();
         if (!trimmed || !thread) return;
@@ -528,42 +537,252 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         failNext.current = false;
         if (preview) {
           if (shouldFail) {
-            dispatch({ type: 'fail-message', threadId, messageId });
-            setNotice('Couldn’t send. Check the connection and retry.');
+            const reason = 'Check the connection and retry.';
+            dispatch({ type: 'fail-message', threadId, messageId, error: reason });
+            setNotice(`Couldn’t send. ${reason}`);
           } else {
-            dispatch({ type: 'settle-message', threadId, messageId });
+            dispatch({ type: 'settle-message', threadId, messageId, revision: thread.revision + 1 });
           }
           return;
         }
+        const channel = resolveThreadChannel(thread);
+        const activeToday = currentToday(stateRef.current);
+        const locationId = activeToday?.locationId ?? stateRef.current.locationId;
+        const locationName = activeToday?.locationName ?? 'Location';
         void (async () => {
           try {
-            if (today) await liveSendSms(today.locationId, threadId, thread.revision, trimmed);
-            dispatch({ type: 'settle-message', threadId, messageId });
+            if (channel === 'app') {
+              const familyId = thread.familyId;
+              const kidId = thread.kidId
+                ?? stateRef.current.members.find((m) => m.contactKind !== 'lead' && (m.familyId === familyId || m.id === familyId))?.kidId
+                ?? null;
+              if (!auth.user?.id || !auth.tenantId || !familyId || !kidId) {
+                throw new Error('Missing family or athlete profile for this in-app thread.');
+              }
+              await liveSendAppMessage({
+                userId: auth.user.id,
+                tenantId: auth.tenantId,
+                familyId,
+                kidId,
+                text: trimmed,
+              });
+              dispatch({ type: 'settle-message', threadId, messageId });
+              return;
+            }
+            const latestThread = stateRef.current.threads.find((item) => item.id === threadId);
+            const result = await liveSendSms(locationId, threadId, latestThread?.revision ?? thread.revision, trimmed, locationName);
+            dispatch({ type: 'settle-message', threadId, messageId, revision: result.revision, serverThread: result.thread });
           } catch (error) {
-            dispatch({ type: 'fail-message', threadId, messageId });
-            setNotice(errorMessage(error));
+            const reason = errorMessage(error);
+            dispatch({ type: 'fail-message', threadId, messageId, error: reason });
+            setNotice(reason);
           }
         })();
       },
       retryMessage: (threadId, messageId) => {
-        const thread = state.threads.find((item) => item.id === threadId);
+        const thread = stateRef.current.threads.find((item) => item.id === threadId);
         const message = thread?.messages.find((item) => item.id === messageId);
         if (!thread || !message) return;
         dispatch({ type: 'retry-message', threadId, messageId });
         if (preview) {
-          dispatch({ type: 'settle-message', threadId, messageId });
+          dispatch({ type: 'settle-message', threadId, messageId, revision: thread.revision + 1 });
           setNotice(null);
           return;
         }
-        void liveSendSms(today?.locationId ?? '', threadId, thread.revision, message.text)
-          .then(() => {
-            dispatch({ type: 'settle-message', threadId, messageId });
+        const channel = resolveThreadChannel(thread);
+        const activeToday = currentToday(stateRef.current);
+        const locationId = activeToday?.locationId ?? stateRef.current.locationId;
+        const locationName = activeToday?.locationName ?? 'Location';
+        void (async () => {
+          try {
+            if (channel === 'app') {
+              const familyId = thread.familyId;
+              const kidId = thread.kidId
+                ?? stateRef.current.members.find((m) => m.contactKind !== 'lead' && (m.familyId === familyId || m.id === familyId))?.kidId
+                ?? null;
+              if (!auth.user?.id || !auth.tenantId || !familyId || !kidId) {
+                throw new Error('Missing family or athlete profile for this in-app thread.');
+              }
+              await liveSendAppMessage({
+                userId: auth.user.id,
+                tenantId: auth.tenantId,
+                familyId,
+                kidId,
+                text: message.text,
+              });
+              dispatch({ type: 'settle-message', threadId, messageId });
+              setNotice(null);
+              return;
+            }
+            const latestThread = stateRef.current.threads.find((item) => item.id === threadId);
+            const result = await liveSendSms(locationId, threadId, latestThread?.revision ?? thread.revision, message.text, locationName);
+            dispatch({ type: 'settle-message', threadId, messageId, revision: result.revision, serverThread: result.thread });
             setNotice(null);
-          })
-          .catch((error) => {
-            dispatch({ type: 'fail-message', threadId, messageId });
-            setNotice(errorMessage(error));
+          } catch (error) {
+            const reason = errorMessage(error);
+            dispatch({ type: 'fail-message', threadId, messageId, error: reason });
+            setNotice(reason);
+          }
+        })();
+      },
+      startConversation: async (member) => {
+        const current = stateRef.current;
+        const existing = findThreadForMember(current.threads, member);
+        if (existing) {
+          return { ok: true, threadId: existing.id };
+        }
+        const activeToday = currentToday(current);
+        const locationId = activeToday?.locationId ?? current.locationId;
+        const locationName = activeToday?.locationName ?? 'Location';
+
+        if (preview) {
+          const isLead = member.contactKind === 'lead';
+          const useSms = !!member.phone?.trim();
+          const thread: MessageThread = useSms
+            ? {
+              id: member.threadId ?? `thread-${uuidv4()}`,
+              name: member.parentName || member.name,
+              initials: member.initials,
+              phone: member.phone ?? '',
+              locationLabel: locationName,
+              stage: isLead ? 'New Lead' : 'Member',
+              atLabel: nowLabel(),
+              lastAtMs: Date.now(),
+              channel: 'SMS',
+              unreplied: false,
+              isNewLead: isLead,
+              revision: 0,
+              familyId: isLead ? null : (member.familyId ?? member.id),
+              kidId: isLead ? null : member.kidId,
+              messages: [],
+            }
+            : buildAppThreadForMember(member, locationName, nowLabel());
+          dispatch({ type: 'upsert-thread', thread });
+          return { ok: true, threadId: thread.id };
+        }
+
+        if (member.contactKind === 'lead') {
+          if (member.threadId) {
+            if (isUuid(member.threadId) && isUuid(locationId)) {
+              const started = await liveStartCrmConversation({
+                locationId,
+                contactId: `thread:${member.threadId}`,
+                locationName,
+              });
+              if (started.ok) {
+                const thread: MessageThread = started.thread ?? {
+                  id: started.threadId,
+                  name: member.name,
+                  initials: member.initials,
+                  phone: member.phone ?? '',
+                  locationLabel: locationName,
+                  stage: member.packName || 'New Lead',
+                  atLabel: nowLabel(),
+                  lastAtMs: Date.now(),
+                  channel: 'SMS',
+                  unreplied: false,
+                  isNewLead: true,
+                  revision: 0,
+                  familyId: null,
+                  kidId: null,
+                  messages: [],
+                };
+                dispatch({ type: 'upsert-thread', thread });
+                return { ok: true, threadId: thread.id };
+              }
+            }
+            const fallbackLeadThread: MessageThread = {
+              id: member.threadId,
+              name: member.name,
+              initials: member.initials,
+              phone: member.phone ?? '',
+              locationLabel: locationName,
+              stage: member.packName || 'New Lead',
+              atLabel: nowLabel(),
+              lastAtMs: Date.now(),
+              channel: 'SMS',
+              unreplied: false,
+              isNewLead: true,
+              revision: 0,
+              familyId: null,
+              kidId: null,
+              messages: [],
+            };
+            dispatch({ type: 'upsert-thread', thread: fallbackLeadThread });
+            return { ok: true, threadId: fallbackLeadThread.id };
+          }
+          if (member.phone?.trim() && isUuid(locationId)) {
+            const saved = await portalSend('POST', '/api/owner/leads', leadCreateBody(locationId, {
+              name: member.name,
+              phone: member.phone.trim(),
+              email: member.email ?? '',
+            }));
+            if (saved.ok && typeof saved.json?.thread_id === 'string') {
+              const rev = typeof saved.json.revision === 'number' ? saved.json.revision : 0;
+              const thread: MessageThread = {
+                id: saved.json.thread_id,
+                name: member.name,
+                initials: member.initials,
+                phone: member.phone.trim(),
+                locationLabel: locationName,
+                stage: 'New Lead',
+                atLabel: nowLabel(),
+                lastAtMs: Date.now(),
+                channel: 'SMS',
+                unreplied: false,
+                isNewLead: true,
+                revision: rev,
+                familyId: null,
+                kidId: null,
+                messages: [],
+              };
+              dispatch({ type: 'upsert-thread', thread });
+              return { ok: true, threadId: thread.id };
+            }
+            const err = saved.message || 'Could not start a conversation with this lead.';
+            setNotice(err);
+            return { ok: false, error: err };
+          }
+          const err = 'Add a phone number before starting a conversation with this lead.';
+          setNotice(err);
+          return { ok: false, error: err };
+        }
+
+        const familyId = member.familyId ?? (isUuid(member.id) ? member.id : null);
+        if (familyId && isUuid(familyId) && member.phone?.trim() && isUuid(locationId)) {
+          const started = await liveStartCrmConversation({
+            locationId,
+            contactId: `family:${familyId}`,
+            locationName,
           });
+          if (started.ok) {
+            const thread: MessageThread = started.thread ?? {
+              id: started.threadId,
+              name: member.parentName || member.name,
+              initials: member.initials,
+              phone: member.phone.trim(),
+              locationLabel: locationName,
+              stage: 'Member',
+              atLabel: nowLabel(),
+              lastAtMs: Date.now(),
+              channel: 'SMS',
+              unreplied: false,
+              isNewLead: false,
+              revision: 0,
+              familyId,
+              kidId: member.kidId || null,
+              messages: [],
+            };
+            dispatch({ type: 'upsert-thread', thread });
+            return { ok: true, threadId: thread.id };
+          }
+        }
+
+        // Fall back to an in-app parent-to-GM thread when the member has no CRM phone
+        // or CRM is not configured for this location.
+        const appThread = buildAppThreadForMember(member, locationName, nowLabel());
+        dispatch({ type: 'upsert-thread', thread: appThread });
+        return { ok: true, threadId: appThread.id };
       },
       patchCheckout: (patch) => dispatch({ type: 'checkout-patch', patch }),
       applyPromo: (code) => {
@@ -1137,7 +1356,8 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             locationLabel: today?.locationName ?? 'Location',
             stage: 'New Lead',
             atLabel: nowLabel(),
-            channel: 'App',
+            lastAtMs: Date.now(),
+            channel: 'SMS',
             unreplied: false,
             isNewLead: true,
             revision: 0,
@@ -1152,6 +1372,9 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         const saved = await portalSend('POST', '/api/owner/leads', leadCreateBody(stateRef.current.locationId, valid));
         if (!saved.ok) return { ok: false, error: saved.message };
         const threadId = typeof saved.json?.thread_id === 'string' ? saved.json.thread_id : uuidv4();
+        const revision = typeof saved.json?.revision === 'number' && Number.isFinite(saved.json.revision)
+          ? saved.json.revision
+          : 0;
         const thread: MessageThread = {
           id: threadId,
           name: valid.name,
@@ -1160,15 +1383,19 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           locationLabel: today?.locationName ?? 'Location',
           stage: 'New Lead',
           atLabel: nowLabel(),
-          channel: 'App',
+          lastAtMs: Date.now(),
+          channel: 'SMS',
           unreplied: false,
           isNewLead: true,
-          revision: 0,
+          revision,
           familyId: null,
           kidId: null,
           messages: [],
         };
-        dispatch({ type: 'replace', state: { ...stateRef.current, threads: [thread, ...stateRef.current.threads], members: [leadFromThread(thread, stateRef.current.locationId), ...stateRef.current.members] } });
+        const dedupedThreads = [thread, ...stateRef.current.threads.filter((item) => item.id !== threadId)];
+        const leadProfile = leadFromThread(thread, stateRef.current.locationId);
+        const dedupedMembers = [leadProfile, ...stateRef.current.members.filter((item) => item.id !== leadProfile.id)];
+        dispatch({ type: 'replace', state: { ...stateRef.current, threads: dedupedThreads, members: dedupedMembers } });
         setNotice(`${valid.name} was saved to the CRM.`);
         return { ok: true };
       },

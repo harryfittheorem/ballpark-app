@@ -41,6 +41,7 @@ export default function MemberProfileScreen() {
   const [draft, setDraft] = useState<number | null>(member?.credits ?? null);
   const [bookOpen, setBookOpen] = useState(false);
   const [callOpen, setCallOpen] = useState(false);
+  const [openingText, setOpeningText] = useState(false);
   const [link, setLink] = useState('');
   const [remoteTimeline, setRemoteTimeline] = useState<TimelineEvent[] | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
@@ -191,10 +192,21 @@ export default function MemberProfileScreen() {
         <DockButton testID="action-call" label="Call" onPress={() => { setLink('in-app-call'); setCallOpen(true); }} />
         <DockButton
           testID="action-text"
-          label="Text"
+          label={openingText ? 'Opening…' : 'Text'}
           onPress={() => {
             setLink('in-app-text');
-            tabs?.navigate('Messages', thread ? { threadId: thread.id } : undefined);
+            if (thread) {
+              tabs?.navigate('Messages', { threadId: thread.id });
+              return;
+            }
+            if (!member || openingText) return;
+            setOpeningText(true);
+            void owner.startConversation(member).then((result) => {
+              setOpeningText(false);
+              if (result.ok) {
+                tabs?.navigate('Messages', { threadId: result.threadId });
+              }
+            });
           }}
         />
         <DockButton testID="action-book" label="Book" gold onPress={() => setBookOpen(true)} />
@@ -217,7 +229,16 @@ export default function MemberProfileScreen() {
         phone={member?.phone ?? ''}
         onClose={() => setCallOpen(false)}
         onFollowUp={(text) => {
-          if (thread) tabs?.navigate('Messages', { threadId: thread.id, draft: text });
+          if (thread) {
+            tabs?.navigate('Messages', { threadId: thread.id, draft: text });
+            return;
+          }
+          if (!member) return;
+          void owner.startConversation(member).then((result) => {
+            if (result.ok) {
+              tabs?.navigate('Messages', { threadId: result.threadId, draft: text });
+            }
+          });
         }}
       />
       <BookSessionSheet visible={bookOpen} member={member ?? null} onClose={() => setBookOpen(false)} />
