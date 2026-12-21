@@ -670,6 +670,7 @@ export async function liveBook(input: {
   startIso: string;
   endIso: string;
   coachId: string | null;
+  cageNumber?: string | null;
 }): Promise<void> {
   const requestId = uuidv4();
   const portal = await portalSend('POST', '/api/owner/bookings/create', {
@@ -679,6 +680,7 @@ export async function liveBook(input: {
     scheduled_start: input.startIso,
     scheduled_end: input.endIso,
     coach_id: input.coachId,
+    cage_number: input.cageNumber ?? null,
     request_id: requestId,
   });
   if (portal.ok) return;
@@ -689,6 +691,7 @@ export async function liveBook(input: {
     p_scheduled_start: input.startIso,
     p_scheduled_end: input.endIso,
     p_coach_id: input.coachId ?? undefined,
+    p_cage_number: input.cageNumber ?? undefined,
     p_request_id: requestId,
   });
   if (error) {
@@ -704,7 +707,7 @@ export async function liveStartCall(locationId: string, threadId: string, revisi
     key: `owner-call-${uuidv4()}`,
     method: 'phone',
     mode: 'off',
-  });
+  }, 10_000);
   if (!result.ok) {
     throw new Error(result.status === 0
       ? 'In-app calling needs the front desk portal link. The device dialer is not used.'

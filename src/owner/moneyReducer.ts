@@ -177,6 +177,7 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
           waiver: draft.waiver,
           signed: draft.signed,
           signaturePaths: draft.signed ? money.signup.signaturePaths : [],
+          signatureImageData: draft.signed ? money.signup.signatureImageData : null,
           status: 'editing',
           error: null,
           memberId: null,

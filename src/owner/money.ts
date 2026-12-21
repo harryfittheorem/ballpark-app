@@ -73,8 +73,27 @@ export function digitsOnly(value: string): string {
   return value.replace(/\D/g, '');
 }
 
+export function isAmexNumber(raw: string): boolean {
+  const digits = digitsOnly(raw);
+  return digits.startsWith('34') || digits.startsWith('37');
+}
+
+export function cardDigitLimit(raw: string): number {
+  return isAmexNumber(raw) ? 15 : 16;
+}
+
+export function cardNumberMaxLength(raw: string): number {
+  return isAmexNumber(raw) ? 17 : 19;
+}
+
 export function formatCardNumber(raw: string): string {
-  const digits = digitsOnly(raw).slice(0, 16);
+  const digits = digitsOnly(raw).slice(0, cardDigitLimit(raw));
+  if (isAmexNumber(digits)) {
+    const first = digits.slice(0, 4);
+    const second = digits.slice(4, 10);
+    const third = digits.slice(10, 15);
+    return [first, second, third].filter(Boolean).join(' ');
+  }
   return digits.replace(/(\d{4})(?=\d)/g, '$1 ').trim();
 }
 
@@ -83,6 +102,13 @@ export function formatCardExp(raw: string): string {
   if (digits.length <= 2) return digits;
   return `${digits.slice(0, 2)} / ${digits.slice(2)}`;
 }
+
+export function formatCvc(raw: string): string {
+  return digitsOnly(raw).slice(0, 4);
+}
+
+export const CARD_EXP_MAX_LENGTH = 7;
+export const CARD_CVC_MAX_LENGTH = 4;
 
 export function customerChosen(memberId: string | 'walk-in' | '' | null | undefined): boolean {
   return memberId === 'walk-in' || (typeof memberId === 'string' && memberId.length > 0);
@@ -451,6 +477,7 @@ export function blankSignup(planId: string): SignupForm {
     waiver: null,
     signed: false,
     signaturePaths: [],
+    signatureImageData: null,
     status: 'editing',
     error: null,
     memberId: null,

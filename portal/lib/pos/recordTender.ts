@@ -1,4 +1,14 @@
-export type TenderMethod = 'cash' | 'card' | 'link';
+export type TenderMethod = 'cash' | 'card' | 'link' | 'eft';
+
+/** Ledger values allowed by payment_events_payment_method_check. */
+export type LedgerPaymentMethod = 'cash' | 'card' | 'eft';
+
+export function ledgerPaymentMethod(method: string): LedgerPaymentMethod | null {
+  if (method === 'cash') return 'cash';
+  if (method === 'eft') return 'eft';
+  if (method === 'card' || method === 'link' || method === 'saved-card' || method === 'tap') return 'card';
+  return null;
+}
 
 export interface TenderLeg {
   method: TenderMethod;
@@ -17,14 +27,14 @@ export interface TenderRow {
   tenant_id: string;
   family_id: string | null;
   amount_cents: number;
-  payment_method: TenderMethod;
+  payment_method: LedgerPaymentMethod;
   status: 'paid';
   revenue_category: 'misc';
   description: string;
   customer_name: string | null;
 }
 
-const METHODS = new Set<TenderMethod>(['cash', 'card', 'link']);
+const METHODS = new Set<string>(['cash', 'card', 'link', 'eft', 'saved-card', 'tap']);
 
 /**
  * Desk ledger rows for cash and split tenders.
@@ -38,6 +48,8 @@ export function tenderRows(tenantId: string, input: TenderInput): { ok: true; ro
   const rows: TenderRow[] = [];
   for (const leg of input.legs) {
     if (!METHODS.has(leg.method)) return { ok: false, error: 'That way to pay is not recorded.' };
+    const paymentMethod = ledgerPaymentMethod(leg.method);
+    if (!paymentMethod) return { ok: false, error: 'That way to pay is not recorded.' };
     if (!Number.isInteger(leg.amountCents) || leg.amountCents <= 0) {
       return { ok: false, error: 'Each payment needs an amount greater than zero.' };
     }
@@ -45,7 +57,7 @@ export function tenderRows(tenantId: string, input: TenderInput): { ok: true; ro
       tenant_id: tenantId,
       family_id: input.familyId,
       amount_cents: leg.amountCents,
-      payment_method: leg.method,
+      payment_method: paymentMethod,
       status: 'paid',
       revenue_category: 'misc',
       description: input.description.trim(),

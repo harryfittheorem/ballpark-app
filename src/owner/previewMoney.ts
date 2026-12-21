@@ -224,6 +224,7 @@ export function createPreviewMoney(): MoneyDesk {
       waiver: null,
       signed: false,
       signaturePaths: [],
+      signatureImageData: null,
       status: 'editing',
       error: null,
       memberId: null,

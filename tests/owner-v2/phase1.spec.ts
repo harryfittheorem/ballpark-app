@@ -259,7 +259,9 @@ test.describe('people', () => {
     await page.getByTestId('action-book').click();
     await expect(page.getByTestId('book-member-sheet')).toBeVisible();
     await page.getByTestId('book-type-type-youth').click();
+    await page.getByTestId('book-time-open').click();
     await page.locator('[data-testid^="book-slot-"]').first().click();
+    await expect(page.getByTestId('book-confirm')).toBeVisible();
     await page.getByTestId('book-confirm').click();
     await page.getByTestId('action-sell').click();
     await expect(page.getByTestId('take-payment-screen')).toBeVisible();
