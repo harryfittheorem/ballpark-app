@@ -79,13 +79,32 @@ async function waitForAdjustment(paymentEventId, predicate) {
   throw new Error(`BILL-27/28: billing_adjustments did not record the expected row. rows=${JSON.stringify(rows)}`);
 }
 
-test('BILL-27 and BILL-28 refund and dispute recording follows the deploy flag', async ({ frontDeskPage }) => {
+test('BILL-27 and BILL-28 refund and dispute recording follows the deploy flag', async ({ frontDeskPage, ownerPage }) => {
   const safetyDeployed = process.env.REGRESSION_BILLING_SAFETY_DEPLOYED === 'true';
   test.setTimeout(safetyDeployed ? 240_000 : 180_000);
   if (!safetyDeployed) {
     test.info().annotations.push({ type: 'known gap', description: KNOWN_GAP });
     await assertKnownGap(frontDeskPage);
     return;
+  }
+  // The deploy flag can be set while Billing Safety activation is still locked.
+  // BILL-25 and BILL-41 already treat that 503 as the live behavior.
+  await ownerPage.goto('/owner/payments');
+  const safety = await ownerPage.evaluate(async () => {
+    const response = await fetch('/api/owner/payments/safety');
+    const body = await response.json().catch(() => ({}));
+    return { status: response.status, error: body.error ?? '', notPerformed: body.notPerformed ?? null };
+  });
+  if (safety.status === 503 && safety.notPerformed === true) {
+    test.info().annotations.push({
+      type: 'known gap',
+      description: 'REGRESSION_BILLING_SAFETY_DEPLOYED is set, and Billing Safety activation is not approved. Refund and dispute adjustments stay unrecorded.',
+    });
+    await assertKnownGap(frontDeskPage);
+    return;
+  }
+  if (safety.status !== 200) {
+    throw new Error(`BILL-27/28: safety endpoint returned ${safety.status} ${safety.error}`);
   }
   await assertAdjustmentsRecorded(frontDeskPage);
 });
