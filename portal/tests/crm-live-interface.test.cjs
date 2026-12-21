@@ -22,6 +22,8 @@ function load(file, mocks = {}, cache = new Map()) {
     if (Object.hasOwn(mocks, id) && mocks[id] !== undefined) return mocks[id];
     if (id.endsWith('.css')) return {};
     if (id === 'react' || id.startsWith('react/') || id === 'lucide-react') return sandbox(id);
+    // react-test-renderer has no DOM host, so react-dom's useFormStatus() returns null; report "not pending".
+    if (id === 'react-dom') return { ...sandbox(id), useFormStatus: () => ({ pending: false, data: null, method: null, action: null }) };
     if (id.startsWith('@/') || id.startsWith('.')) {
       const target = id.startsWith('@/') ? path.join(root, id.slice(2)) : path.resolve(path.dirname(filename), id);
       const found = [target, `${target}.ts`, `${target}.tsx`].find(f => fs.existsSync(f) && fs.statSync(f).isFile());

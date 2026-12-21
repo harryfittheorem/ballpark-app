@@ -7,7 +7,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const load = () => import(path.resolve(__dirname, '../../scripts/check-crm-plpgsql.mjs'));
+// The ESM loader needs a file:// URL for absolute paths on Windows (drive letters read as URL schemes).
+const load = () => import(require('node:url').pathToFileURL(path.resolve(__dirname, '../../scripts/check-crm-plpgsql.mjs')).href);
 
 test('only migrations ahead of the target or changed locally are overlaid', async () => {
   const { pendingMigrations } = await load();
