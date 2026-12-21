@@ -45,6 +45,7 @@ export function buildEnrollBody(input: {
   planId: string;
   waiverId: string;
   locationId: string;
+  signatureImageData?: string | null;
 }): { ok: true; body: EnrollBody } | { ok: false; error: string } {
   const parts = input.name.trim().split(/\s+/).filter(Boolean);
   const parentFirst = (input.firstName ?? '').trim() || parts[0] || '';
@@ -62,7 +63,9 @@ export function buildEnrollBody(input: {
   if (!birthdayCheck.ok) return { ok: false, error: birthdayCheck.error };
   const sportCheck = validateAthleteSport(input.sportType ?? '');
   if (!sportCheck.ok) return { ok: false, error: sportCheck.error };
-  const signature = signedWaiverPng();
+  const signature = (input.signatureImageData ?? '').startsWith('data:image/png;base64,')
+    ? input.signatureImageData!
+    : signedWaiverPng();
   if (!signature.startsWith('data:image/png;base64,')) {
     return { ok: false, error: 'The signature image is not a PNG.' };
   }

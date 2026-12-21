@@ -361,6 +361,7 @@ export interface SignupForm {
   waiver: 'phone' | 'text' | null;
   signed: boolean;
   signaturePaths: string[];
+  signatureImageData: string | null;
   status: 'editing' | 'created' | 'failed' | 'link-sent';
   error: string | null;
   memberId: string | null;

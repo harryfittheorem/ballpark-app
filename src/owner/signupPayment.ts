@@ -52,6 +52,47 @@ export async function fetchMobileSetupIntent(
   };
 }
 
+export async function chargeMobileSignupTestCard(input: {
+  membershipId: string;
+  familyId: string;
+  pan: string;
+  exp: string;
+  cvc: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const result = await portalSend('POST', '/api/mobile/enroll/charge-test-card', {
+    membership_id: input.membershipId,
+    family_id: input.familyId,
+    pan: input.pan,
+    exp: input.exp,
+    cvc: input.cvc,
+  });
+  if (!result.ok) return { ok: false, error: result.message };
+  return { ok: true };
+}
+
+export async function settleMobileSignupDesk(input: {
+  membershipId: string;
+  familyId: string;
+  method: 'cash' | 'later';
+  amountCents: number;
+}): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+  const result = await portalSend('POST', '/api/mobile/enroll/desk-settle', {
+    membership_id: input.membershipId,
+    family_id: input.familyId,
+    method: input.method,
+    amount_cents: input.amountCents,
+  });
+  if (!result.ok) return { ok: false, error: result.message };
+  const message = typeof result.json?.message === 'string' ? result.json.message : 'Saved.';
+  return { ok: true, message };
+}
+
+export async function sendMobileSignupCardLink(membershipId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const result = await portalSend('POST', '/api/owner/enroll/resend-link', { membership_id: membershipId });
+  if (!result.ok) return { ok: false, error: result.message };
+  return { ok: true };
+}
+
 export async function attachMobileSignupPayment(intent: SignupPaymentIntent): Promise<{ ok: true } | { ok: false; error: string }> {
   const result = await portalSend('POST', '/api/mobile/enroll/attach-payment', {
     membership_id: intent.membership_id,

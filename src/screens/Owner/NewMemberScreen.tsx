@@ -1,7 +1,7 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMemo, useEffect, useState, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { OwnerMoneyStackParamList } from '@/navigation/types';
 import { AGE_GROUP_OPTIONS, deriveAgeGroupFromBirthday, SPORT_OPTIONS, validateAthleteBirthday } from '@/owner/athleteProfile';
@@ -14,11 +14,10 @@ import {
   type EnrollContactAthlete,
   type EnrollContactOption,
 } from '@/owner/enrollContacts';
-import { moneyExact, quoteCheckout } from '@/owner/money';
+import { moneyExact, quoteCheckout, validateSignup } from '@/owner/money';
 import { portalSend } from '@/owner/moneyLive';
 import { readOwnerShot } from '@/owner/qa';
 import {
-  PAYMENT_SHEET_WEB_UNAVAILABLE,
   SIGNUP_CASH_LABEL,
   SIGNUP_LATER_LABEL,
   SIGNUP_PRIMARY_PAY_LABEL,
@@ -33,6 +32,7 @@ import { fontFamilies } from '@/theme';
 
 import { BackHeader, Card, OwnerPage, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
 import { PrimaryButton, QuietButton } from './moneyUi';
+import { CardFields } from './CardFields';
 import { SignaturePad, SignaturePreview } from './SignaturePad';
 import { SignupPaymentSheet } from './SignupPaymentSheet';
 
@@ -50,6 +50,11 @@ export default function NewMemberScreen() {
   const quote = quoteCheckout({ ...desk, checkout: { ...desk.checkout, itemId: plan?.id ?? '', cart: plan ? [{ id: plan.id, qty: 1 }] : [], promoCode: null, redeemRewards: false } }, 0);
   const [plansOpen, setPlansOpen] = useState(false);
   const [padOpen, setPadOpen] = useState(shot === 'waiver');
+  const [drawing, setDrawing] = useState(false);
+  const [cardOpen, setCardOpen] = useState(false);
+  const [pan, setPan] = useState('');
+  const [exp, setExp] = useState('');
+  const [cvc, setCvc] = useState('');
   const [splitOpen, setSplitOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<EnrollContactOption[]>([]);
@@ -106,16 +111,21 @@ export default function NewMemberScreen() {
     };
   }, [existingMode, form.crmContactId, owner.preview, owner.state.locationId, owner.state.members, owner.state.threads, query]);
 
-  const submit = (method: PayMethod | 'later') => {
-    if (method === 'card' && Platform.OS === 'web' && !owner.preview) {
-      owner.patchSignup({ status: 'failed', error: PAYMENT_SHEET_WEB_UNAVAILABLE });
+  const submit = (method: PayMethod | 'later', card?: { pan: string; exp: string; cvc: string }) => {
+    if (method === 'card' && !desk.checkout.splitOn && !card) {
+      const valid = validateSignup(form);
+      if (!valid.ok) {
+        owner.patchSignup({ status: 'failed', error: valid.error });
+        return;
+      }
+      setCardOpen(true);
       return;
     }
     if (method === 'later') {
       owner.submitSignup({ method: 'later' });
       return;
     }
-    owner.submitSignup({ method });
+    owner.submitSignup({ method, ...card });
   };
 
   const chooseContact = (contact: EnrollContactOption, athlete: EnrollContactAthlete | null) => {
@@ -373,7 +383,7 @@ export default function NewMemberScreen() {
             />
             {form.error ? <Text testID="signup-error" style={styles.error}>{form.error}</Text> : null}
             {form.status === 'link-sent' ? <Text testID="signup-link-sent" style={styles.good}>Checkout link sent. They sign on their phone. The waiver is not signed yet.</Text> : null}
-            {form.status === 'created' ? <Text testID="signup-created" style={styles.good}>Profile created. Membership is active on this phone.</Text> : null}
+            {form.status === 'created' ? <Text testID="signup-created" style={styles.good}>Profile created.</Text> : null}
             {desk.checkout.receipt && form.status === 'created' ? <Text testID="signup-receipt" style={styles.good}>{desk.checkout.receipt}</Text> : null}
             {form.status === 'failed' ? <QuietButton testID="signup-retry" label="Retry" onPress={() => submit('card')} /> : null}
             <View style={styles.row}>
@@ -408,16 +418,17 @@ export default function NewMemberScreen() {
         ))}
       </Sheet>
 
-      <Sheet testID="waiver-pad" visible={padOpen} title="Sign on this phone" onClose={() => setPadOpen(false)}>
+      <Sheet testID="waiver-pad" visible={padOpen} title="Sign on this phone" onClose={() => setPadOpen(false)} scrollEnabled={!drawing}>
         <Text style={styles.kicker}>Draw in the box, then hand the phone back.</Text>
         <SignaturePad
           paths={paths}
-          onChange={(signaturePaths) => owner.patchSignup({ waiver: 'phone', signaturePaths, signed: false })}
+          onDrawingChange={setDrawing}
+          onChange={(signaturePaths) => owner.patchSignup({ waiver: 'phone', signaturePaths, signed: false, signatureImageData: null })}
         />
         <QuietButton
           testID="waiver-clear"
           label="Clear"
-          onPress={() => owner.patchSignup({ waiver: 'phone', signaturePaths: [], signed: false })}
+          onPress={() => owner.patchSignup({ waiver: 'phone', signaturePaths: [], signed: false, signatureImageData: null })}
         />
         <View style={styles.spacer} />
         <PrimaryButton
@@ -428,6 +439,40 @@ export default function NewMemberScreen() {
             if (!paths.length) return;
             owner.patchSignup({ waiver: 'phone', signed: true, signaturePaths: paths });
             setPadOpen(false);
+          }}
+        />
+      </Sheet>
+
+      <Sheet testID="signup-card-sheet" visible={cardOpen} title="Enter card or send a link" onClose={() => setCardOpen(false)}>
+        <Text style={styles.kicker}>Stripe test cards only. 4242 4242 4242 4242 succeeds. A real card number is refused, and nothing is charged.</Text>
+        <CardFields
+          pan={pan}
+          exp={exp}
+          cvc={cvc}
+          onPan={setPan}
+          onExp={setExp}
+          onCvc={setCvc}
+          panTestID="signup-card-pan"
+          expTestID="signup-card-exp"
+          cvcTestID="signup-card-cvc"
+        />
+        {form.error ? <Text testID="signup-card-error" style={styles.error}>{form.error}</Text> : null}
+        <View style={styles.spacer} />
+        <PrimaryButton
+          testID="signup-card-submit"
+          label={`Charge test card · ${moneyExact(amount)}`}
+          onPress={() => {
+            submit('card', { pan, exp, cvc });
+            setCardOpen(false);
+          }}
+        />
+        <View style={styles.spacer} />
+        <QuietButton
+          testID="signup-card-link"
+          label="Text card link"
+          onPress={() => {
+            setCardOpen(false);
+            submit('link');
           }}
         />
       </Sheet>
