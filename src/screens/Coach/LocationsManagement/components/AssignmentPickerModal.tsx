@@ -7,6 +7,7 @@ import { Plus, Search, X } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   Modal,
   Pressable,
   ScrollView,
@@ -14,9 +15,13 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useKeyboardHeight } from '@/hooks/useKeyboardHeight';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
+import { computeSheetKeyboardLayout } from '@/utils/sheetKeyboard';
 
 export type AssignablePerson = {
   id: string;
@@ -46,6 +51,18 @@ export default function AssignmentPickerModal({
   onClose,
 }: Props) {
   const [query, setQuery] = useState('');
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const keyboardHeight = useKeyboardHeight(visible);
+  const layout = computeSheetKeyboardLayout({
+    windowHeight: height,
+    insetTop: insets.top,
+    insetBottom: insets.bottom,
+    keyboardHeight,
+    maxHeightRatio: 0.75,
+    baseBottomPadding: spacing['5xl'],
+    keyboardBottomPadding: spacing['2xl'],
+  });
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -58,6 +75,7 @@ export default function AssignmentPickerModal({
   }, [candidates, query]);
 
   const handleClose = () => {
+    Keyboard.dismiss();
     setQuery('');
     onClose();
   };
@@ -69,8 +87,17 @@ export default function AssignmentPickerModal({
       animationType="fade"
       onRequestClose={handleClose}
     >
-      <Pressable style={styles.backdrop} onPress={handleClose}>
-        <Pressable style={styles.sheet} onPress={() => {}}>
+      <Pressable
+        style={[styles.backdrop, { paddingBottom: layout.backdropPaddingBottom }]}
+        onPress={handleClose}
+      >
+        <Pressable
+          style={[
+            styles.sheet,
+            { maxHeight: layout.sheetMaxHeight, paddingBottom: layout.sheetPaddingBottom },
+          ]}
+          onPress={() => {}}
+        >
           <View style={styles.header}>
             <View style={styles.headerText}>
               <Text style={styles.title}>{title}</Text>
@@ -102,7 +129,11 @@ export default function AssignmentPickerModal({
             </View>
           ) : null}
 
-          <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.list}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
             {filtered.length === 0 ? (
               <Text style={styles.emptyText}>
                 {query ? 'No matches found.' : emptyText}

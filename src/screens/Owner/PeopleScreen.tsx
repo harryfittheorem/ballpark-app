@@ -183,6 +183,7 @@ export default function PeopleScreen() {
           accessibilityRole="button"
           style={styles.memberBtn}
           onPress={() => {
+            owner.resetSignup({ customerMode: 'new' });
             if (leadName || leadPhone || leadEmail) owner.patchSignup({ name: leadName, phone: leadPhone, email: leadEmail });
             setAddOpen(false);
             tabs?.navigate('Money', { screen: 'NewMember' });

@@ -104,6 +104,7 @@ export interface OwnerApi {
   saveDraft: () => void;
   resumeDraft: (id: string) => void;
   patchSignup: (patch: Partial<SignupForm>) => void;
+  resetSignup: (options?: { customerMode?: 'new' | 'existing'; keepPlan?: boolean }) => void;
   submitSignup: (input: ChargeInput | { method: 'later' }) => Promise<boolean>;
   signupPayment: SignupPaymentIntent | null;
   finishSignupPayment: () => void;
@@ -768,6 +769,14 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       saveDraft: () => dispatch({ type: 'save-draft' }),
       resumeDraft: (id) => dispatch({ type: 'resume-draft', id }),
       patchSignup: (patch) => dispatch({ type: 'signup-patch', patch }),
+      resetSignup: (options) => {
+        setSignupPayment(null);
+        dispatch({
+          type: 'signup-reset',
+          customerMode: options?.customerMode,
+          keepPlan: options?.keepPlan,
+        });
+      },
       submitSignup: async (input) => {
         const current = stateRef.current;
         const valid = validateSignup(current.money.signup);

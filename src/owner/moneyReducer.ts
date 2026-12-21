@@ -1,5 +1,5 @@
 import { initials } from './format';
-import { findPromo, isE2eLabel, signupFullName, splitPersonName } from './money';
+import { blankSignup, findPromo, isE2eLabel, signupFullName, splitPersonName } from './money';
 import type {
   CheckoutDraft,
   DeskTask,
@@ -25,6 +25,7 @@ export type MoneyAction =
   | { type: 'save-draft' }
   | { type: 'resume-draft'; id: string }
   | { type: 'signup-patch'; patch: Partial<SignupForm> }
+  | { type: 'signup-reset'; customerMode?: 'new' | 'existing'; keepPlan?: boolean }
   | { type: 'create-member'; memberId: string; familyId?: string | null; kidId?: string | null; membershipId?: string | null }
   | { type: 'close-book-prompt' }
   | { type: 'purge-e2e' };
@@ -219,6 +220,21 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
           next.enrollmentKidId = null;
         }
         money.signup = next;
+      });
+    case 'signup-reset':
+      return withMoney(state, (money) => {
+        const defaultPlanId =
+          (action.keepPlan !== false ? money.signup.planId : '')
+          || money.catalog.find((item) => item.category === 'membership')?.id
+          || '';
+        money.signup = {
+          ...blankSignup(defaultPlanId),
+          customerMode: action.customerMode ?? 'new',
+        };
+        money.checkout.splitOn = false;
+        money.checkout.splitFirst = null;
+        money.checkout.splitSecond = null;
+        money.checkout.splitFirstCents = null;
       });
     case 'create-member': {
       const next = clone(state);

@@ -2,6 +2,7 @@ import { ChevronLeft, Search } from 'lucide-react-native';
 import { useMemo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -13,10 +14,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useKeyboardHeight } from '@/hooks/useKeyboardHeight';
 import { OWNER_SCROLL_CLEARANCE } from '@/owner/money';
 import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
 import { ThemeToggle, useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
+import { computeSheetKeyboardLayout } from '@/utils/sheetKeyboard';
 
 /** Extra room so the last card can scroll fully clear of the bottom tab bar. */
 export function useScrollClearance(): number {
@@ -189,6 +192,7 @@ export function Sheet({
   onClose,
   children,
   testID,
+  header,
   footer,
   scrollEnabled = true,
 }: {
@@ -197,32 +201,50 @@ export function Sheet({
   onClose: () => void;
   children: ReactNode;
   testID: string;
+  header?: ReactNode;
   footer?: ReactNode;
   scrollEnabled?: boolean;
 }) {
   const frame = useOwnerFrame();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const keyboardHeight = useKeyboardHeight(visible);
   const { styles } = useChromeStyles();
   if (!visible) return null;
+  const layout = computeSheetKeyboardLayout({
+    windowHeight: height,
+    insetTop: insets.top,
+    insetBottom: insets.bottom,
+    keyboardHeight,
+    headerAllowance: header ? 190 : 120,
+  });
+  const handleClose = () => {
+    Keyboard.dismiss();
+    onClose();
+  };
   const layer = (
-    <Pressable style={styles.backdrop} onPress={onClose}>
+    <Pressable style={[styles.backdrop, { paddingBottom: layout.backdropPaddingBottom }]} onPress={handleClose}>
       <Pressable
         testID={testID}
-        style={[styles.sheet, frame.page, { paddingBottom: 28 + insets.bottom, maxHeight: height - insets.top - 12 }]}
+        style={[
+          styles.sheet,
+          frame.page,
+          { paddingBottom: layout.sheetPaddingBottom, maxHeight: layout.sheetMaxHeight },
+        ]}
         onPress={() => undefined}
       >
         <View style={styles.sheetHead}>
           <View style={styles.handle} />
-          <Pressable testID={`${testID}-close`} accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={styles.sheetClose}>
+          <Pressable testID={`${testID}-close`} accessibilityRole="button" accessibilityLabel="Close" onPress={handleClose} style={styles.sheetClose}>
             <Text style={styles.sheetCloseText}>Close</Text>
           </Pressable>
         </View>
         <Text style={styles.sheetTitle}>{title}</Text>
+        {header ? <View testID={`${testID}-header`} style={styles.sheetHeader}>{header}</View> : null}
         <ScrollView
           keyboardShouldPersistTaps="handled"
           scrollEnabled={scrollEnabled}
-          style={styles.sheetScroll}
+          style={[styles.sheetScroll, { maxHeight: layout.scrollMaxHeight }]}
           contentContainerStyle={styles.sheetScrollContent}
         >
           {children}
@@ -235,7 +257,7 @@ export function Sheet({
     return createPortal(layer, document.body);
   }
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible transparent animationType="slide" onRequestClose={handleClose}>
       {layer}
     </Modal>
   );
@@ -361,7 +383,8 @@ function makeStyles(ownerBright: OwnerPalette) {
       paddingHorizontal: 18,
       paddingTop: 8,
     },
-    sheetScroll: { flexGrow: 0, maxHeight: 640 },
+    sheetHeader: { marginBottom: 8 },
+    sheetScroll: { flexGrow: 0 },
     sheetScrollContent: { paddingBottom: 12, minHeight: 80 },
     sheetFooter: { paddingTop: 8 },
     sheetHead: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
