@@ -321,15 +321,26 @@ Deno.serve(async (req) => {
   if (mem.stripe_subscription_id) {
     const resumesAtEpoch = Math.floor(pauseEndDate.getTime() / 1000);
     try {
-      await stripePost(
-        `subscriptions/${mem.stripe_subscription_id as string}`,
-        stripeKey,
-        {
-          'pause_collection[behavior]': 'void',
-          'pause_collection[resumes_at]': resumesAtEpoch,
-        },
-        connectedAccountId ?? undefined,
-      );
+      const pauseBody = {
+        'pause_collection[behavior]': 'void',
+        'pause_collection[resumes_at]': resumesAtEpoch,
+      };
+      try {
+        await stripePost(
+          `subscriptions/${mem.stripe_subscription_id as string}`,
+          stripeKey,
+          pauseBody,
+        );
+      } catch (platformErr) {
+        const message = platformErr instanceof Error ? platformErr.message : String(platformErr);
+        if (!connectedAccountId || !/no such subscription/i.test(message)) throw platformErr;
+        await stripePost(
+          `subscriptions/${mem.stripe_subscription_id as string}`,
+          stripeKey,
+          pauseBody,
+          connectedAccountId,
+        );
+      }
     } catch (stripeErr) {
       const msg = stripeErr instanceof Error ? stripeErr.message : 'Unknown Stripe error';
       console.error(`[pause-membership] Stripe error: ${msg}`);

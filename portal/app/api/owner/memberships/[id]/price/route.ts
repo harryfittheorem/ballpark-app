@@ -44,13 +44,13 @@ async function stripeRequest(
   method: 'GET' | 'POST',
   path: string,
   secretKey: string,
-  connectedAccountId: string,
+  connectedAccountId: string | null,
   params?: Record<string, string | number>,
 ): Promise<Record<string, unknown>> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${secretKey}`,
     'Stripe-Version': STRIPE_API_VERSION,
-    'Stripe-Account': connectedAccountId,
+    ...(connectedAccountId ? { 'Stripe-Account': connectedAccountId } : {}),
   };
   if (method === 'POST') {
     headers['Content-Type'] = 'application/x-www-form-urlencoded';
@@ -157,11 +157,15 @@ export async function POST(
       .single();
 
     let connectedAccountId = (location?.stripe_account_id as string | null) ?? null;
+    let safetyBound = false;
 
     if (billingSafetyEnabled()) {
       try {
         const bound = await agreementIfSchemaReady(supabase, membershipId, tenantId);
-        if (bound) connectedAccountId = bound.stripe_account_id;
+        if (bound) {
+          connectedAccountId = bound.stripe_account_id;
+          safetyBound = true;
+        }
       } catch {
         return clientErr(
           409,
@@ -175,12 +179,26 @@ export async function POST(
     }
 
     try {
-      const sub = await stripeRequest(
-        'GET',
-        `subscriptions/${encodeURIComponent(mem.stripe_subscription_id as string)}`,
-        stripeKey,
-        connectedAccountId,
-      );
+      let chargeAccount: string | null = safetyBound ? connectedAccountId : null;
+      let sub: Record<string, unknown>;
+      try {
+        sub = await stripeRequest(
+          'GET',
+          `subscriptions/${encodeURIComponent(mem.stripe_subscription_id as string)}`,
+          stripeKey,
+          chargeAccount,
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (safetyBound || !connectedAccountId || !/no such subscription/i.test(message)) throw error;
+        chargeAccount = connectedAccountId;
+        sub = await stripeRequest(
+          'GET',
+          `subscriptions/${encodeURIComponent(mem.stripe_subscription_id as string)}`,
+          stripeKey,
+          chargeAccount,
+        );
+      }
 
       const items = ((sub.items as { data?: StripeSubItem[] } | undefined)?.data ?? []);
       const firstItem = items[0];
@@ -202,7 +220,7 @@ export async function POST(
         'POST',
         `subscriptions/${encodeURIComponent(mem.stripe_subscription_id as string)}`,
         stripeKey,
-        connectedAccountId,
+        chargeAccount,
         {
           'items[0][id]': firstItem.id,
           'items[0][price_data][currency]': currency,

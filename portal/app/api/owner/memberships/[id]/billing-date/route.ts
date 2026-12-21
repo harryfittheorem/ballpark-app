@@ -46,7 +46,7 @@ async function stripePatch(
   path: string,
   secretKey: string,
   params: Record<string, string | number>,
-  connectedAccountId: string,
+  connectedAccountId: string | null,
 ): Promise<Record<string, unknown>> {
   const res = await fetch(`https://api.stripe.com/v1/${path}`, {
     method: 'POST',
@@ -54,7 +54,7 @@ async function stripePatch(
       Authorization: `Bearer ${secretKey}`,
       'Content-Type': 'application/x-www-form-urlencoded',
       'Stripe-Version': STRIPE_API_VERSION,
-      'Stripe-Account': connectedAccountId,
+      ...(connectedAccountId ? { 'Stripe-Account': connectedAccountId } : {}),
     },
     body: encodeForm(params),
   });
@@ -264,6 +264,15 @@ export async function POST(
 
   const connectedAccountId = location.stripe_account_id as string;
   const oldAnchorDay = (mem.billing_anchor_day as number | null) ?? 1;
+  const patchSubscription = async (params: Record<string, string | number>) => {
+    try {
+      await stripePatch(`subscriptions/${mem.stripe_subscription_id}`, stripeKey, params, null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!/no such subscription/i.test(message)) throw error;
+      await stripePatch(`subscriptions/${mem.stripe_subscription_id}`, stripeKey, params, connectedAccountId);
+    }
+  };
 
   const { ts: anchorTs, date: effectiveDate } = nextOccurrenceTimestamp(newAnchorDay);
 
@@ -275,12 +284,7 @@ export async function POST(
       // via trial_end (same mechanism as the one-time path); once that invoice
       // is billed, Stripe recalculates subsequent cycles from that date, so
       // the shift is effectively permanent since we never revert it.
-      await stripePatch(
-        `subscriptions/${mem.stripe_subscription_id}`,
-        stripeKey,
-        { trial_end: anchorTs },
-        connectedAccountId,
-      );
+      await patchSubscription({ trial_end: anchorTs });
 
       await supabase
         .from('memberships')
@@ -293,12 +297,7 @@ export async function POST(
         .eq('tenant_id', tenantId);
 
     } else {
-      await stripePatch(
-        `subscriptions/${mem.stripe_subscription_id}`,
-        stripeKey,
-        { trial_end: anchorTs },
-        connectedAccountId,
-      );
+      await patchSubscription({ trial_end: anchorTs });
 
       await supabase
         .from('memberships')

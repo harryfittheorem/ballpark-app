@@ -128,7 +128,10 @@ function PaymentForm({
   const isFutureEft = isRecurring && firstChargeDate != null;
 
   const handleConfirm = async () => {
-    if (!stripe || !elements || !enrollmentIds) return;
+    if (!stripe || !elements || !enrollmentIds) {
+      setPaymentError('Payment form is still loading. Please try again.');
+      return;
+    }
     setSubmitting(true);
     setPaymentError(null);
 
@@ -145,6 +148,7 @@ function PaymentForm({
     if (intentType === 'payment') {
       const { error: confirmErr, paymentIntent } = await stripe.confirmPayment({
         elements,
+        clientSecret,
         confirmParams: { return_url: window.location.href },
         redirect: 'if_required',
       });
@@ -162,6 +166,7 @@ function PaymentForm({
     } else {
       const { error: confirmErr, setupIntent } = await stripe.confirmSetup({
         elements,
+        clientSecret,
         confirmParams: { return_url: window.location.href },
         redirect: 'if_required',
       });
