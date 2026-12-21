@@ -58,7 +58,8 @@ import {
 import { finishPhonePromote, phoneGroupPromoteBody } from './promoteFallback';
 import { REVIEWS_NOT_CONNECTED } from './reviewsCopy';
 import { happyReviewThreadIds } from './reviewRecipients';
-import { cartChargeSummary, isE2eLabel, planCharge, posIntentItems, validateSignup, type ChargeInput } from './money';
+import { cartChargeSummary, isE2eLabel, moneyExact, planCharge, posIntentItems, validateSignup, type ChargeInput } from './money';
+import type { PosPaymentIntent } from '@/screens/Owner/PosPaymentSheet';
 import { liveValidatePromo, PORTAL_ENROLL_TIMEOUT_MS, portalPost, portalSend } from './moneyLive';
 import { holdFreshOnLoad, publishQaBridge } from './qa';
 import { leadFromThread, peopleDirectory } from './people';
@@ -100,6 +101,12 @@ export interface OwnerApi {
   patchCheckout: (patch: Partial<CheckoutDraft>) => void;
   applyPromo: (code: string) => void;
   chargeCheckout: (input: ChargeInput) => void;
+  posPayment: PosPaymentIntent | null;
+  posPaymentLinkUrl: string | null;
+  startPosCardPayment: () => void;
+  finishPosCardPayment: () => void;
+  cancelPosCardPayment: () => void;
+  failPosCardPayment: (message: string) => void;
   retryFailedCharge: (id: string) => void;
   sendFailedLink: (id: string) => void;
   addTask: (title: string) => void;
@@ -208,6 +215,8 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
   const [hydration, setHydration] = useState<'none' | 'cache' | 'fresh'>(preview ? 'none' : 'none');
   const [notice, setNotice] = useState<string | null>(null);
   const [signupPayment, setSignupPayment] = useState<SignupPaymentIntent | null>(null);
+  const [posPayment, setPosPayment] = useState<PosPaymentIntent | null>(null);
+  const [posPaymentLinkUrl, setPosPaymentLinkUrl] = useState<string | null>(null);
   const failNext = useRef(false);
   const failCharge = useRef(false);
   const releaseFresh = useRef<(() => void) | null>(null);
@@ -802,8 +811,9 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       },
       chargeCheckout: (input) => {
         const current = stateRef.current;
-        if (!preview && input.method === 'card') {
-          dispatch({ type: 'fail-charge', message: 'Card numbers stay off this phone. Send a card link instead. Nothing was charged.' });
+        setPosPaymentLinkUrl(null);
+        if (!preview && input.method === 'card' && !current.money.checkout.splitOn) {
+          dispatch({ type: 'fail-charge', message: 'Use Collect card or Send payment link to take a card payment. Nothing was charged.' });
           return;
         }
         const member = current.money.checkout.memberId === 'walk-in'
@@ -829,16 +839,99 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           return;
         }
         void (async () => {
+          const items = posIntentItems(current.money);
+          const intentItems = items.length > 0
+            ? items
+            : [{ item_type: 'custom' as const, name: 'Sale', unit_price_cents: planned.totalCents, quantity: 1, category: 'misc' }];
+          const locationUuid = isUuid(current.locationId) ? current.locationId : null;
+          const familyUuid = member && isUuid(member.id) ? member.id : null;
+
+          // ── Split Pay (handle BEFORE single-method branches so saved-card / link legs never charge the full total) ──
+          if (current.money.checkout.splitOn) {
+            const quoteTotal = planned.totalCents;
+            const first = current.money.checkout.splitFirstCents ?? 0;
+            const legs = [
+              { method: current.money.checkout.splitFirst!, amountCents: first },
+              { method: current.money.checkout.splitSecond!, amountCents: quoteTotal - first },
+            ];
+            const savedCardLeg = legs.find((leg) => leg.method === 'saved-card') ?? null;
+            const linkLeg = legs.find((leg) => leg.method === 'link') ?? null;
+            const cashLeg = legs.find((leg) => leg.method === 'cash') ?? null;
+            const receiptParts: string[] = [];
+
+            if (savedCardLeg) {
+              const cardResult = await portalSend('POST', '/api/owner/pos/create-intent', {
+                location_id: locationUuid,
+                customer_type: member ? 'family' : 'walk_in',
+                family_id: familyUuid,
+                payment_mode: 'saved_card',
+                promo_code: current.money.checkout.promoCode,
+                idempotency_key: uuidv4(),
+                items: intentItems,
+                split_card_amount_cents: savedCardLeg.amountCents,
+              });
+              if (!cardResult.ok) {
+                dispatch({ type: 'fail-charge', message: cardResult.message });
+                return;
+              }
+              receiptParts.push(`Charged saved card ${moneyExact(savedCardLeg.amountCents)}`);
+            }
+
+            if (linkLeg) {
+              const linkResult = await portalSend('POST', '/api/owner/pos/send-link', {
+                location_id: locationUuid,
+                customer_type: member ? 'family' : 'walk_in',
+                family_id: familyUuid,
+                customer_name: member?.name ?? 'Walk-in',
+                customer_email: input.linkEmail?.trim() || member?.email || null,
+                promo_code: current.money.checkout.promoCode,
+                idempotency_key: uuidv4(),
+                items: intentItems,
+                amount_cents: linkLeg.amountCents,
+              });
+              if (!linkResult.ok) {
+                dispatch({ type: 'fail-charge', message: linkResult.message });
+                return;
+              }
+              const url = typeof linkResult.json?.payment_url === 'string' ? linkResult.json.payment_url : null;
+              if (url) setPosPaymentLinkUrl(url);
+              receiptParts.push(`Payment link sent for ${moneyExact(linkLeg.amountCents)}`);
+            }
+
+            if (cashLeg) {
+              const cashResult = await portalSend('POST', '/api/owner/pos/record-tender', {
+                locationId: current.locationId,
+                familyId: member?.id ?? null,
+                description: `${cartChargeSummary(current.money)} (split cash)`,
+                customerName: member?.name ?? 'Walk-in',
+                legs: [{ method: 'cash' as const, amountCents: cashLeg.amountCents }],
+              });
+              if (!cashResult.ok) {
+                dispatch({ type: 'fail-charge', message: cashResult.message });
+                return;
+              }
+              receiptParts.push(`Recorded ${moneyExact(cashLeg.amountCents)} cash on desk ledger`);
+            }
+
+            dispatch({
+              type: 'complete-charge',
+              status: 'paid',
+              receipt: `${receiptParts.join(' · ')}.`,
+              last4: planned.last4,
+              totalCents: planned.totalCents,
+            });
+            return;
+          }
+
           if (planned.method === 'saved-card') {
-            const items = posIntentItems(current.money);
             const result = await portalPost('/api/owner/pos/create-intent', {
-              location_id: isUuid(current.locationId) ? current.locationId : null,
+              location_id: locationUuid,
               customer_type: member ? 'family' : 'walk_in',
-              family_id: member && isUuid(member.id) ? member.id : null,
+              family_id: familyUuid,
               payment_mode: 'saved_card',
               promo_code: current.money.checkout.promoCode,
               idempotency_key: uuidv4(),
-              items: items.length > 0 ? items : [{ item_type: 'custom', name: 'Sale', unit_price_cents: planned.totalCents, quantity: 1, category: 'misc' }],
+              items: intentItems,
             });
             if (!result.ok) {
               dispatch({ type: 'fail-charge', message: result.message });
@@ -847,21 +940,13 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             dispatch({ type: 'complete-charge', status: 'paid', receipt: `${result.message} Recurring membership billing is not started from this phone.`, last4: planned.last4, totalCents: planned.totalCents });
             return;
           }
-          if (planned.method === 'cash' || current.money.checkout.splitOn) {
-            const quoteTotal = planned.totalCents;
-            const first = current.money.checkout.splitFirstCents ?? 0;
-            const legs = current.money.checkout.splitOn
-              ? [
-                { method: current.money.checkout.splitFirst === 'saved-card' ? 'card' : current.money.checkout.splitFirst === 'link' ? 'link' : 'cash', amountCents: first },
-                { method: current.money.checkout.splitSecond === 'saved-card' ? 'card' : current.money.checkout.splitSecond === 'link' ? 'link' : 'cash', amountCents: quoteTotal - first },
-              ]
-              : [{ method: 'cash' as const, amountCents: quoteTotal }];
+          if (planned.method === 'cash') {
             const result = await portalSend('POST', '/api/owner/pos/record-tender', {
               locationId: current.locationId,
               familyId: member?.id ?? null,
               description: cartChargeSummary(current.money),
               customerName: member?.name ?? 'Walk-in',
-              legs,
+              legs: [{ method: 'cash' as const, amountCents: planned.totalCents }],
             });
             if (!result.ok) {
               dispatch({ type: 'fail-charge', message: result.message });
@@ -877,20 +962,107 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             return;
           }
           if (planned.method === 'link') {
-            if (!member?.membershipId) {
-              dispatch({ type: 'fail-charge', message: 'There is no membership to attach a card link to. Nothing was charged.' });
-              return;
-            }
-            const result = await portalPost('/api/owner/enroll/resend-link', { membership_id: member.membershipId });
+            const result = await portalSend('POST', '/api/owner/pos/send-link', {
+              location_id: locationUuid,
+              customer_type: member ? 'family' : 'walk_in',
+              family_id: familyUuid,
+              customer_name: member?.name ?? 'Walk-in',
+              customer_email: input.linkEmail?.trim() || member?.email || null,
+              promo_code: current.money.checkout.promoCode,
+              idempotency_key: uuidv4(),
+              items: intentItems,
+            });
             if (!result.ok) {
               dispatch({ type: 'fail-charge', message: result.message });
               return;
             }
-            dispatch({ type: 'complete-charge', status: 'link-sent', receipt: 'Card link sent. Nothing was charged yet.', last4: null, totalCents: planned.totalCents });
+            const url = typeof result.json?.payment_url === 'string' ? result.json.payment_url : null;
+            setPosPaymentLinkUrl(url);
+            const serverMessage = typeof result.json?.message === 'string' && result.json.message.trim()
+              ? result.json.message.trim()
+              : `Payment link sent for ${moneyExact(planned.totalCents)}. Nothing was charged yet.`;
+            dispatch({ type: 'complete-charge', status: 'link-sent', receipt: serverMessage, last4: null, totalCents: planned.totalCents });
             return;
           }
           dispatch({ type: 'complete-charge', status: planned.status, receipt: planned.receipt, last4: planned.last4, totalCents: planned.totalCents });
         })();
+      },
+      posPayment,
+      posPaymentLinkUrl,
+      startPosCardPayment: () => {
+        const current = stateRef.current;
+        if (preview) return;
+        const member = current.money.checkout.memberId === 'walk-in'
+          ? null
+          : current.members.find((row) => row.id === current.money.checkout.memberId) ?? null;
+        const items = posIntentItems(current.money);
+        if (items.length === 0) {
+          dispatch({ type: 'fail-charge', message: 'Choose what they are buying before taking a card.' });
+          return;
+        }
+        dispatch({ type: 'checkout-patch', patch: { error: null } });
+        void (async () => {
+          const result = await portalSend('POST', '/api/owner/pos/create-intent', {
+            location_id: isUuid(current.locationId) ? current.locationId : null,
+            customer_type: member ? 'family' : 'walk_in',
+            family_id: member && isUuid(member.id) ? member.id : null,
+            customer_name: member?.name ?? 'Walk-in',
+            customer_email: member?.email ?? null,
+            payment_mode: 'new_card',
+            promo_code: current.money.checkout.promoCode,
+            idempotency_key: uuidv4(),
+            items,
+          });
+          if (!result.ok) {
+            dispatch({ type: 'fail-charge', message: result.message });
+            return;
+          }
+          const clientSecret = typeof result.json?.client_secret === 'string' ? result.json.client_secret : '';
+          const orderId = typeof result.json?.order_id === 'string' ? result.json.order_id : '';
+          const paymentIntentId = typeof result.json?.payment_intent_id === 'string' ? result.json.payment_intent_id : '';
+          const totalCents = typeof result.json?.total_cents === 'number' ? result.json.total_cents : 0;
+          if (!clientSecret || !orderId || !paymentIntentId) {
+            dispatch({ type: 'fail-charge', message: 'Secure card entry could not start. Nothing was charged.' });
+            return;
+          }
+          setPosPayment({
+            client_secret: clientSecret,
+            order_id: orderId,
+            payment_intent_id: paymentIntentId,
+            total_cents: totalCents,
+          });
+        })();
+      },
+      finishPosCardPayment: () => {
+        const active = posPayment;
+        setPosPayment(null);
+        if (!active) return;
+        void (async () => {
+          const confirmed = await portalSend('POST', '/api/owner/pos/confirm', {
+            order_id: active.order_id,
+            payment_intent_id: active.payment_intent_id,
+          });
+          if (!confirmed.ok) {
+            dispatch({ type: 'fail-charge', message: confirmed.message });
+            return;
+          }
+          const last4 = typeof confirmed.json?.card_last4 === 'string' ? confirmed.json.card_last4 : null;
+          dispatch({
+            type: 'complete-charge',
+            status: 'paid',
+            receipt: `Card charged ${moneyExact(active.total_cents)}.${last4 ? ` •• ${last4}.` : ''} Recurring membership billing is not started from this phone.`,
+            last4,
+            totalCents: active.total_cents,
+          });
+        })();
+      },
+      cancelPosCardPayment: () => {
+        setPosPayment(null);
+        dispatch({ type: 'checkout-patch', patch: { error: 'Card entry was canceled. Nothing was charged.' } });
+      },
+      failPosCardPayment: (message: string) => {
+        setPosPayment(null);
+        dispatch({ type: 'fail-charge', message });
       },
       retryFailedCharge: (id) => {
         const charge = state.money.books.flatMap((book) => book.failed).find((row) => row.id === id);
@@ -1415,7 +1587,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         setNotice(loaded.notices.find((item) => item.startsWith('People:')) ?? loaded.notices[0] ?? null);
       },
     };
-  }, [auth.rawAppRole, auth.tenantId, auth.user, dispatch, hydration, loading, notice, preview, run, signupPayment, state]);
+  }, [auth.rawAppRole, auth.tenantId, auth.user, dispatch, hydration, loading, notice, posPayment, posPaymentLinkUrl, preview, run, signupPayment, state]);
 
   return <OwnerContext.Provider value={api}>{children}</OwnerContext.Provider>;
 }

@@ -2,11 +2,18 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMemo, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { OwnerMoneyStackParamList } from '@/navigation/types';
-import { customerChosen, moneyExact, primaryPayLabel, quoteCheckout, taxPercentLabel } from '@/owner/money';
+import {
+  customerChosen,
+  formatSplitMethodLabel,
+  moneyExact,
+  primaryPayLabel,
+  quoteCheckout,
+  taxPercentLabel,
+} from '@/owner/money';
 import { readOwnerShot } from '@/owner/qa';
 import { useOwner } from '@/owner/workspace';
 import type { CatalogCategory, PayMethod } from '@/owner/types';
@@ -17,6 +24,7 @@ import { fontFamilies } from '@/theme';
 import { Avatar, BackHeader, Card, OwnerPage, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
 import { Field, PrimaryButton, QuietButton, Segmented, SwitchToggle } from './moneyUi';
 import { CardFields } from './CardFields';
+import { PosPaymentSheet } from './PosPaymentSheet';
 import { TapToPayControl } from './TapToPay';
 
 const CATEGORIES: { id: CatalogCategory; label: string }[] = [
@@ -45,11 +53,35 @@ export default function TakePaymentScreen() {
   const [pan, setPan] = useState('');
   const [exp, setExp] = useState('');
   const [cvc, setCvc] = useState('');
+  const [linkEmail, setLinkEmail] = useState('');
   const [splitAmount, setSplitAmount] = useState('100.00');
+  const [splitSheetError, setSplitSheetError] = useState('');
   const chosen = customerChosen(checkout.memberId);
   const member = !chosen || checkout.memberId === 'walk-in' ? null : owner.member(checkout.memberId);
   const quote = quoteCheckout(desk, member?.points ?? 0);
   const items = desk.catalog.filter((item) => item.category === checkout.category);
+  const hasSavedCard = Boolean(member?.cardLabel);
+
+  const parsedSplitFirstCents = Math.round(Number(splitAmount || '0') * 100);
+  const activeSplitFirstCents = Number.isFinite(checkout.splitFirstCents ?? NaN) && (checkout.splitFirstCents ?? 0) > 0
+    ? (checkout.splitFirstCents as number)
+    : Math.round(quote.totalCents / 2);
+  const activeSplitSecondCents = Math.max(0, quote.totalCents - activeSplitFirstCents);
+
+  useEffect(() => {
+    setLinkEmail(member?.email ?? '');
+  }, [member?.email, member?.id]);
+
+  const openSplitEditor = () => {
+    setSplitSheetError('');
+    const currentCents = checkout.splitFirstCents;
+    const initialCents =
+      typeof currentCents === 'number' && currentCents > 0 && currentCents < quote.totalCents
+        ? currentCents
+        : Math.round(quote.totalCents / 2);
+    setSplitAmount((initialCents / 100).toFixed(2));
+    setSplitOpen(true);
+  };
 
   useEffect(() => {
     if (owner.preview && owner.hydration !== 'fresh') return;
@@ -73,13 +105,18 @@ export default function TakePaymentScreen() {
       owner.patchCheckout({ error: 'Select a customer before selling. Nothing was charged.' });
       return;
     }
+    if (checkout.splitOn) {
+      owner.patchCheckout({ error: null });
+      owner.chargeCheckout({ method: checkout.splitFirst ?? 'cash', linkEmail });
+      return;
+    }
     if (method === 'saved-card' && !member?.cardLabel) {
       setCardOpen(true);
       owner.patchCheckout({ method: 'card', error: null });
       return;
     }
     owner.patchCheckout({ method, error: null });
-    owner.chargeCheckout({ method, ...card });
+    owner.chargeCheckout({ method, linkEmail, ...card });
   };
 
   useEffect(() => {
@@ -238,16 +275,43 @@ export default function TakePaymentScreen() {
                 on={checkout.splitOn}
                 onPress={() => {
                   const next = !checkout.splitOn;
+                  const halfCents = Math.round(quote.totalCents / 2);
                   owner.patchCheckout({
                     splitOn: next,
                     splitFirst: next ? 'cash' : null,
-                    splitSecond: next ? 'saved-card' : null,
-                    splitFirstCents: next ? Math.round(quote.totalCents / 2) : null,
+                    splitSecond: next ? (hasSavedCard ? 'saved-card' : 'link') : null,
+                    splitFirstCents: next ? halfCents : null,
+                    error: null,
                   });
-                  setSplitOpen(next);
+                  if (next) {
+                    setSplitSheetError('');
+                    setSplitAmount((halfCents / 100).toFixed(2));
+                    setSplitOpen(true);
+                  } else {
+                    setSplitOpen(false);
+                  }
                 }}
               />
             </View>
+            {checkout.splitOn ? (
+              <View testID="split-inline-summary" style={styles.splitInline}>
+                <View style={styles.flex}>
+                  <Text style={styles.splitInlineText}>
+                    {formatSplitMethodLabel(checkout.splitFirst, member?.cardLabel)} · {moneyExact(activeSplitFirstCents)}
+                    {'  +  '}
+                    {formatSplitMethodLabel(checkout.splitSecond, member?.cardLabel)} · {moneyExact(activeSplitSecondCents)}
+                  </Text>
+                </View>
+                <Pressable
+                  testID="split-edit"
+                  accessibilityRole="button"
+                  onPress={openSplitEditor}
+                  style={styles.changeHit}
+                >
+                  <Text style={styles.change}>Edit</Text>
+                </Pressable>
+              </View>
+            ) : null}
           </Card>
 
           <View style={styles.payBlock}>
@@ -262,6 +326,10 @@ export default function TakePaymentScreen() {
                   setPeopleOpen(true);
                   return;
                 }
+                if (checkout.splitOn) {
+                  charge(checkout.splitFirst ?? 'cash');
+                  return;
+                }
                 if (checkout.method === 'card' || (checkout.method === 'saved-card' && !member?.cardLabel)) {
                   setCardOpen(true);
                   return;
@@ -271,6 +339,18 @@ export default function TakePaymentScreen() {
             />
             {checkout.error ? <Text testID="charge-error" style={styles.error}>{checkout.error}</Text> : null}
             {checkout.receipt ? <Text testID="charge-receipt" style={styles.good}>{checkout.receipt}</Text> : null}
+            {owner.posPaymentLinkUrl ? (
+              <QuietButton
+                testID="share-payment-link"
+                label="Share payment link"
+                onPress={() => {
+                  void Share.share({
+                    message: `Complete your payment: ${owner.posPaymentLinkUrl}`,
+                    url: owner.posPaymentLinkUrl ?? undefined,
+                  });
+                }}
+              />
+            ) : null}
             {checkout.status === 'failed' ? (
               <QuietButton testID="charge-retry" label="Retry" onPress={() => charge(checkout.method ?? 'saved-card', checkout.method === 'card' ? { pan, exp, cvc } : undefined)} />
             ) : null}
@@ -310,7 +390,20 @@ export default function TakePaymentScreen() {
       ) : null}
 
       <Sheet testID="promo-sheet" visible={promoOpen} title="Promo code" onClose={() => setPromoOpen(false)}>
-        <TextInput testID="promo-code" value={promoCode} onChangeText={setPromoCode} autoCapitalize="characters" placeholder="WINTER20" placeholderTextColor={ownerBright.muted} style={styles.input} />
+        <TextInput
+          testID="promo-code"
+          value={promoCode}
+          onChangeText={setPromoCode}
+          autoCapitalize="characters"
+          returnKeyType="done"
+          onSubmitEditing={() => {
+            owner.applyPromo(promoCode);
+            setPromoOpen(false);
+          }}
+          placeholder="WINTER20"
+          placeholderTextColor={ownerBright.muted}
+          style={styles.input}
+        />
         <PrimaryButton
           testID="promo-apply"
           label="Apply"
@@ -323,69 +416,164 @@ export default function TakePaymentScreen() {
 
       <Sheet testID="split-sheet" visible={splitOpen} title="Split pay" onClose={() => setSplitOpen(false)}>
         <Text style={styles.sub}>Two ways to pay. Amounts have to add up to {moneyExact(quote.totalCents)}.</Text>
+        <Text style={styles.fieldLabel}>First payment method</Text>
         <View style={styles.methods}>
-          <QuietButton testID="split-first-cash" label="Cash" onPress={() => owner.patchCheckout({ splitFirst: 'cash' })} />
-          <QuietButton testID="split-first-saved" label="Saved card" onPress={() => owner.patchCheckout({ splitFirst: 'saved-card' })} />
-          <QuietButton testID="split-first-link" label="Card link" onPress={() => owner.patchCheckout({ splitFirst: 'link' })} />
+          <QuietButton
+            testID="split-first-cash"
+            label="Cash"
+            selected={checkout.splitFirst === 'cash'}
+            onPress={() => { setSplitSheetError(''); owner.patchCheckout({ splitFirst: 'cash' }); }}
+          />
+          <QuietButton
+            testID="split-first-saved"
+            label="Saved card"
+            selected={checkout.splitFirst === 'saved-card'}
+            disabled={!hasSavedCard}
+            onPress={() => { setSplitSheetError(''); owner.patchCheckout({ splitFirst: 'saved-card' }); }}
+          />
+          <QuietButton
+            testID="split-first-link"
+            label="Card link"
+            selected={checkout.splitFirst === 'link'}
+            onPress={() => { setSplitSheetError(''); owner.patchCheckout({ splitFirst: 'link' }); }}
+          />
         </View>
+        <Text style={[styles.fieldLabel, { marginTop: 10 }]}>First amount ($)</Text>
         <TextInput
           testID="split-amount"
           value={splitAmount}
-          onChangeText={setSplitAmount}
+          onChangeText={(next) => { setSplitSheetError(''); setSplitAmount(next); }}
           keyboardType="decimal-pad"
+          placeholder={(Math.round(quote.totalCents / 2) / 100).toFixed(2)}
+          placeholderTextColor={ownerBright.muted}
           style={styles.input}
         />
+        <Text style={styles.fieldLabel}>Second payment method</Text>
         <View style={styles.methods}>
-          <QuietButton testID="split-second-cash" label="Cash" onPress={() => owner.patchCheckout({ splitSecond: 'cash' })} />
-          <QuietButton testID="split-second-saved" label="Saved card" onPress={() => owner.patchCheckout({ splitSecond: 'saved-card' })} />
-          <QuietButton testID="split-second-link" label="Card link" onPress={() => owner.patchCheckout({ splitSecond: 'link' })} />
+          <QuietButton
+            testID="split-second-cash"
+            label="Cash"
+            selected={checkout.splitSecond === 'cash'}
+            onPress={() => { setSplitSheetError(''); owner.patchCheckout({ splitSecond: 'cash' }); }}
+          />
+          <QuietButton
+            testID="split-second-saved"
+            label="Saved card"
+            selected={checkout.splitSecond === 'saved-card'}
+            disabled={!hasSavedCard}
+            onPress={() => { setSplitSheetError(''); owner.patchCheckout({ splitSecond: 'saved-card' }); }}
+          />
+          <QuietButton
+            testID="split-second-link"
+            label="Card link"
+            selected={checkout.splitSecond === 'link'}
+            onPress={() => { setSplitSheetError(''); owner.patchCheckout({ splitSecond: 'link' }); }}
+          />
         </View>
         <Text style={styles.amountLabel}>Second amount</Text>
         <Text testID="split-second-amount" style={styles.secondAmount}>
-          {moneyExact(Math.max(0, quote.totalCents - Math.round(Number(splitAmount || '0') * 100)))}
+          {moneyExact(Math.max(0, quote.totalCents - (Number.isFinite(parsedSplitFirstCents) ? parsedSplitFirstCents : 0)))}
         </Text>
         <Text testID="split-summary" style={styles.splitSummary}>
-          First: {checkout.splitFirst ?? 'pick one'} · {moneyExact(Math.round(Number(splitAmount || '0') * 100))}
+          First: {formatSplitMethodLabel(checkout.splitFirst, member?.cardLabel)} · {moneyExact(Math.max(0, Number.isFinite(parsedSplitFirstCents) ? parsedSplitFirstCents : 0))}
           {'\n'}
-          Second: {checkout.splitSecond ?? 'pick one'} · {moneyExact(Math.max(0, quote.totalCents - Math.round(Number(splitAmount || '0') * 100)))}
+          Second: {formatSplitMethodLabel(checkout.splitSecond, member?.cardLabel)} · {moneyExact(Math.max(0, quote.totalCents - (Number.isFinite(parsedSplitFirstCents) ? parsedSplitFirstCents : 0)))}
         </Text>
+        {splitSheetError ? <Text testID="split-error" style={styles.error}>{splitSheetError}</Text> : null}
         <PrimaryButton
           testID="split-confirm"
           label="Use this split"
           onPress={() => {
             const cents = Math.round(Number(splitAmount) * 100);
-            owner.patchCheckout({ splitOn: true, splitFirstCents: Number.isFinite(cents) ? cents : null });
+            if (!checkout.splitFirst || !checkout.splitSecond) {
+              setSplitSheetError('Pick two payment methods.');
+              return;
+            }
+            if (checkout.splitFirst === checkout.splitSecond) {
+              setSplitSheetError('Use two different payment methods.');
+              return;
+            }
+            if (!Number.isFinite(cents) || cents <= 0 || cents >= quote.totalCents) {
+              setSplitSheetError(`Enter a first amount between $0.01 and ${moneyExact(Math.max(0, quote.totalCents - 1))}.`);
+              return;
+            }
+            setSplitSheetError('');
+            owner.patchCheckout({ splitOn: true, splitFirstCents: cents, error: null });
             setSplitOpen(false);
           }}
         />
       </Sheet>
 
       <Sheet testID="card-sheet" visible={cardOpen} title="Card" onClose={() => setCardOpen(false)}>
-        <Text style={styles.sub}>Stripe test cards only. 4242 4242 4242 4242 succeeds. A real card number is refused, and nothing is charged.</Text>
-        <CardFields
-          pan={pan}
-          exp={exp}
-          cvc={cvc}
-          onPan={setPan}
-          onExp={setExp}
-          onCvc={setCvc}
-          panTestID="card-pan"
-          expTestID="card-exp"
-          cvcTestID="card-cvc"
-        />
-        {checkout.error ? <Text style={styles.error}>{checkout.error}</Text> : null}
-        {checkout.receipt ? <Text style={styles.good}>{checkout.receipt}</Text> : null}
-        <PrimaryButton
-          testID="card-submit"
-          label={`Charge test card · ${moneyExact(quote.totalCents)}`}
-          onPress={() => charge('card', { pan, exp, cvc })}
-        />
-        <View style={styles.gap} />
-        <QuietButton
-          testID="card-link-send"
-          label="Send card link"
-          onPress={() => charge('link')}
-        />
+        {owner.preview ? (
+          <>
+            <Text style={styles.sub}>Stripe test cards only. 4242 4242 4242 4242 succeeds. A real card number is refused, and nothing is charged.</Text>
+            <CardFields
+              pan={pan}
+              exp={exp}
+              cvc={cvc}
+              onPan={setPan}
+              onExp={setExp}
+              onCvc={setCvc}
+              panTestID="card-pan"
+              expTestID="card-exp"
+              cvcTestID="card-cvc"
+            />
+            {checkout.error ? <Text style={styles.error}>{checkout.error}</Text> : null}
+            {checkout.receipt ? <Text style={styles.good}>{checkout.receipt}</Text> : null}
+            <PrimaryButton
+              testID="card-submit"
+              label={`Charge test card · ${moneyExact(quote.totalCents)}`}
+              onPress={() => charge('card', { pan, exp, cvc })}
+            />
+            <View style={styles.gap} />
+            <QuietButton
+              testID="card-link-send"
+              label="Send card link"
+              onPress={() => charge('link')}
+            />
+          </>
+        ) : (
+          <>
+            <Text style={styles.sub}>
+              Collect {moneyExact(quote.totalCents)} for {member ? member.name : 'Walk-in'} with Stripe secure card entry, or send a payment link for this cart total.
+            </Text>
+            {owner.posPayment ? (
+              <PosPaymentSheet
+                intent={owner.posPayment}
+                onSuccess={owner.finishPosCardPayment}
+                onCancel={owner.cancelPosCardPayment}
+                onFailure={owner.failPosCardPayment}
+              />
+            ) : null}
+            {checkout.error ? <Text testID="card-sheet-error" style={styles.error}>{checkout.error}</Text> : null}
+            {checkout.receipt ? <Text style={styles.good}>{checkout.receipt}</Text> : null}
+            <PrimaryButton
+              testID="card-collect"
+              label={`Collect card · ${moneyExact(quote.totalCents)}`}
+              disabled={Boolean(owner.posPayment)}
+              onPress={() => owner.startPosCardPayment()}
+            />
+            <View style={styles.gap} />
+            <Text style={styles.fieldLabel}>Email for payment link (optional)</Text>
+            <TextInput
+              testID="card-link-email"
+              value={linkEmail}
+              onChangeText={setLinkEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="parent@example.com"
+              placeholderTextColor={ownerBright.muted}
+              style={styles.input}
+            />
+            <QuietButton
+              testID="card-link-send"
+              label={`Send payment link · ${moneyExact(quote.totalCents)}`}
+              onPress={() => charge('link')}
+            />
+          </>
+        )}
       </Sheet>
     </OwnerPage>
   );
@@ -429,6 +617,21 @@ function makeStyles(ownerBright: OwnerPalette) {
   totalLabel: { fontFamily: fontFamilies.interBold, fontSize: 16, color: ownerBright.ink },
   total: { fontFamily: fontFamilies.interBold, fontSize: 28, color: ownerBright.ink, letterSpacing: -0.6 },
   splitRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
+  splitInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingTop: 8,
+    paddingBottom: 6,
+    borderTopWidth: 1,
+    borderTopColor: ownerBright.hairline,
+  },
+  splitInlineText: {
+    fontFamily: fontFamilies.interSemiBold,
+    fontSize: 13,
+    color: ownerBright.ink,
+  },
   payBlock: { paddingHorizontal: 16, gap: 10, marginTop: 8 },
   methods: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
   methodWide: { flexGrow: 1, flexShrink: 1, paddingHorizontal: 8 },

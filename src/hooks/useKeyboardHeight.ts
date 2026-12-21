@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Keyboard, Platform, type KeyboardEvent } from 'react-native';
+import { Dimensions, Keyboard, Platform, type KeyboardEvent } from 'react-native';
 
 /**
  * Track the active on-screen keyboard height while a modal/sheet is visible.
@@ -31,9 +31,23 @@ export function useKeyboardHeight(active: boolean): number {
       };
     }
 
+    const initialMetrics = typeof Keyboard.metrics === 'function' ? Keyboard.metrics() : undefined;
+    if (initialMetrics && initialMetrics.height > 0) {
+      setKeyboardHeight(Math.round(initialMetrics.height));
+    }
+
+    const readEventHeight = (event: KeyboardEvent): number => {
+      const end = event.endCoordinates;
+      if (!end) return 0;
+      const winHeight = Dimensions.get('window').height;
+      if (Platform.OS === 'ios' && Number.isFinite(end.screenY) && winHeight > 0) {
+        return Math.max(0, Math.round(winHeight - end.screenY));
+      }
+      return Math.max(0, Math.round(end.height ?? 0));
+    };
+
     const onShow = (event: KeyboardEvent) => {
-      const nextHeight = Math.max(0, Math.round(event.endCoordinates?.height ?? 0));
-      setKeyboardHeight(nextHeight);
+      setKeyboardHeight(readEventHeight(event));
     };
     const onHide = () => {
       setKeyboardHeight(0);
@@ -43,6 +57,8 @@ export function useKeyboardHeight(active: boolean): number {
       ? [
         Keyboard.addListener('keyboardWillShow', onShow),
         Keyboard.addListener('keyboardDidShow', onShow),
+        Keyboard.addListener('keyboardWillChangeFrame', onShow),
+        Keyboard.addListener('keyboardDidChangeFrame', onShow),
         Keyboard.addListener('keyboardWillHide', onHide),
         Keyboard.addListener('keyboardDidHide', onHide),
       ]

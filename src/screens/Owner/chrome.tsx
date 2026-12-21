@@ -3,6 +3,7 @@ import { useMemo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Keyboard,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -211,27 +212,29 @@ export function Sheet({
   const keyboardHeight = useKeyboardHeight(visible);
   const { styles } = useChromeStyles();
   if (!visible) return null;
+  const iosModalAvoidance = Platform.OS === 'ios';
   const layout = computeSheetKeyboardLayout({
     windowHeight: height,
     insetTop: insets.top,
     insetBottom: insets.bottom,
     keyboardHeight,
     headerAllowance: header ? 190 : 120,
+    handledByKeyboardAvoidingView: iosModalAvoidance,
   });
   const handleClose = () => {
     Keyboard.dismiss();
     onClose();
   };
   const layer = (
-    <Pressable style={[styles.backdrop, { paddingBottom: layout.backdropPaddingBottom }]} onPress={handleClose}>
-      <Pressable
+    <View style={[styles.backdrop, Platform.OS === 'web' && styles.backdropWeb, { paddingBottom: layout.backdropPaddingBottom }]}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
+      <View
         testID={testID}
         style={[
           styles.sheet,
           frame.page,
           { paddingBottom: layout.sheetPaddingBottom, maxHeight: layout.sheetMaxHeight },
         ]}
-        onPress={() => undefined}
       >
         <View style={styles.sheetHead}>
           <View style={styles.handle} />
@@ -250,15 +253,21 @@ export function Sheet({
           {children}
         </ScrollView>
         {footer ? <View testID={`${testID}-footer`} style={styles.sheetFooter}>{footer}</View> : null}
-      </Pressable>
-    </Pressable>
+      </View>
+    </View>
   );
   if (Platform.OS === 'web' && typeof document !== 'undefined') {
     return createPortal(layer, document.body);
   }
   return (
     <Modal visible transparent animationType="slide" onRequestClose={handleClose}>
-      {layer}
+      <KeyboardAvoidingView
+        style={styles.keyboardHost}
+        behavior="padding"
+        enabled={iosModalAvoidance}
+      >
+        {layer}
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -367,14 +376,18 @@ function makeStyles(ownerBright: OwnerPalette) {
     avatarGold: { backgroundColor: ownerBright.champagne },
     avatarText: { fontFamily: fontFamilies.interBold, color: ownerBright.secondary, fontSize: 14 },
     avatarTextGold: { color: ownerBright.gold },
+    keyboardHost: { flex: 1 },
     backdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(20,19,18,0.28)',
+      justifyContent: 'flex-end',
+    },
+    backdropWeb: {
       position: 'absolute',
       top: 0,
       right: 0,
       bottom: 0,
       left: 0,
-      backgroundColor: 'rgba(20,19,18,0.28)',
-      justifyContent: 'flex-end',
     },
     sheet: {
       backgroundColor: ownerBright.card,

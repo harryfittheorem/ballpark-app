@@ -69,6 +69,10 @@ function needsCage(type: SessionType | null): boolean {
   return type.type_category === 'cage' || /cage/i.test(type.name);
 }
 
+export function isCampOnlySessionType(type: Pick<SessionType, 'type_category' | 'name'>): boolean {
+  return type.type_category === 'group' && /\b(camp|clinic)\b/i.test(type.name);
+}
+
 export function BookSessionSheet({
   visible,
   member,
@@ -133,7 +137,10 @@ export function BookSessionSheet({
       listCoaches(locationId),
       listLocationCages(locationId).catch(() => [] as LocationCage[]),
     ]).then(([sessionTypes, coachRows, cageRows]) => {
-      const nextTypes = uniqueBy(sessionTypes, (row) => row.id);
+      const nextTypes = uniqueBy(
+        sessionTypes.filter((row) => !isCampOnlySessionType(row)),
+        (row) => row.id,
+      );
       const nextCoaches = uniqueBy(coachRows, (row) => row.id);
       const nextCages = uniqueBy(cageRows, (row) => row.cage_number);
       setTypes(nextTypes);

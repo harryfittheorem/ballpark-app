@@ -38,6 +38,7 @@ export interface ChargeInput {
   pan?: string;
   exp?: string;
   cvc?: string;
+  linkEmail?: string;
 }
 
 export interface QuoteLine {
@@ -347,6 +348,14 @@ export function validateSignup(form: SignupForm): { ok: true } | { ok: false; er
   return { ok: true };
 }
 
+export function formatSplitMethodLabel(method: PayMethod | null, cardLabel?: string | null): string {
+  if (method === 'cash') return 'Cash';
+  if (method === 'saved-card') return cardLabel ? `Saved ${cardLabel}` : 'Saved card';
+  if (method === 'link') return 'Card link';
+  if (method === 'card') return 'Card';
+  return 'Pick one';
+}
+
 function methodLabel(method: PayMethod, cardLabel: string | null, last4: string | null): string {
   if (method === 'saved-card') return cardLabel ? `saved ${cardLabel}` : 'saved card';
   if (method === 'cash') return 'cash';
@@ -375,12 +384,18 @@ export function planCharge(
     if (checkout.splitFirst === 'card' || checkout.splitSecond === 'card') {
       return { ok: false, error: 'Enter the card on its own, or send a card link for that half.' };
     }
+    if (
+      (checkout.splitFirst === 'saved-card' || checkout.splitSecond === 'saved-card')
+      && (checkout.memberId === 'walk-in' || !cardLabel)
+    ) {
+      return { ok: false, error: 'This customer has no saved card on file. Use Cash or Card link for that part of the split.' };
+    }
     const first = checkout.splitFirstCents ?? 0;
     if (first <= 0 || first >= total) {
       return { ok: false, error: 'Enter a first amount that is less than the total.' };
     }
     const second = total - first;
-    const receipt = `Split ${moneyExact(first)} ${methodLabel(checkout.splitFirst, cardLabel, null)} and ${moneyExact(second)} ${methodLabel(checkout.splitSecond, cardLabel, null)}. This split is not posted to Stripe.${checkout.receiptOn ? ' Receipt on.' : ''}`;
+    const receipt = `Split ${moneyExact(first)} ${methodLabel(checkout.splitFirst, cardLabel, null)} and ${moneyExact(second)} ${methodLabel(checkout.splitSecond, cardLabel, null)}.${checkout.receiptOn ? ' Receipt on.' : ''}`;
     return { ok: true, status: 'paid', receipt, last4: null, totalCents: total, method: checkout.splitFirst };
   }
 

@@ -46,6 +46,8 @@ type CreatePosIntentBody = {
   notes?: string | null;
   idempotency_key?: string | null;
   items?: RequestItem[];
+  /** Optional partial card amount in cents for split payments (e.g. $49 card + $100 cash). */
+  split_card_amount_cents?: number | null;
 };
 
 function err(status: number, message: string, extra?: Record<string, unknown>) {
@@ -413,9 +415,23 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  let splitCardAmountCents: number | null = null;
+  if (body.split_card_amount_cents !== undefined && body.split_card_amount_cents !== null) {
+    const parsed = Math.round(Number(body.split_card_amount_cents));
+    if (!Number.isInteger(parsed) || parsed < STRIPE_MIN_CHARGE_CENTS || parsed > totals.totalCents) {
+      return err(
+        422,
+        `Split card amount must be between $${(STRIPE_MIN_CHARGE_CENTS / 100).toFixed(2)} and $${(totals.totalCents / 100).toFixed(2)}.`,
+      );
+    }
+    splitCardAmountCents = parsed;
+  }
+  const chargeCents = splitCardAmountCents ?? totals.totalCents;
+  const isPartialSplit = splitCardAmountCents !== null && splitCardAmountCents < totals.totalCents;
+
   // Owner-chosen agent payment limit, checked against the authoritative total
   // before any order or PaymentIntent exists (fails closed).
-  const ceilingRefusal = ceilingDenial(req.headers.get(AGENT_CEILING_HEADER), totals.totalCents);
+  const ceilingRefusal = ceilingDenial(req.headers.get(AGENT_CEILING_HEADER), chargeCents);
   if (ceilingRefusal) return err(403, ceilingRefusal);
 
   // ── 6b. Guarded idempotency check (after authoritative pricing) ────────────
@@ -428,7 +444,7 @@ export async function POST(req: NextRequest) {
       ex.family_id === familyId &&
       ex.payment_mode === paymentMode &&
       (ex.promo_code ?? null) === (promoCodeStr ?? null) &&
-      ex.total_cents === totals.totalCents;
+      ex.total_cents === chargeCents;
 
     if (!matchesRequest) {
       return err(
@@ -482,13 +498,13 @@ export async function POST(req: NextRequest) {
       discount_cents: totals.discountCents,
       tax_rate_bps: totals.taxRateBps,
       tax_cents: totals.taxCents,
-      total_cents: totals.totalCents,
+      total_cents: chargeCents,
       promo_code_id: promoCodeId,
       promo_code: promoCodeStr,
       stripe_account_id: connectedAccountId,
       idempotency_key: idempotencyKey,
       receipt_email: receiptEmail,
-      notes: body.notes?.trim() || null,
+      notes: [body.notes?.trim() || null, isPartialSplit ? 'Split payment card leg' : null].filter(Boolean).join(' · ') || null,
       status: 'pending',
     })
     .select('*')
@@ -521,17 +537,18 @@ export async function POST(req: NextRequest) {
   }
 
   const itemSummary = formatPosOrderSummary(resolvedItems);
+  const chargeDescription = isPartialSplit ? `Card portion — ${itemSummary}` : itemSummary;
 
   // ── 8. Create Platform Destination Charge PaymentIntent ───────────────────
   const feeConfig = await loadTenantProcessingFeeConfig(supabase, auth.tenantId);
-  const applicationFeeCents = calculateOneOffApplicationFeeCents(totals.totalCents, feeConfig);
+  const applicationFeeCents = calculateOneOffApplicationFeeCents(chargeCents, feeConfig);
   const statementSuffix = buildStatementDescriptorSuffix(locationRow.name);
 
   const piParams = new URLSearchParams({
-    amount: String(totals.totalCents),
+    amount: String(chargeCents),
     currency: 'usd',
     'payment_method_types[]': 'card',
-    description: itemSummary,
+    description: chargeDescription,
     application_fee_amount: String(applicationFeeCents),
     on_behalf_of: connectedAccountId,
     'transfer_data[destination]': connectedAccountId,
@@ -659,7 +676,8 @@ export async function POST(req: NextRequest) {
       subtotal_cents: totals.subtotalCents,
       discount_cents: totals.discountCents,
       tax_cents: totals.taxCents,
-      total_cents: totals.totalCents,
+      total_cents: chargeCents,
+      ...(isPartialSplit ? { cart_total_cents: totals.totalCents } : {}),
     });
   }
 
@@ -674,6 +692,7 @@ export async function POST(req: NextRequest) {
     subtotal_cents: totals.subtotalCents,
     discount_cents: totals.discountCents,
     tax_cents: totals.taxCents,
-    total_cents: totals.totalCents,
+    total_cents: chargeCents,
+    ...(isPartialSplit ? { cart_total_cents: totals.totalCents } : {}),
   });
 }

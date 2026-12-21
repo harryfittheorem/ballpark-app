@@ -9,6 +9,8 @@ export interface SheetKeyboardLayoutInput {
   maxHeightRatio?: number;
   maxScrollHeight?: number;
   headerAllowance?: number;
+  /** True when a native KeyboardAvoidingView (e.g. iOS Modal) already pads by keyboardHeight. */
+  handledByKeyboardAvoidingView?: boolean;
 }
 
 export interface SheetKeyboardLayout {
@@ -53,7 +55,7 @@ export function computeSheetKeyboardLayout(input: SheetKeyboardLayoutInput): She
 
   return {
     keyboardOpen,
-    backdropPaddingBottom: keyboardHeight,
+    backdropPaddingBottom: input.handledByKeyboardAvoidingView ? 0 : keyboardHeight,
     sheetPaddingBottom,
     sheetMaxHeight,
     scrollMaxHeight,

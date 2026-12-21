@@ -445,6 +445,12 @@ export function formatPortalBookingError(
   if (msg.includes('rental_resource_not_available')) {
     return 'No rental cage is available for this time — please choose another time.';
   }
+  if (msg.includes('camp_or_clinic_event_workflow_required')) {
+    return 'This session belongs to a camp or clinic event and must be booked through Camps & Clinics.';
+  }
+  if (msg.includes('event_or_appointment_workflow_required')) {
+    return 'This session type must be booked through its dedicated scheduling workflow.';
+  }
   if (msg.includes('family_not_found')) {
     return 'Account setup incomplete. Please contact the facility.';
   }

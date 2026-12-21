@@ -647,6 +647,17 @@ export async function livePromoteGroup(waitlistId: string): Promise<string | nul
   return typeof data?.id === 'string' ? data.id : null;
 }
 
+export function formatStaffBookingError(raw: string | null | undefined): string {
+  const msg = (raw ?? '').trim();
+  if (msg.includes('camp_or_clinic_event_workflow_required')) {
+    return 'This session belongs to a camp or clinic event and must be booked through Camps & Clinics.';
+  }
+  if (msg.includes('event_or_appointment_workflow_required')) {
+    return 'This session type must be booked through its dedicated scheduling workflow.';
+  }
+  return msg || 'Booking could not be completed. Please try again.';
+}
+
 export async function liveBook(input: {
   kidId: string;
   locationId: string;
@@ -679,7 +690,7 @@ export async function liveBook(input: {
     p_request_id: requestId,
   });
   if (error) {
-    throw new Error(portal.status === 0 ? error.message : (portal.message || error.message));
+    throw new Error(formatStaffBookingError(portal.status === 0 ? error.message : (portal.message || error.message)));
   }
 }
 
