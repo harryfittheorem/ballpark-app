@@ -57,3 +57,4 @@
 - [Phone access to staff routes](mobile-staff-route-auth.md) — bearer is a separate branch; swapping the web auth helper breaks agent delegation and route tests
 - [Platform vs connected billing](platform-vs-connected-billing.md) — activated subs live on the platform account; platform invoice webhooks were rejected with billing safety on.
 - [Owner location scope](owner-location-scope.md) — wrap every owner page/route/action; scoping joins use FK column names or PostgREST steals the page filters.
+- [Bookings write rules](bookings-write-rules.md) — signed-in users cannot UPDATE bookings directly; preview-mode tests hide live failures.

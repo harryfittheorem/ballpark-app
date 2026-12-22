@@ -20,7 +20,7 @@ import { createEmptyOwnerState } from './empty';
 import { createOwnerState } from './fixtures';
 import { isUuid } from './ids';
 import { resolvePosCustomer } from './posCustomer';
-import { currentToday, findMember, findSession } from './logic';
+import { currentToday, findMember, findSession, sessionKey } from './logic';
 import {
   liveAnnounce,
   liveAssignCoach,
@@ -40,6 +40,7 @@ import {
   liveToggleChecklist,
   liveUndo,
   loadLiveOwner,
+  liveUpdateBooking,
 } from './live';
 import { buildAppThreadForMember, resolveThreadChannel } from './snapshot';
 import { cancelSmsSummary, textsForCancelledSession } from './cancelSms';
@@ -88,13 +89,16 @@ export interface OwnerApi {
   markNoShow: (bookingId: string) => void;
   markOpenNoShows: () => void;
   cancelSpot: (bookingId: string, refund: boolean) => void;
-  moveBooking: (bookingId: string, toSessionId: string) => void;
-  assignCoach: (sessionId: string, coachId: string) => void;
+  /** Resolves to true once the move is saved live. */
+  moveBooking: (bookingId: string, toSessionId: string) => Promise<boolean>;
+  /** Resolves to the session's new id once saved live, otherwise null. */
+  assignCoach: (sessionId: string, coachId: string) => Promise<string | null>;
   cancelSession: (sessionId: string, refund: boolean) => void;
   retryPayment: (attentionId: string, membershipId?: string) => void;
   pauseMember: (memberId: string) => void;
   bookMember: (sessionId: string, memberId: string) => void;
-  bookSlot: (input: { memberId: string; sessionTypeId: string; startIso: string; endIso: string; coachId: string | null; cageNumber?: string | null }) => Promise<void>;
+  bookSlot: (input: { memberId: string; kidId?: string; memberName?: string; sessionTypeId: string; startIso: string; endIso: string; coachId: string | null; cageNumber?: string | null }) => Promise<string | null>;
+  updateBookingSlot: (input: { bookingId: string; memberName?: string; sessionTypeId: string; startIso: string; endIso: string; coachId: string | null; cageNumber?: string | null }) => Promise<void>;
   refreshLive: () => Promise<void>;
   sendMessage: (threadId: string, text: string) => void;
   retryMessage: (threadId: string, messageId: string) => void;
@@ -328,6 +332,24 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
 
   const api = useMemo<OwnerApi>(() => {
     const today = currentToday(state);
+    // The booking is already saved at this point, so a failed reload must not
+    // read as a failed booking (which would invite booking it twice).
+    const refreshAfterBooking = async (): Promise<boolean> => {
+      if (!auth.user) return false;
+      try {
+        const loaded = await loadLiveOwner({
+          rawAppRole: auth.rawAppRole,
+          userId: auth.user.id,
+          locationId: state.locationId,
+        });
+        dispatch({ type: 'replace', state: loaded.state });
+        return true;
+      } catch {
+        setNotice('Saved, but the schedule could not reload. Pull to refresh.');
+        return false;
+      }
+    };
+
     return {
       preview,
       loading,
@@ -389,14 +411,14 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
                 category: session.bookingCategory,
                 portalStatus: result.status,
                 portalBooked: result.ok && result.json?.booked === true,
-                bookPrivate: () => liveBook({
+                bookPrivate: async () => { await liveBook({
                   kidId: person.kidId,
                   locationId: session.locationId,
                   sessionTypeId: session.sessionTypeId,
                   startIso: session.startIso,
                   endIso: session.endIso,
                   coachId: session.coachId,
-                }),
+                }); },
                 promoteGroup: () => livePromoteGroup(person.id),
               });
               if (outcome === 'booked') {
@@ -435,20 +457,42 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       cancelSpot: (bookingId, refund) => {
         void run({ type: 'cancel-spot', bookingId, refund }, () => liveCancelSpot(bookingId, refund));
       },
-      moveBooking: (bookingId, toSessionId) => {
-        const target = findSession(state, toSessionId);
-        void run(
-          { type: 'move-booking', bookingId, toSessionId },
-          target ? () => liveMoveBooking(bookingId, target.startIso, target.endIso, target.coachId) : undefined,
-        );
+      moveBooking: async (bookingId, toSessionId) => {
+        if (preview) {
+          dispatch({ type: 'move-booking', bookingId, toSessionId });
+          return false;
+        }
+        const inTarget = findSession(state, toSessionId)?.roster.find((person) => person.status !== 'cancelled');
+        if (!inTarget) {
+          setNotice('That session has no booking to join. Use Book Session instead.');
+          return false;
+        }
+        try {
+          await liveMoveBooking(bookingId, inTarget.bookingId);
+        } catch (error) {
+          setNotice(errorMessage(error));
+          return false;
+        }
+        await refreshAfterBooking();
+        return true;
       },
-      assignCoach: (sessionId, coachId) => {
+      assignCoach: async (sessionId, coachId) => {
         const session = findSession(state, sessionId);
-        const ids = session?.roster.filter((person) => person.status !== 'cancelled').map((person) => person.bookingId) ?? [];
-        void run(
-          { type: 'assign-coach', sessionId, coachId },
-          () => liveAssignCoach(ids, coachId),
-        );
+        if (!session) return null;
+        if (preview) {
+          dispatch({ type: 'assign-coach', sessionId, coachId });
+          return null;
+        }
+        const ids = session.roster.filter((person) => person.status !== 'cancelled').map((person) => person.bookingId);
+        try {
+          await liveAssignCoach(ids, coachId);
+        } catch (error) {
+          setNotice(errorMessage(error));
+          return null;
+        }
+        return (await refreshAfterBooking())
+          ? sessionKey(session.startIso, session.title, coachId, session.locationId)
+          : null;
       },
       cancelSession: (sessionId, refund) => {
         const session = findSession(state, sessionId);
@@ -493,22 +537,23 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         const bookingId = `book-${uuidv4()}`;
         void run(
           { type: 'book-member', sessionId, memberId, bookingId },
-          session && member ? () => liveBook({
+          session && member ? async () => { await liveBook({
             kidId: member.kidId,
             locationId: session.locationId,
             sessionTypeId: session.sessionTypeId,
             startIso: session.startIso,
             endIso: session.endIso,
             coachId: session.coachId,
-          }) : undefined,
+          }); } : undefined,
         );
       },
       bookSlot: async (input) => {
         const member = findMember(state, input.memberId);
-        if (!member) throw new Error('That member is not on this location’s list.');
-        if (preview) return;
-        await liveBook({
-          kidId: member.kidId,
+        const kidId = member?.kidId ?? input.kidId ?? null;
+        if (!kidId) throw new Error('That member is not on this location’s list.');
+        if (preview) return `preview-booking-${uuidv4()}`;
+        const bookingId = await liveBook({
+          kidId,
           locationId: state.locationId,
           sessionTypeId: input.sessionTypeId,
           startIso: input.startIso,
@@ -516,14 +561,21 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           coachId: input.coachId,
           cageNumber: input.cageNumber ?? null,
         });
-        if (!auth.user) return;
-        const loaded = await loadLiveOwner({
-          rawAppRole: auth.rawAppRole,
-          userId: auth.user.id,
+        await refreshAfterBooking();
+        return bookingId;
+      },
+      updateBookingSlot: async (input) => {
+        if (preview) return;
+        await liveUpdateBooking({
+          bookingId: input.bookingId,
           locationId: state.locationId,
+          sessionTypeId: input.sessionTypeId,
+          startIso: input.startIso,
+          endIso: input.endIso,
+          coachId: input.coachId,
+          cageNumber: input.cageNumber ?? null,
         });
-        dispatch({ type: 'replace', state: loaded.state });
-        setNotice(`Session booked for ${member.name}.`);
+        await refreshAfterBooking();
       },
       refreshLive: async () => {
         if (preview || !auth.user) return;

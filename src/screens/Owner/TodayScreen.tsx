@@ -25,6 +25,7 @@ import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
 import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
+import { BookContactSearchSheet } from './BookContactSearchSheet';
 import { BookSessionSheet } from './BookSessionSheet';
 import { CallSheet } from './CallSheet';
 import { Notice, OwnerPage, Pill, Sheet, TopBar, useOwnerFrame, useScrollClearance } from './chrome';
@@ -263,34 +264,14 @@ export default function TodayScreen() {
         {!callsDue.length ? <Text style={styles.empty}>No calls due right now.</Text> : null}
       </Sheet>
 
-      <Sheet testID="book-pick-sheet" visible={bookPickOpen} title="Book Session" onClose={() => setBookPickOpen(false)}>
-        {(() => {
-          const locationMembers = owner.state.members.filter((member) => member.locationId === owner.state.locationId);
-          if (!locationMembers.length && !owner.preview && owner.loading) {
-            return <Text testID="book-pick-loading" style={styles.empty}>Loading members…</Text>;
-          }
-          if (!locationMembers.length) {
-            return <Text style={styles.empty}>No members at this location yet.</Text>;
-          }
-          return locationMembers.map((member) => (
-            <Pressable
-              key={member.kidId}
-              testID={`book-pick-${member.kidId}`}
-              style={styles.sheetRow}
-              onPress={() => {
-                setBookPickOpen(false);
-                setBookMember(member);
-              }}
-            >
-              <Text style={styles.rowTitle}>{member.name}</Text>
-              <Text style={styles.rowSub}>
-                {member.parentName}
-                {member.status === 'payment_overdue' ? ' · Past due' : ''}
-              </Text>
-            </Pressable>
-          ));
-        })()}
-      </Sheet>
+      <BookContactSearchSheet
+        visible={bookPickOpen}
+        onClose={() => setBookPickOpen(false)}
+        onSelect={(member) => {
+          setBookPickOpen(false);
+          setBookMember(member);
+        }}
+      />
 
       <BookSessionSheet visible={!!bookMember} member={bookMember} onClose={() => setBookMember(null)} />
       <CallSheet

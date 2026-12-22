@@ -1,6 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { cancelBookingRpc, checkInBookingRpc, getTodayStaffBookings, markNoShowRpc, undoCheckInRpc } from '@/api/bookings';
+import {
+  cancelBookingRpc,
+  checkInBookingRpc,
+  getTodayStaffBookings,
+  listCoachAvailability,
+  listCoaches,
+  markNoShowRpc,
+  undoCheckInRpc,
+} from '@/api/bookings';
 import { listAuthorizedStaffLocations } from '@/api/locations';
 import { pauseMembership } from '@/api/membership';
 import { restoreSessionCredit } from '@/api/memberships';
@@ -14,7 +22,7 @@ import { paymentReference } from './enrollReceipt';
 import { countLabel, greetingForHour, hourInZone, initials, money } from './format';
 import { isUuid, uuidList } from './ids';
 import { moneyExact } from './money';
-import { groupRoster, readAgentChecklist, type RosterSourceRow } from './logic';
+import { groupRoster, readAgentChecklist, sessionCoaches, type RosterSourceRow } from './logic';
 import { applyLiveAttendance, buildLiveMoney, portalSend } from './moneyLive';
 import { leadFromThread, threadIsLead } from './people';
 import {
@@ -191,6 +199,15 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
   });
 
   const sessions = groupRoster(rows);
+  if (sessions.length) {
+    const [coaches, availability] = await safe('Coaches', notices, () => Promise.all([
+      listCoaches(locationId),
+      listCoachAvailability(locationId),
+    ]), [[], []]);
+    for (const session of sessions) {
+      session.coaches = sessionCoaches({ session, sessions, coaches, availability, timezone });
+    }
+  }
   const here = sessions.reduce((sum, session) => sum + session.roster.filter((person) => person.status === 'here').length, 0);
   const booked = sessions.reduce((sum, session) => sum + session.roster.filter((person) => person.status !== 'cancelled').length, 0);
 
@@ -649,18 +666,47 @@ export async function liveCancelSpot(bookingId: string, refund: boolean): Promis
   if (refund) await restoreSessionCredit(bookingId);
 }
 
-export async function liveMoveBooking(bookingId: string, startIso: string, endIso: string, coachId: string | null): Promise<void> {
-  const { error } = await supabase.from('bookings').update({
-    scheduled_start: startIso,
-    scheduled_end: endIso,
-    coach_id: coachId,
-  }).eq('id', bookingId);
-  if (error) throw error;
+export async function liveMoveBooking(bookingId: string, targetBookingId: string): Promise<void> {
+  // The database takes the time, type and coach from a booking already in that session.
+  const { error } = await (
+    supabase as unknown as import('@supabase/supabase-js').SupabaseClient
+  ).rpc('move_staff_booking', { p_booking_id: bookingId, p_target_booking_id: targetBookingId });
+  if (!error) return;
+  if (error.code === 'PGRST202') {
+    throw new Error('Moving athletes is not switched on yet: a database update still needs to be applied. Nothing was changed.');
+  }
+  const reasons: Record<string, string> = {
+    undo_check_in_first: 'Undo the check-in first, then move this athlete.',
+    session_full: 'That session is full.',
+    session_ended: 'That session has already ended.',
+    athlete_already_booked: 'This athlete already has a booking at that time.',
+    slot_not_available: 'There is no room or the coach is busy at that time.',
+    resource_not_available: 'No cage is free for that session.',
+    membership_ends_before_session: 'This athlete’s membership ends before that session starts.',
+    booking_not_editable: 'This booking is changed from where it was made, not moved here.',
+    camp_schedule_locked: 'Camp sessions are changed in Camps & Clinics.',
+    move_same_day_only: 'Athletes can only be moved within the same day.',
+  };
+  const known = Object.keys(reasons).find((code) => error.message.includes(code));
+  throw new Error(known ? reasons[known] : formatStaffBookingError(error.message));
 }
 
 export async function liveAssignCoach(bookingIds: string[], coachId: string): Promise<void> {
-  const { error } = await supabase.from('bookings').update({ coach_id: coachId }).in('id', bookingIds);
-  if (error) throw error;
+  // Signed-in users cannot update bookings directly; this checked function can.
+  const { error } = await (
+    supabase as unknown as import('@supabase/supabase-js').SupabaseClient
+  ).rpc('assign_session_coach', { p_booking_ids: bookingIds, p_coach_id: coachId });
+  if (!error) return;
+  if (error.code === 'PGRST202') {
+    throw new Error('Coach assignment is not switched on yet: a database update still needs to be applied. Nothing was changed.');
+  }
+  if (error.message.includes('slot_not_available')) {
+    throw new Error('That coach already has a booking at this time.');
+  }
+  if (error.message.includes('camp_schedule_locked')) {
+    throw new Error('Camp sessions are changed in Camps & Clinics.');
+  }
+  throw new Error(formatStaffBookingError(error.message));
 }
 
 export async function livePromoteGroup(waitlistId: string): Promise<string | null> {
@@ -683,7 +729,42 @@ export function formatStaffBookingError(raw: string | null | undefined): string 
   if (msg.includes('event_or_appointment_workflow_required')) {
     return 'This session type must be booked through its dedicated scheduling workflow.';
   }
+  const known: [string, string][] = [
+    ['slot_not_available', 'That time is no longer open. Choose another time.'],
+    ['resource_not_available', 'That cage is already taken for this time. Choose another.'],
+    ['lead_or_member_resource_conflict', 'That time overlaps an appointment. Choose another time.'],
+    ['rental_cage_required', 'Choose a cage for this rental.'],
+    ['resource_policy_required', 'That cage is not set up for this session type.'],
+    ['capacity_policy_required', 'Set this location’s booking capacity in the portal schedule first.'],
+    ['coach_not_eligible_at_location', 'That coach is not assigned to this location.'],
+    ['invalid_booking_dates_or_duration', 'That time is no longer valid for this session. Choose another.'],
+    ['booking_already_started', 'This session has already started and cannot be edited.'],
+    ['booking_not_editable', 'This booking cannot be edited here.'],
+    ['booking_not_found', 'This booking no longer exists.'],
+    ['membership_paused', 'Cannot book: this membership is paused for the selected date.'],
+    ['membership_cancelled', 'Cannot book: this membership has been cancelled.'],
+    ['booking_past_pack_expiration', 'Cannot book: that date is past the session pack expiration.'],
+    ['pack_expired', 'Cannot book: this session pack has expired.'],
+    ['no_session_credits', 'Cannot book: no session credits remaining.'],
+    ['membership_payment_overdue', 'Cannot book: membership payment is past due.'],
+    ['membership_pending', 'Cannot book: enrollment is still pending payment.'],
+    ['no_active_membership', 'Cannot book: an active membership or session pack is required.'],
+    ['PERMISSION_DENIED', 'You do not have permission to change bookings at this location.'],
+  ];
+  const match = known.find(([code]) => msg.includes(code));
+  if (match) return match[1];
   return msg || 'Booking could not be completed. Please try again.';
+}
+
+function extractBookingId(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const obj = payload as Record<string, unknown>;
+  if (typeof obj.id === 'string' && obj.id) return obj.id;
+  if (obj.booking && typeof obj.booking === 'object') {
+    const nested = obj.booking as Record<string, unknown>;
+    if (typeof nested.id === 'string' && nested.id) return nested.id;
+  }
+  return null;
 }
 
 export async function liveBook(input: {
@@ -694,7 +775,7 @@ export async function liveBook(input: {
   endIso: string;
   coachId: string | null;
   cageNumber?: string | null;
-}): Promise<void> {
+}): Promise<string | null> {
   const requestId = uuidv4();
   const portal = await portalSend('POST', '/api/owner/bookings/create', {
     kid_id: input.kidId,
@@ -706,8 +787,10 @@ export async function liveBook(input: {
     cage_number: input.cageNumber ?? null,
     request_id: requestId,
   });
-  if (portal.ok) return;
-  const { error } = await supabase.rpc('create_staff_booking', {
+  if (portal.ok) {
+    return extractBookingId(portal.json?.booking) ?? extractBookingId(portal.json);
+  }
+  const { data, error } = await supabase.rpc('create_staff_booking', {
     p_kid_id: input.kidId,
     p_location_id: input.locationId,
     p_session_type_id: input.sessionTypeId,
@@ -720,6 +803,36 @@ export async function liveBook(input: {
   if (error) {
     throw new Error(formatStaffBookingError(portal.status === 0 ? error.message : (portal.message || error.message)));
   }
+  return extractBookingId(data);
+}
+
+export async function liveUpdateBooking(input: {
+  bookingId: string;
+  locationId: string;
+  sessionTypeId: string;
+  startIso: string;
+  endIso: string;
+  coachId: string | null;
+  cageNumber?: string | null;
+}): Promise<void> {
+  // Signed-in users cannot update bookings directly; this checked function can.
+  // The generated database types do not list it yet.
+  const { error } = await (
+    supabase as unknown as import('@supabase/supabase-js').SupabaseClient
+  ).rpc('update_staff_booking', {
+    p_booking_id: input.bookingId,
+    p_location_id: input.locationId,
+    p_session_type_id: input.sessionTypeId,
+    p_scheduled_start: input.startIso,
+    p_scheduled_end: input.endIso,
+    p_coach_id: input.coachId,
+    p_cage_number: input.cageNumber ?? null,
+  });
+  if (!error) return;
+  if (error.code === 'PGRST202') {
+    throw new Error('Editing is not switched on yet: a database update still needs to be applied. The original booking is unchanged.');
+  }
+  throw new Error(formatStaffBookingError(error.message));
 }
 
 export async function liveStartCall(locationId: string, threadId: string, revision: number): Promise<string> {

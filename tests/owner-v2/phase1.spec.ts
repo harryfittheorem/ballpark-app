@@ -240,8 +240,13 @@ test.describe('people', () => {
     await page.getByTestId('profile-credit-plus').click();
     await page.getByTestId('profile-save-credit').click();
     await expect(page.getByTestId('profile-credits')).toHaveText('2 credits left');
+    // Pause opens a form; a reason is required before anything changes.
     await page.getByTestId('profile-pause').click();
-    await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('pause-membership-sheet')).toBeVisible();
+    await page.getByTestId('pause-reason-travel').click();
+    await page.getByTestId('pause-membership-submit').click();
+    await expect(page.getByTestId('pause-membership-sheet')).toBeHidden();
+    await expect(page.getByText('Paused', { exact: true }).first()).toBeVisible();
     await page.getByTestId('action-call').click();
     await expect(page.getByTestId('call-sheet')).toBeVisible();
     await expect(page.getByTestId('link-intent')).toHaveAttribute('aria-label', 'in-app-call');
@@ -258,11 +263,16 @@ test.describe('people', () => {
     await expect(page.getByTestId('profile-screen')).toBeVisible();
     await page.getByTestId('action-book').click();
     await expect(page.getByTestId('book-member-sheet')).toBeVisible();
-    await page.getByTestId('book-type-type-youth').click();
-    await page.getByTestId('book-time-open').click();
+    await page.getByTestId('book-calendar-select').click();
+    await page.getByTestId('book-calendar-option-cal-youth-strength').click();
+    await page.getByTestId('book-day-select').click();
+    await page.locator('[data-testid^="book-day-option-"]').first().click();
+    await page.getByTestId('book-time-select').click();
     await page.locator('[data-testid^="book-slot-"]').first().click();
     await expect(page.getByTestId('book-confirm')).toBeVisible();
     await page.getByTestId('book-confirm').click();
+    await expect(page.getByTestId('booking-confirmation-modal')).toBeVisible();
+    await page.getByTestId('success-confirm-done').click();
     await page.getByTestId('action-sell').click();
     await expect(page.getByTestId('take-payment-screen')).toBeVisible();
     await expect(page.getByTestId('checkout-member')).toContainText('Maya Chen');

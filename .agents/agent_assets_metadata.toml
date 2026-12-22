@@ -788,3 +788,87 @@ mtime_ms = 1797919354633
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/27fe5832-aa41-445b-9e18-f885ef02a4f5/33af330f-8779-457c-9cb0-77ba125bde9d"
 storage_version_token = "1797919528477878"
 content_type = "image/png"
+
+[[outputs]]
+id = "BmQdtOh17qBXYk6QE7rq0"
+uri = "file://generated-artifacts/book-session-qa/live-04-coach-assigned.png"
+type = "image"
+title = "Coach assigned on Manage session"
+description = "Live-mode test with a simulated backend."
+logical_id = "19937dc1-c1bd-4cd5-b54a-646b49dc92a1"
+content_hash = "sha256:8461024d97974ff107f2fa5fa8687c458e48278a5a944d6c515f84aa59222cc3"
+size = 67514
+mtime_ms = 1797920944866
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/19937dc1-c1bd-4cd5-b54a-646b49dc92a1/75e7650b-d9c1-4e32-ab3c-3ab66dbdc0aa"
+storage_version_token = "1797920982056273"
+content_type = "image/png"
+
+[[outputs]]
+id = "El_B9wspIJSgU7zQZUAca"
+uri = "file://generated-artifacts/book-session-qa/05-booking-confirmed.png"
+type = "image"
+title = "Booking confirmed pop-up"
+description = "Sample data."
+logical_id = "7c17fc96-404d-45b0-ab72-ea4d4a7042d0"
+content_hash = "sha256:e5b3657bd84bea2200d43ad83100331960c65b6d2a11a3bac148ed88df56acf5"
+size = 60548
+mtime_ms = 1797920955127
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/7c17fc96-404d-45b0-ab72-ea4d4a7042d0/a2f7571d-a94a-4df1-8c5a-23c1e858db84"
+storage_version_token = "1797920979773969"
+content_type = "image/png"
+
+[[outputs]]
+id = "OCtmd7OafVqZlbF92hDe5"
+uri = "file://generated-artifacts/book-session-qa/06-booking-edit-sheet.png"
+type = "image"
+title = "Edit booking sheet"
+description = "Sample data."
+logical_id = "c085a1fc-2ec0-4097-ab4e-f461d83f39fd"
+content_hash = "sha256:8ae15bd3eaacc6abf7b7d0ee6e9876b8299da5f0aea27a13bd4b3d9bb8e90564"
+size = 48792
+mtime_ms = 1797920955224
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/c085a1fc-2ec0-4097-ab4e-f461d83f39fd/05f3f307-a331-400d-9319-a6df5b01cfd4"
+storage_version_token = "1797920980368937"
+content_type = "image/png"
+
+[[outputs]]
+id = "ZNEIDDS99GHN_9Nm2MnTJ"
+uri = "file://generated-artifacts/book-session-qa/07-booking-updated.png"
+type = "image"
+title = "Booking updated pop-up"
+description = "Sample data."
+logical_id = "8786449a-11dc-4070-8e9d-bb51545ff4e5"
+content_hash = "sha256:7fae20c96d538898fb653961a17a9bd78db8334c8f4953b1fdc07b6c3bebb02d"
+size = 62824
+mtime_ms = 1797920955644
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/8786449a-11dc-4070-8e9d-bb51545ff4e5/9004ff59-1581-40c0-b576-0274d6cfc890"
+storage_version_token = "1797920980929192"
+content_type = "image/png"
+
+[[outputs]]
+id = "lkkKc1TUiPHOcSsScV08L"
+uri = "file://generated-artifacts/book-session-qa/live-02-free-cage.png"
+type = "image"
+title = "Cage dropdown with free cages only"
+description = "Live-mode test with a simulated backend."
+logical_id = "0453b922-9191-42e0-abcf-2b9643e0efba"
+content_hash = "sha256:f9310a2fbcc2f67cb432dc95fc9a87a57f4dce07a1d499254646577c807d2e7f"
+size = 45108
+mtime_ms = 1797920941820
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/0453b922-9191-42e0-abcf-2b9643e0efba/b65bbb20-885c-4334-82fa-867f41203095"
+storage_version_token = "1797920981492881"
+content_type = "image/png"
+
+[[outputs]]
+id = "jIqDKGUo4NrIPWBjEdoMW"
+uri = "file://generated-artifacts/book-session-qa/live-05-move-refused.png"
+type = "image"
+title = "Refused move now explains why"
+description = "Live-mode test with a simulated backend on the Who's Here screen."
+logical_id = "053b7745-ea40-4beb-887c-e543b78a199c"
+content_hash = "sha256:a14ec3a6661552337d22fe5734625baec39496a56fd1babb421bbe17cfbbd2b2"
+size = 42620
+mtime_ms = 1797924310923
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/053b7745-ea40-4beb-887c-e543b78a199c/c598bb8d-8245-4e90-9869-5ac18faf8750"
+storage_version_token = "1797924344977783"
+content_type = "image/png"

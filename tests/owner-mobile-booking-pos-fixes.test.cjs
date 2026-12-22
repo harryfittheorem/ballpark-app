@@ -57,9 +57,9 @@ test('Group Class booking guard allows staff regular group classes while protect
   assert.match(liveSource, /export function formatStaffBookingError/);
   assert.match(liveSource, /camp_or_clinic_event_workflow_required/);
 
-  const bookSheetSource = fs.readFileSync(path.join(repo, 'src/screens/Owner/BookSessionSheet.tsx'), 'utf8');
-  assert.match(bookSheetSource, /export function isCampOnlySessionType/);
-  assert.match(bookSheetSource, /sessionTypes\.filter\(\(row\) => !isCampOnlySessionType\(row\)\)/);
+  const availSource = fs.readFileSync(path.join(repo, 'src/owner/bookingAvailability.ts'), 'utf8');
+  assert.match(availSource, /export function isCampOnlySessionType/);
+  assert.match(availSource, /if \(isCampOnlySessionType\(st\)\) continue;/);
 });
 
 test('POS Card sheet removes live test-card dead UI and routes payment links through /api/owner/pos/send-link', () => {
@@ -255,10 +255,11 @@ test('Native modal sheet coordinator queues handoffs until closing modal dismiss
   assert.match(chromeSource, /ANDROID_DISMISS_FALLBACK_MS/);
   assert.match(chromeSource, /if \(isWeb && typeof document !== 'undefined'\)\s*\{\s*return createPortal\(layer, document\.body\);/);
 
-  // Verify TodayScreen closes Calls Due before opening CallSheet and shows loading state at app start
+  // Verify TodayScreen closes Calls Due before opening CallSheet and BookContactSearchSheet shows loading state at app start
   const todaySource = fs.readFileSync(path.join(repo, 'src/screens/Owner/TodayScreen.tsx'), 'utf8');
   assert.match(todaySource, /testID=\{`call-due-call-\$\{item\.id\}`\}[\s\S]*setCallsOpen\(false\);\s*setCallItem\(item\);/);
-  assert.match(todaySource, /testID="book-pick-loading"/);
+  const contactSearchSource = fs.readFileSync(path.join(repo, 'src/screens/Owner/BookContactSearchSheet.tsx'), 'utf8');
+  assert.match(contactSearchSource, /testID="book-pick-loading"/);
 });
 
 test('BookSessionSheet guards non-UUID locationId, filters past slots on today, and avoids background selection resets', () => {
@@ -277,10 +278,17 @@ test('BookSessionSheet guards non-UUID locationId, filters past slots on today, 
   const dayBounds = loadSrc('src/owner/dayBounds.ts');
   const format = loadSrc('src/owner/format.ts');
   const ids = loadSrc('src/owner/ids.ts');
+  const bookingAvailability = loadSrc('src/owner/bookingAvailability.ts', {
+    './dayBounds': dayBounds,
+    './format': format,
+  });
   const bookSheet = loadSrc('src/screens/Owner/BookSessionSheet.tsx', {
     react: reactStub,
     'react-native': rnStub,
+    'lucide-react-native': { Calendar: 'Calendar', Check: 'Check', ChevronDown: 'ChevronDown', ChevronUp: 'ChevronUp', Clock: 'Clock' },
     '@/api/bookings': {},
+    '@/api/ownerCalendars': {},
+    '@/owner/bookingAvailability': bookingAvailability,
     '@/owner/dayBounds': dayBounds,
     '@/owner/format': format,
     '@/owner/ids': ids,
@@ -290,6 +298,7 @@ test('BookSessionSheet guards non-UUID locationId, filters past slots on today, 
     '@/theme': { fontFamilies: {} },
     '@/utils/error': { errorMessage: (e) => String(e) },
     './chrome': { Pill: 'Pill', Sheet: 'Sheet' },
+    './SuccessConfirmationModal': { SuccessConfirmationModal: 'SuccessConfirmationModal' },
   });
 
   // App-start non-UUID locationId guard
@@ -367,5 +376,6 @@ test('Past-due membership status is preserved and surfaced on Member Profile and
 
   const bookSheetSource = fs.readFileSync(path.join(repo, 'src/screens/Owner/BookSessionSheet.tsx'), 'utf8');
   assert.match(bookSheetSource, /const isPastDue = member\?\.status === 'payment_overdue'/);
-  assert.match(bookSheetSource, /disabled=\{busy \|\| isPastDue \|\| showingLoading\}/);
+  assert.match(bookSheetSource, /const canConfirm = !busy && !isPastDue && !showingLoading/);
+  assert.match(bookSheetSource, /disabled=\{!canConfirm\}/);
 });

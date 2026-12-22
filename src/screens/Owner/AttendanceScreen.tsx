@@ -13,7 +13,7 @@ import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
 import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
-import { Avatar, BackHeader, OwnerPage, Pill, Sheet, useOwnerFrame } from './chrome';
+import { Avatar, BackHeader, Notice, OwnerPage, Pill, Sheet, useOwnerFrame } from './chrome';
 
 export default function AttendanceScreen() {
   const ownerBright = useOwnerPalette();
@@ -23,17 +23,28 @@ export default function AttendanceScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<OwnerTodayStackParamList, 'Attendance'>>();
   const route = useRoute<RouteProp<OwnerTodayStackParamList, 'Attendance'>>();
   const session = owner.session(route.params.sessionId);
-  const [memberId, setMemberId] = useState<string | null>(route.params.openMemberId ?? null);
+  // Picked by booking: siblings share a member id.
+  const [bookingId, setBookingId] = useState<string | null>(
+    () => session?.roster.find((row) => row.memberId === route.params.openMemberId)?.bookingId ?? null,
+  );
   const [draft, setDraft] = useState<number | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
   const [bookOpen, setBookOpen] = useState(false);
-  const person = session?.roster.find((row) => row.memberId === memberId && row.status !== 'cancelled') ?? null;
+  const person = session?.roster.find((row) => row.bookingId === bookingId && row.status !== 'cancelled') ?? null;
   const credits = person ? (draft ?? person.credits) : null;
   const delta = person && person.credits != null && credits != null ? credits - person.credits : 0;
   const timezone = owner.today?.timezone;
 
+  const move = async (bookingId: string, toSessionId: string) => {
+    // A session disappears with its last athlete, so follow the athlete then.
+    const emptiesSession = session?.roster.length === 1;
+    if ((await owner.moveBooking(bookingId, toSessionId)) && emptiesSession) {
+      navigation.setParams({ sessionId: toSessionId, openMemberId: undefined });
+    }
+  };
+
   const openPerson = (row: RosterPerson) => {
-    setMemberId(row.memberId);
+    setBookingId(row.bookingId);
     setDraft(row.credits);
   };
 
@@ -51,6 +62,7 @@ export default function AttendanceScreen() {
           )}
         />
         <ScrollView contentContainerStyle={styles.scroll}>
+          <Notice text={owner.notice} onDismiss={owner.clearNotice} />
           <Text style={styles.title}>{session?.title ?? 'Session'}</Text>
           <Text style={styles.sub}>
             {session ? `${formatClock(session.startIso, timezone)} · ${session.coachName} · ${activeRoster(session.roster).filter((row) => row.status === 'here').length} of ${activeRoster(session.roster).length} checked in` : 'This session is not on today’s board.'}
@@ -62,10 +74,10 @@ export default function AttendanceScreen() {
               return (
                 <View
                   key={row.bookingId}
-                  style={[styles.row, memberId === row.memberId && styles.rowOn]}
+                  style={[styles.row, bookingId === row.bookingId && styles.rowOn]}
                 >
                   <Pressable testID={`roster-${row.memberId}`} accessibilityRole="button" onPress={() => openPerson(row)} style={styles.identity}>
-                  <Avatar initials={row.initials} gold={memberId === row.memberId} />
+                  <Avatar initials={row.initials} gold={bookingId === row.bookingId} />
                   <View style={styles.copy}>
                     <Text style={styles.name}>{row.name}</Text>
                     <Text style={styles.meta}>
@@ -110,7 +122,7 @@ export default function AttendanceScreen() {
         </ScrollView>
       </View>
 
-      <Sheet testID="member-sheet" visible={!!person} title={person?.name ?? 'Member'} onClose={() => setMemberId(null)}>
+      <Sheet testID="member-sheet" visible={!!person} title={person?.name ?? 'Member'} onClose={() => setBookingId(null)}>
         {person ? (
           <>
             <Text style={styles.meta}>{person.credits == null ? person.packName : `${person.packName} balance`}</Text>
@@ -138,8 +150,8 @@ export default function AttendanceScreen() {
                 />
               ) : null}
               <Pill testID="move-session" label="Move Session" tone="quiet" onPress={() => setMoveOpen(true)} />
-              <Pill testID="mark-noshow" label="Mark No-Show" tone="quiet" onPress={() => { owner.markNoShow(person.bookingId); setMemberId(null); }} />
-              <Pill testID="cancel-spot" label="Cancel Spot & Return Credit" tone="danger" onPress={() => { owner.cancelSpot(person.bookingId, true); setMemberId(null); }} />
+              <Pill testID="mark-noshow" label="Mark No-Show" tone="quiet" onPress={() => { owner.markNoShow(person.bookingId); setBookingId(null); }} />
+              <Pill testID="cancel-spot" label="Cancel Spot & Return Credit" tone="danger" onPress={() => { owner.cancelSpot(person.bookingId, true); setBookingId(null); }} />
             </View>
           </>
         ) : null}
@@ -152,9 +164,9 @@ export default function AttendanceScreen() {
             testID={`move-to-${item.id}`}
             style={styles.moveRow}
             onPress={() => {
-              if (person) owner.moveBooking(person.bookingId, item.id);
+              if (person) void move(person.bookingId, item.id);
               setMoveOpen(false);
-              setMemberId(null);
+              setBookingId(null);
             }}
           >
             <Text style={styles.name}>{item.title}</Text>

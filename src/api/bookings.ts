@@ -37,7 +37,10 @@ export interface LocationCage {
   purpose: string;
 }
 
-export async function listLocationCages(locationId: string): Promise<LocationCage[]> {
+export async function listLocationCages(
+  locationId: string,
+  use: 'rental' | 'instruction' = 'rental',
+): Promise<LocationCage[]> {
   const { data, error } = await supabase
     .from('scheduling_resources')
     .select('id, cage_number, purpose, is_active')
@@ -46,7 +49,7 @@ export async function listLocationCages(locationId: string): Promise<LocationCag
     .order('cage_number', { ascending: true });
   if (error) throw error;
   return (data ?? [])
-    .filter((row) => row.purpose === 'rental' || row.purpose === 'both')
+    .filter((row) => row.purpose === use || row.purpose === 'both')
     .map((row) => ({ id: row.id, cage_number: row.cage_number, purpose: row.purpose }));
 }
 

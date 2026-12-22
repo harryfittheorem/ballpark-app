@@ -12,7 +12,7 @@ import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
 import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
-import { Avatar, BackHeader, OwnerPage, Pill, Sheet, useOwnerFrame } from './chrome';
+import { Avatar, BackHeader, Notice, OwnerPage, Pill, Sheet, useOwnerFrame } from './chrome';
 
 export default function ManageSessionScreen() {
   const ownerBright = useOwnerPalette();
@@ -24,6 +24,7 @@ export default function ManageSessionScreen() {
   const session = owner.session(route.params.sessionId);
   const [refund, setRefund] = useState(session?.refundCredits ?? true);
   const [hoursOpen, setHoursOpen] = useState(false);
+  const [assigning, setAssigning] = useState<string | null>(null);
   const timezone = owner.today?.timezone;
   const booked = session ? activeRoster(session.roster).length : 0;
   const sms = session
@@ -32,11 +33,21 @@ export default function ManageSessionScreen() {
       : `Cancels the session for ${booked} members. Credits stay on the visits they already used.`
     : '';
 
+  const assign = async (coachId: string) => {
+    if (!session || assigning) return;
+    setAssigning(coachId);
+    const nextId = await owner.assignCoach(session.id, coachId);
+    setAssigning(null);
+    // Keep showing this session under its new id.
+    if (nextId) navigation.setParams({ sessionId: nextId });
+  };
+
   return (
     <OwnerPage testID="manage-screen">
       <View style={frame.page}>
         <BackHeader backLabel="Today" title="Manage Session" onBack={() => navigation.goBack()} />
         <ScrollView contentContainerStyle={styles.scroll}>
+          <Notice text={owner.notice} onDismiss={owner.clearNotice} />
           <Text style={styles.title}>{session?.title ?? 'Session'}</Text>
           <Text style={styles.sub}>
             {session ? `${formatWeekdayDate(session.startIso, timezone)} ${formatClock(session.startIso, timezone)} · ${session.place} · ${booked} booked` : 'Session not found.'}
@@ -45,9 +56,12 @@ export default function ManageSessionScreen() {
 
           <View style={styles.head}>
             <Text style={styles.headTitle}>Coach availability · {session ? formatClock(session.startIso, timezone) : ''}</Text>
-            <Pressable testID="edit-hours" accessibilityRole="button" onPress={() => setHoursOpen(true)}>
-              <Text style={styles.link}>Edit hours</Text>
-            </Pressable>
+            {/* The only hours action writes a fixed 9–12, so it stays off for real data. */}
+            {owner.preview ? (
+              <Pressable testID="edit-hours" accessibilityRole="button" onPress={() => setHoursOpen(true)}>
+                <Text style={styles.link}>Edit hours</Text>
+              </Pressable>
+            ) : null}
           </View>
           <View style={styles.card}>
             {session?.coaches.map((coach) => (
@@ -60,7 +74,7 @@ export default function ManageSessionScreen() {
                 {coach.assigned ? (
                   <Text testID={`assigned-${coach.id}`} style={styles.assigned}>Assigned</Text>
                 ) : (
-                  <Pill testID={`assign-${coach.id}`} label="Assign" tone="success" onPress={() => owner.assignCoach(session.id, coach.id)} />
+                  <Pill testID={`assign-${coach.id}`} label={assigning === coach.id ? 'Saving…' : 'Assign'} tone="success" disabled={!!assigning} onPress={() => { void assign(coach.id); }} />
                 )}
               </View>
             ))}

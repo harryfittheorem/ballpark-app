@@ -1,7 +1,9 @@
+import { locationDayKey, zonedWallTimeToUtc } from './dayBounds';
 import type {
   FollowUpChip,
   MemberProfile,
   OwnerSession,
+  SessionCoach,
   OwnerState,
   RawRole,
   RootFlow,
@@ -246,11 +248,64 @@ function rosterStatus(status: string): RosterPerson['status'] {
   return 'expected';
 }
 
+/** The coach is part of a session's identity, so reassigning changes the id. */
+export function sessionKey(start: string, name: string, coachId: string | null, locationId: string): string {
+  return `${start}__${name}__${coachId ?? 'none'}__${locationId}`;
+}
+
+/** Coaches Manage Session can offer, with why each is or is not free. */
+export function sessionCoaches(input: {
+  session: OwnerSession;
+  sessions: OwnerSession[];
+  coaches: { id: string; first_name: string | null; last_name: string | null }[];
+  availability: {
+    coach_id: string;
+    day_of_week: number;
+    start_time: string;
+    end_time: string;
+    effective_from?: string | null;
+    effective_until?: string | null;
+  }[];
+  timezone: string;
+}): SessionCoach[] {
+  const { session, timezone } = input;
+  const startMs = Date.parse(session.startIso);
+  const endMs = Date.parse(session.endIso);
+  const day = locationDayKey(new Date(startMs), timezone);
+  const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
+  return input.coaches.map((coach) => {
+    const name = [coach.first_name, coach.last_name].filter(Boolean).join(' ') || 'Coach';
+    const assigned = coach.id === session.coachId;
+    const busy = input.sessions.find((other) =>
+      other.id !== session.id && other.coachId === coach.id &&
+      Date.parse(other.startIso) < endMs && Date.parse(other.endIso) > startMs &&
+      other.roster.some((person) => person.status !== 'cancelled'));
+    const open = input.availability.some((row) =>
+      row.coach_id === coach.id && row.day_of_week === weekday &&
+      (!row.effective_from || day >= row.effective_from) &&
+      (!row.effective_until || day <= row.effective_until) &&
+      zonedWallTimeToUtc(day, String(row.start_time).slice(0, 5), timezone).getTime() <= startMs &&
+      zonedWallTimeToUtc(day, String(row.end_time).slice(0, 5), timezone).getTime() >= endMs);
+    return {
+      id: coach.id,
+      name,
+      initials: name.split(' ').map((part) => part[0] ?? '').join('').slice(0, 2).toUpperCase(),
+      detail: assigned
+        ? 'Currently assigned'
+        : busy
+          ? `Busy with ${busy.title} at this time`
+          : open ? 'Open at this time' : 'No hours set for this time',
+      assigned,
+      certified: true,
+    };
+  });
+}
+
 /** Group a flat staff roster into the sessions the Today and Who's Here screens render. */
 export function groupRoster(rows: RosterSourceRow[]): OwnerSession[] {
   const map = new Map<string, OwnerSession>();
   for (const row of rows) {
-    const key = `${row.start}__${row.sessionName}__${row.coachId ?? 'none'}__${row.locationId}`;
+    const key = sessionKey(row.start, row.sessionName, row.coachId, row.locationId);
     let session = map.get(key);
     if (!session) {
       const personStatus = rosterStatus(row.status);

@@ -46,11 +46,12 @@ async function onGET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
     parent_phone: string | null;
     parent_email: string | null;
     kids?: Array<{ id: string; first_name: string | null; last_name: string | null }>;
+    memberships?: Array<{ id: string; kid_id: string | null; status: string | null }>;
   }> = [];
   for (let from = 0; from < 5000; from += 500) {
     const page = await service
       .from('families')
-      .select('id, parent_first_name, parent_last_name, parent_phone, parent_email, kids(id, first_name, last_name)')
+      .select('id, parent_first_name, parent_last_name, parent_phone, parent_email, kids(id, first_name, last_name), memberships(id, kid_id, status)')
       .eq('tenant_id', auth.tenantId)
       .eq('primary_location_id', locationId)
       .range(from, from + 499);
@@ -71,8 +72,15 @@ async function onGET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
 
   const members = families.flatMap((family) => {
     const parentName = [family.parent_first_name, family.parent_last_name].filter(Boolean).join(' ');
+    const familyMemberships = family.memberships ?? [];
     return (family.kids ?? []).map((kid) => {
       const name = [kid.first_name, kid.last_name].filter(Boolean).join(' ');
+      const membership =
+        familyMemberships.find((m) => m.kid_id === kid.id && m.status !== 'cancelled')
+        ?? familyMemberships.find((m) => m.kid_id === kid.id)
+        ?? familyMemberships.find((m) => !m.kid_id && m.status !== 'cancelled')
+        ?? familyMemberships[0]
+        ?? null;
       return {
         id: kid.id,
         kid_id: kid.id,
@@ -81,6 +89,7 @@ async function onGET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
         parent_name: parentName,
         phone: family.parent_phone,
         email: family.parent_email,
+        membership_status: membership?.status ?? null,
         contact_kind: 'member' as const,
       };
     }).filter((row) => matches([row.name, row.parent_name, row.phone ?? '', row.email ?? ''].join(' '), query));
