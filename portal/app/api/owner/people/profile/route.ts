@@ -193,9 +193,7 @@ async function onGET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
     const rawStatus = webDetail.rawStatus ?? webDetail.status;
     const derivedStatus = deriveMemberStatus({
       status: webDetail.status,
-      mrr: webDetail.mrr,
-      engagementScore: webDetail.engagementScore,
-      churnRisk: webDetail.churnRisk,
+      atRisk: webDetail.atRisk,
     });
     const pauseScheduled = Boolean(
       webDetail.pauseStart && (rawStatus === 'active' || webDetail.status === 'active' || webDetail.status === 'at-risk'),

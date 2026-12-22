@@ -143,9 +143,7 @@ export function membershipPanels(detail: MemberDetail) {
   const pause = currentPause(detail, events, detail.pauseHistoryUnavailable);
   const derived = deriveMemberStatus({
     status: detail.status,
-    mrr: detail.mrr,
-    engagementScore: detail.engagementScore,
-    churnRisk: detail.churnRisk,
+    atRisk: detail.atRisk,
   });
   return {
     billingAnchorDay: detail.billingAnchorDay,

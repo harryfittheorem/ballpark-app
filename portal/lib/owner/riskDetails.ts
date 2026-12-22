@@ -16,11 +16,16 @@ export type MemberRiskInput = {
   lastReevalDate: string | null;
   reviewLeft: boolean;
   lastActiveAt: string | null;
+  /** ISO timestamp when the membership started; used for the 21-day new-member grace period. */
+  startedAt?: string | null;
+  /** Optional precomputed recent-session signal from loadAtRiskSignals for exact parity. */
+  hasRecentSession?: boolean;
   now?: number;
 };
 
 export type MemberRiskEvaluation = {
   memberStatus: MemberRiskStatus;
+  atRisk: boolean;
   churnRisk: MemberChurnRisk;
   engagementScore: number;
   riskReasons: string[];
@@ -41,6 +46,47 @@ export type RiskDetails = {
 
 const DAY_MS = 86_400_000;
 const MISSING_DAYS = 9999;
+
+/** A member is at risk after this many days without a completed session. */
+export const AT_RISK_NO_SESSION_DAYS = 21;
+/** A failed payment within this many days makes a member at risk. */
+export const FAILED_PAYMENT_WINDOW_DAYS = 30;
+
+/**
+ * True when the membership started fewer than AT_RISK_NO_SESSION_DAYS ago,
+ * so having no completed session yet does not flag the member At Risk.
+ */
+export function isWithinNewMemberGracePeriod(
+  startedAt: string | null | undefined,
+  now = Date.now(),
+): boolean {
+  if (!startedAt) return false;
+  const startedMs = new Date(startedAt).getTime();
+  if (Number.isNaN(startedMs)) return false;
+  return now - startedMs < AT_RISK_NO_SESSION_DAYS * DAY_MS;
+}
+
+/**
+ * The one at-risk rule for the overview count, Members page, member detail,
+ * mobile member record, retention follow-up list and every tool that reports
+ * them: an active or paused membership (never cancelled or pending) with a
+ * failed payment in the last FAILED_PAYMENT_WINDOW_DAYS days, or no completed
+ * session in the last AT_RISK_NO_SESSION_DAYS days once the plan is at least
+ * AT_RISK_NO_SESSION_DAYS old.
+ */
+export function isAtRiskMembership(input: {
+  status: string;
+  hasRecentSession: boolean;
+  hasRecentFailedPayment: boolean;
+  startedAt?: string | null;
+  now?: number;
+}): boolean {
+  if (input.status !== 'active' && input.status !== 'paused') return false;
+  if (input.hasRecentFailedPayment) return true;
+  if (input.hasRecentSession) return false;
+  if (isWithinNewMemberGracePeriod(input.startedAt, input.now)) return false;
+  return true;
+}
 
 const DECLINE_CODE_LABELS: Record<string, string> = {
   insufficient_funds:      'Insufficient funds',
@@ -80,12 +126,6 @@ function daysSinceTimestamp(ts: string | null | undefined, now: number): number 
   return Math.max(0, Math.floor((now - parsed) / DAY_MS));
 }
 
-function churnRiskFromSessionDays(daysSinceLastSession: number): MemberChurnRisk {
-  if (daysSinceLastSession > 14) return 'high';
-  if (daysSinceLastSession > 7) return 'medium';
-  return 'low';
-}
-
 function computeEngagementScore(
   daysSinceLastSession: number,
   daysSinceAppOpen: number | null,
@@ -108,23 +148,36 @@ export function evaluateMemberRisk(input: MemberRiskInput): MemberRiskEvaluation
   const reevalDays = daysSinceReeval ?? MISSING_DAYS;
 
   const isPendingEnrollment = input.rawStatus === 'pending_enrollment';
+  const isCancelled = input.rawStatus === 'cancelled';
   const isPaused = input.rawStatus === 'paused';
   const noReeval = reevalDays > 30;
   const appInactive = daysSinceAppOpen !== null && daysSinceAppOpen > 14;
-  const sessionRisk = churnRiskFromSessionDays(sessionDays);
+  const hasRecentSession =
+    input.hasRecentSession !== undefined
+      ? input.hasRecentSession
+      : daysSinceLastSession !== null && daysSinceLastSession <= AT_RISK_NO_SESSION_DAYS;
+  const inGracePeriod = isWithinNewMemberGracePeriod(input.startedAt, now);
 
-  // Pending-enrollment members never completed payment and must be excluded from At Risk.
-  const churnRisk: MemberChurnRisk = isPendingEnrollment
+  const atRisk = isAtRiskMembership({
+    status: input.rawStatus,
+    hasRecentSession,
+    hasRecentFailedPayment: input.hasFailedPayment,
+    startedAt: input.startedAt,
+    now,
+  });
+
+  // Pending-enrollment and cancelled members are never At Risk.
+  const churnRisk: MemberChurnRisk = isPendingEnrollment || isCancelled
     ? 'low'
-    : (input.hasFailedPayment || isPaused) && sessionRisk !== 'high' ? 'high'
-    : (noReeval && sessionRisk === 'low') ? 'medium'
-    : (!input.reviewLeft && sessionRisk === 'low') ? 'medium'
-    : (appInactive && sessionRisk === 'low') ? 'medium'
-    : sessionRisk;
+    : atRisk
+    ? 'high'
+    : (daysSinceLastSession !== null && daysSinceLastSession > 7) || noReeval || !input.reviewLeft || appInactive
+    ? 'medium'
+    : 'low';
 
   const memberStatus: MemberRiskStatus = isPendingEnrollment
     ? 'pending_enrollment'
-    : input.rawStatus === 'active' && churnRisk === 'high' ? 'at-risk'
+    : input.rawStatus === 'active' && atRisk ? 'at-risk'
     : (input.rawStatus as MemberRiskStatus);
 
   const engagementScore = isPendingEnrollment
@@ -132,14 +185,21 @@ export function evaluateMemberRisk(input: MemberRiskInput): MemberRiskEvaluation
     : computeEngagementScore(sessionDays, daysSinceAppOpen, reevalDays);
 
   const riskReasons: string[] = [];
-  if (!isPendingEnrollment && (churnRisk === 'high' || churnRisk === 'medium')) {
+  if (atRisk) {
+    // Reasons shown under At Risk match the shared rule that flagged the member.
     if (input.hasFailedPayment) {
       const declineLabel = formatDeclineCode(input.failedPaymentCode);
       riskReasons.push(declineLabel ? `Last payment failed — ${declineLabel}` : 'Last payment failed');
     }
-    if (daysSinceLastSession === null) {
-      riskReasons.push('No completed sessions yet');
-    } else if (daysSinceLastSession > 7) {
+    if (!hasRecentSession && !inGracePeriod) {
+      if (daysSinceLastSession === null) {
+        riskReasons.push('No completed sessions yet');
+      } else {
+        riskReasons.push(`No session in ${daysSinceLastSession} day${daysSinceLastSession !== 1 ? 's' : ''}`);
+      }
+    }
+  } else if (!isPendingEnrollment && !isCancelled && churnRisk === 'medium') {
+    if (daysSinceLastSession !== null && daysSinceLastSession > 7) {
       riskReasons.push(`No session in ${daysSinceLastSession} day${daysSinceLastSession !== 1 ? 's' : ''}`);
     }
     if (isPaused) {
@@ -167,6 +227,7 @@ export function evaluateMemberRisk(input: MemberRiskInput): MemberRiskEvaluation
 
   return {
     memberStatus,
+    atRisk,
     churnRisk,
     engagementScore,
     riskReasons,
@@ -244,11 +305,9 @@ export function getRiskDetails(
   }
 
   if (reasons.length === 0) {
-    if (isAtRisk || member.engagementScore < 60) {
-      reasons = [`Low engagement score (${member.engagementScore}/100)`];
-      recommendation = member.churnRisk === 'high'
-        ? 'Call within 48 hours.'
-        : 'Send an engagement message.';
+    if (isAtRisk) {
+      reasons = ['No completed session in 21+ days'];
+      recommendation = 'Call within 48 hours.';
     } else {
       reasons = [member.churnRisk === 'high' ? 'High churn risk' : 'Medium churn risk'];
       recommendation = member.churnRisk === 'high'

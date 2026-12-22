@@ -4,7 +4,7 @@ import { PauseSummary } from '../PauseSummary';
 import { RiskSummary } from '../RiskSummary';
 import { currentPause, pauseHistory } from '@/lib/owner/pauseDetails';
 import { getRiskDetails } from '@/lib/owner/riskDetails';
-import { deriveMemberStatus } from '@/lib/memberDirectoryUtils';
+import { deriveMemberStatus, formatLastSessionLabel } from '@/lib/memberDirectoryUtils';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { OButton, PageHeader, SectionHeader, OCard, Chip, MiniLineChart, OTable, OOverlay } from '@/components/owner/ui';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -4414,9 +4414,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
               {(() => {
                 const isDerivedAtRisk = deriveMemberStatus({
                   status: rawMemberStatus as OwnerMember['status'],
-                  mrr: m.mrr,
-                  engagementScore: m.engagementScore,
-                  churnRisk: m.churnRisk,
+                  atRisk: 'atRisk' in m ? m.atRisk : undefined,
                 }) === 'at_risk';
                 const riskDetails = getRiskDetails(
                   {
@@ -4437,7 +4435,7 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
               })()}
               <div style={{ fontSize: 12, color: brand.textMuted, lineHeight: 1.7 }}>
                 Engagement: <strong style={{ color: brand.text }}>{m.engagementScore}/100</strong>
-                <br />Last session: <strong style={{ color: brand.text }}>{m.lastSession}</strong>
+                <br />Last session: <strong style={{ color: brand.text }}>{formatLastSessionLabel(m.lastSession)}</strong>
               </div>
             </OCard>
           </div>

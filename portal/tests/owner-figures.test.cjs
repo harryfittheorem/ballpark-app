@@ -75,6 +75,16 @@ test('one at-risk rule: active or paused only; never cancelled or pending', () =
   assert.equal(q.isAtRiskMembership({ status: 'cancelled', hasRecentSession: false, hasRecentFailedPayment: true }), false);
 });
 
+test('at-risk grace: a new plan with no sessions waits 21 days; long inactivity and failed payments flag', () => {
+  const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toISOString();
+  const none = { status: 'active', hasRecentSession: false, hasRecentFailedPayment: false };
+  assert.equal(q.isAtRiskMembership({ ...none, startedAt: daysAgo(3) }), false);
+  assert.equal(q.isAtRiskMembership({ ...none, startedAt: daysAgo(20) }), false);
+  assert.equal(q.isAtRiskMembership({ ...none, startedAt: daysAgo(22) }), true);
+  assert.equal(q.isAtRiskMembership({ ...none, startedAt: daysAgo(200) }), true);
+  assert.equal(q.isAtRiskMembership({ ...none, hasRecentFailedPayment: true, startedAt: daysAgo(1) }), true);
+});
+
 test('at-risk signals use the 21-day session and 30-day failed-payment windows', async () => {
   const supabase = fakeSupabase({
     bookings: [

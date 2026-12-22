@@ -35,7 +35,12 @@ import {
   type TimelineEventStatus,
   type MemberTimelineCrmThreadEvent,
 } from '@/lib/owner/member-timeline';
-import { evaluateMemberRisk } from '@/lib/owner/riskDetails';
+import {
+  AT_RISK_NO_SESSION_DAYS,
+  FAILED_PAYMENT_WINDOW_DAYS,
+  evaluateMemberRisk,
+  isAtRiskMembership,
+} from '@/lib/owner/riskDetails';
 import { formatShortTxId } from '@/lib/transactionsTableUtils';
 
 export type {
@@ -64,26 +69,7 @@ function relativeTime(ts: string | null): string {
 
 // ─── Shared member definitions ──────────────────────────────────────────────
 
-/** A member is at risk after this many days without a completed session. */
-export const AT_RISK_NO_SESSION_DAYS = 21;
-/** A failed payment within this many days makes a member at risk. */
-export const FAILED_PAYMENT_WINDOW_DAYS = 30;
-
-/**
- * The one at-risk rule for the overview count, the retention follow-up list
- * and every tool that reports them: an active or paused membership (never
- * cancelled or pending) with no completed session in the last
- * AT_RISK_NO_SESSION_DAYS days, or a failed payment in the last
- * FAILED_PAYMENT_WINDOW_DAYS days.
- */
-export function isAtRiskMembership(input: {
-  status: string;
-  hasRecentSession: boolean;
-  hasRecentFailedPayment: boolean;
-}): boolean {
-  if (input.status !== 'active' && input.status !== 'paused') return false;
-  return !input.hasRecentSession || input.hasRecentFailedPayment;
-}
+export { AT_RISK_NO_SESSION_DAYS, FAILED_PAYMENT_WINDOW_DAYS, isAtRiskMembership };
 
 /** The one cancelled-member rule: a membership whose status is cancelled. */
 export const CANCELLED_MEMBERSHIP_STATUS = 'cancelled';
@@ -365,7 +351,7 @@ export async function getOwnerKPIs(supabase: SupabaseClient, tenantId: string, s
     // overview count and the retention follow-up list cannot drift apart.
     supabase
       .from('memberships')
-      .select('id, status, kid_id, kids!inner(id), families!inner(id)')
+      .select('id, status, kid_id, started_at, kids!inner(id), families!inner(id)')
       .eq('tenant_id', tenantId)
       .in('status', ['active', 'paused']),
   ]);
@@ -429,11 +415,12 @@ export async function getOwnerKPIs(supabase: SupabaseClient, tenantId: string, s
   const churnedMtd = churnedRows.length;
   const churnedMrrImpact = churnedRows.reduce((s, m) => s + (m.amount_cents ?? 0), 0) / 100;
 
-  const atRiskCount = ((atRiskEligibleRes.data ?? []) as { id: string; status: string; kid_id: string }[])
+  const atRiskCount = ((atRiskEligibleRes.data ?? []) as { id: string; status: string; kid_id: string; started_at?: string | null }[])
     .filter(m => isAtRiskMembership({
       status: m.status,
       hasRecentSession: atRiskSignals.recentSessionKids.has(m.kid_id),
       hasRecentFailedPayment: atRiskSignals.failedMembershipIds.has(m.id),
+      startedAt: m.started_at ?? null,
     })).length;
 
   return {
@@ -576,7 +563,8 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
     };
     const lastTs = lastBookingByKid[r.kid_id] ?? null;
     const days = daysSince(lastTs);
-    const hasFailedPayment = failedMembershipSet.has(r.id);
+    const hasRecentSession = atRiskSignals.recentSessionKids.has(r.kid_id);
+    const hasFailedPayment = atRiskSignals.failedMembershipIds.has(r.id) || failedMembershipSet.has(r.id);
     const lastReevalDate = lastReevalByKid[r.kid_id] ?? null;
     const reviewLeft = reviewLeftByKid[r.kid_id] ?? false;
 
@@ -589,6 +577,8 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       lastReevalDate,
       reviewLeft,
       lastActiveAt: fam.last_active_at,
+      startedAt: r.started_at ?? null,
+      hasRecentSession,
     });
 
     const planType = r.plan_type as 'eft' | 'otc';
@@ -608,19 +598,15 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       status: riskEval.memberStatus,
       engagementScore: riskEval.engagementScore,
       churnRisk: riskEval.churnRisk,
-      lastSession: lastTs ? relativeTime(lastTs) : 'Not scheduled',
+      lastSession: lastTs ? relativeTime(lastTs) : 'None yet',
       daysSinceLastSession: lastTs ? days : null,
       nextCharge: nextChargeRaw === '—' ? 'Not scheduled' : nextChargeRaw,
-      mrr: isInactiveStatus ? 0 : r.amount_cents / 100,
+      mrr: isInactiveStatus || planType === 'otc' ? 0 : r.amount_cents / 100,
       lifetime: (lifetimeByMembership[r.id] ?? 0) / 100,
       joinedDate: formatJoinDate(r.started_at),
       riskReason: riskEval.riskReason,
       riskReasons: riskEval.riskReasons,
-      atRisk: isAtRiskMembership({
-        status: r.status,
-        hasRecentSession: atRiskSignals.recentSessionKids.has(r.kid_id),
-        hasRecentFailedPayment: atRiskSignals.failedMembershipIds.has(r.id),
-      }),
+      atRisk: riskEval.atRisk,
       cardLast4: fam.card_last4 ?? null,
       cardBrand: fam.card_brand ?? null,
       cardExpMonth: fam.card_exp_month ?? null,
@@ -1109,7 +1095,7 @@ export async function getMissingInAction(supabase: SupabaseClient, tenantId: str
   const parse = (rel: string): number => {
     if (rel === 'Today') return 0;
     const m = rel.match(/^(\d+)d ago$/);
-    return m ? parseInt(m[1]) : (rel === 'Never' ? 9999 : 0);
+    return m ? parseInt(m[1]) : (rel === 'Never' || rel === 'None yet' ? 9999 : 0);
   };
 
   return {
@@ -2548,6 +2534,9 @@ export async function getMemberDetail(
     e => e.status === 'failed' && new Date(e.created_at).getTime() >= failedCutoffMs,
   );
   const hasFailedPayment = Boolean(recentFailedPayment);
+  const sessionCutoffMs = now - (AT_RISK_NO_SESSION_DAYS + 1) * 86_400_000;
+  const lastBookingMs = lastBookingTs ? new Date(lastBookingTs).getTime() : NaN;
+  const hasRecentSession = !Number.isNaN(lastBookingMs) && lastBookingMs > sessionCutoffMs && lastBookingMs <= now;
   const riskEval = evaluateMemberRisk({
     rawStatus,
     lastSessionAt: lastBookingTs,
@@ -2556,11 +2545,10 @@ export async function getMemberDetail(
     lastReevalDate: lastMeasurementOn,
     reviewLeft: reviewRow?.review_left ?? false,
     lastActiveAt: fam.last_active_at,
+    startedAt: (mem.started_at as string | null) ?? null,
+    hasRecentSession,
     now,
   });
-  const sessionCutoffMs = now - (AT_RISK_NO_SESSION_DAYS + 1) * 86_400_000;
-  const lastBookingMs = lastBookingTs ? new Date(lastBookingTs).getTime() : NaN;
-  const hasRecentSession = !Number.isNaN(lastBookingMs) && lastBookingMs > sessionCutoffMs && lastBookingMs <= now;
 
   // Subscription billing fields (Phase 3 + Task #240 pause)
   const stripeSubscriptionId = (mem.stripe_subscription_id as string | null) ?? null;
@@ -2637,18 +2625,14 @@ export async function getMemberDetail(
     status: riskEval.memberStatus,
     engagementScore: riskEval.engagementScore,
     churnRisk: riskEval.churnRisk,
-    lastSession: relativeTime(lastBookingTs),
+    lastSession: lastBookingTs ? relativeTime(lastBookingTs) : 'None yet',
     nextCharge: resolvedNextCharge,
-    mrr: isDetailPendingEnrollment ? 0 : mem.amount_cents / 100,
+    mrr: isDetailPendingEnrollment || planType === 'otc' ? 0 : mem.amount_cents / 100,
     lifetime,
     joinedDate: formatJoinDate(mem.started_at),
     riskReason: riskEval.riskReason,
     riskReasons: riskEval.riskReasons,
-    atRisk: isAtRiskMembership({
-      status: rawStatus,
-      hasRecentSession,
-      hasRecentFailedPayment: hasFailedPayment,
-    }),
+    atRisk: riskEval.atRisk,
     noReeval: riskEval.noReeval,
     daysSinceReeval: riskEval.daysSinceReeval,
     lastReevalDate: lastMeasurementOn,
