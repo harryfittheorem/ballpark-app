@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { formatIsoDateShort, parseDollarInputToCents, parseIsoDate, toLocalIsoDate } from '@/owner/memberDetail';
 import { portalBaseUrl } from '@/owner/moneyLive';
@@ -280,6 +280,18 @@ export function PlayerPanels({
   const [sendKey, setSendKey] = useState('');
   const [channel, setChannel] = useState<'email' | 'sms'>('email');
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  // The tapped competition level shows at once, while the portal is still saving it.
+  const [savingLevel, setSavingLevel] = useState<{ level: string | null } | null>(null);
+  const competitionLevel = savingLevel ? savingLevel.level : record.athlete.competitionLevel;
+
+  const saveLevel = async (level: string | null) => {
+    setSavingLevel({ level });
+    try {
+      await run('POST', '/api/owner/members/competition-level', { kidId, level }, 'Competition level updated.');
+    } finally {
+      setSavingLevel(null);
+    }
+  };
 
   // A retry of the same text reuses the key, so the portal cannot send it twice.
   useEffect(() => { setSendKey(uuidv4()); }, [subject, message]);
@@ -334,13 +346,21 @@ export function PlayerPanels({
         <Row label="Age group" value={record.athlete.ageGroup ?? '—'} />
         <Row label="Birthday" value={record.athlete.birthday ? formatIsoDateShort(record.athlete.birthday) : '—'} />
         <Row label="Sport" value={record.athlete.sportType ?? '—'} />
-        <Text style={styles.muted}>Competition level</Text>
+        <View style={styles.savingRow}>
+          <Text style={styles.muted}>Competition level</Text>
+          {savingLevel ? (
+            <View testID="competition-saving" style={styles.savingRow}>
+              <ActivityIndicator size="small" color={palette.gold} />
+              <Text style={styles.muted}>Saving…</Text>
+            </View>
+          ) : null}
+        </View>
         <View style={styles.actions}>
           {(['Rec', 'Travel', 'Both'] as const).map((level) => {
-            const on = record.athlete.competitionLevel === level;
+            const on = competitionLevel === level;
             return (
-              <Pill key={level} testID={`competition-${level}`} label={level} tone={on ? 'ink' : 'quiet'} disabled={busy}
-                onPress={() => { void run('POST', '/api/owner/members/competition-level', { kidId, level: on ? null : level }, 'Competition level updated.'); }} />
+              <Pill key={level} testID={`competition-${level}`} label={level} tone={on ? 'ink' : 'quiet'} disabled={busy && !savingLevel}
+                onPress={() => { if (!busy && !savingLevel) void saveLevel(on ? null : level); }} />
             );
           })}
         </View>
@@ -462,6 +482,7 @@ export function openCompleteEnrollment(membershipId: string): boolean {
 
 function makeStyles(palette: OwnerPalette) {
   return StyleSheet.create({
+    savingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     section: { marginHorizontal: 16, marginTop: 14 },
     title: { fontFamily: fontFamilies.interSemiBold, fontSize: 16, color: palette.ink, marginBottom: 8 },
     card: { backgroundColor: palette.card, borderRadius: 18, padding: 14, gap: 8 },

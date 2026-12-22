@@ -3,7 +3,7 @@ import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { OwnerPeopleStackParamList, OwnerTabParamList } from '@/navigation/types';
@@ -32,7 +32,7 @@ import {
   resolveMemberStatusBadge,
   type StatusTone,
 } from '@/owner/memberDetail';
-import { previewSummary, timelineFromProfile } from '@/owner/profileTimeline';
+import { previewActivityTimeline, previewSummary, timelineFromProfile } from '@/owner/profileTimeline';
 import { sellNavigation } from '@/owner/sellPath';
 import type { MemberDetailData, MemberRecord, MembershipPlanOption, TimelineEvent } from '@/owner/types';
 import { useOwner } from '@/owner/workspace';
@@ -50,6 +50,7 @@ import {
   PauseMembershipSheet,
   RenewMembershipSheet,
 } from './MemberLifecycleSheets';
+import { MemberActivityTimeline, MemberEvPerformance } from './MemberActivity';
 import { DeclinedPaymentBanner, MemberPaymentHistory } from './MemberPaymentHistory';
 import { MemberReEvalSection } from './MemberReEvalSection';
 import { MembershipPanels, PlayerPanels, openCompleteEnrollment, type RunMemberAction } from './MemberWebPanels';
@@ -100,6 +101,7 @@ export default function MemberProfileScreen() {
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [localNotice, setLocalNotice] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const lead = member?.contactKind === 'lead';
   const loadSequence = useRef(0);
 
@@ -143,6 +145,7 @@ export default function MemberProfileScreen() {
     if (!owner.preview) {
       void summarizePerson({
         name: member.name,
+        kidId: lead ? null : member.kidId,
         preview: false,
         state: owner.state,
         fallback: previewSummary(member),
@@ -157,6 +160,16 @@ export default function MemberProfileScreen() {
     void loadDetail();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [member?.id, owner.preview, owner.state.locationId, view]);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      // The offline demo has nothing newer to fetch, and reloading would undo its sample edits.
+      if (!owner.preview) await Promise.all([loadDetail(), owner.refreshPeople()]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const effectiveDetail = !lead ? detail : null;
   const effectiveCredits = effectiveDetail ? effectiveDetail.sessionsRemaining : (member?.credits ?? null);
@@ -585,7 +598,12 @@ export default function MemberProfileScreen() {
   return (
     <OwnerPage testID="profile-screen">
       <View testID="link-intent" accessibilityLabel={link} />
-      <ScrollView contentContainerStyle={{ paddingBottom: 120 + insets.bottom }} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        testID="profile-scroll"
+        contentContainerStyle={{ paddingBottom: 120 + insets.bottom }}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { void handleRefresh(); }} tintColor={ownerBright.gold} />}
+      >
         <View style={frame.page}>
           <BackHeader
             backLabel="People"
@@ -947,36 +965,33 @@ export default function MemberProfileScreen() {
                 />
               ) : null}
 
-              <View style={styles.sectionHead}>
-                <Text style={styles.section}>Timeline</Text>
-              </View>
-              <View testID="profile-timeline">
-                {timeline.length ? timeline.map((item) => (
-                  <View key={item.id} testID={`timeline-${item.kind}-${item.id}`} style={styles.visit}>
-                    <View style={styles.identityCopy}>
-                      <Text style={styles.visitTitle}>{item.title}</Text>
-                      <Text style={styles.meta}>{item.detail}</Text>
-                      <Text style={styles.meta}>{item.atLabel}</Text>
-                    </View>
-                    <Text style={styles.kind}>{item.kind}</Text>
-                  </View>
-                )) : <Text style={styles.metaPad}>No messages, visits, payments, drills, notes, or videos are on file yet.</Text>}
-              </View>
-
-              {!lead ? (
+              {lead ? (
                 <>
                   <View style={styles.sectionHead}>
-                    <Text style={styles.section}>Recent visits ({member.visits.length})</Text>
+                    <Text style={styles.section}>Timeline</Text>
                   </View>
-                  {member.visits.map((visit) => (
-                    <View key={visit.id} testID={`visit-${visit.id}`} style={styles.visit}>
-                      <View style={styles.identityCopy}>
-                        <Text style={styles.visitTitle}>{visit.title}</Text>
-                        <Text style={styles.meta}>{visit.when}</Text>
+                  <View testID="profile-timeline">
+                    {timeline.length ? timeline.map((item) => (
+                      <View key={item.id} testID={`timeline-${item.kind}-${item.id}`} style={styles.visit}>
+                        <View style={styles.identityCopy}>
+                          <Text style={styles.visitTitle}>{item.title}</Text>
+                          <Text style={styles.meta}>{item.detail}</Text>
+                          <Text style={styles.meta}>{item.atLabel}</Text>
+                        </View>
+                        <Text style={styles.kind}>{item.kind}</Text>
                       </View>
-                      <Text style={styles.checked}>{visit.state}</Text>
-                    </View>
-                  ))}
+                    )) : <Text style={styles.metaPad}>No messages, visits, payments, drills, notes, or videos are on file yet.</Text>}
+                  </View>
+                </>
+              ) : effectiveDetail?.membershipId ? (
+                <>
+                  <MemberEvPerformance detail={effectiveDetail} />
+                  <MemberActivityTimeline
+                    key={effectiveDetail.membershipId}
+                    items={owner.preview
+                      ? previewActivityTimeline(member, thread, owner.state.callRecaps)
+                      : (effectiveDetail.activityTimeline ?? [])}
+                  />
                 </>
               ) : null}
             </>
@@ -1320,7 +1335,6 @@ function makeStyles(ownerBright: OwnerPalette) {
       alignItems: 'center',
     },
     visitTitle: { fontFamily: fontFamilies.interSemiBold, fontSize: 16, color: ownerBright.ink },
-    checked: { color: ownerBright.success, backgroundColor: ownerBright.successBg, overflow: 'hidden', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, fontFamily: fontFamilies.interSemiBold, fontSize: 13 },
     kind: { color: ownerBright.muted, fontFamily: fontFamilies.interSemiBold, fontSize: 12, textTransform: 'capitalize' },
     dock: {
       position: 'absolute',

@@ -187,6 +187,17 @@ export interface MembershipPlanOption {
   sort_order?: number;
 }
 
+/** One row of the web member page's Activity Timeline. */
+export interface ActivityTimelineItem {
+  id: string;
+  kind: 'booking' | 'payment' | 'membership' | 'crm';
+  categoryLabel: string;
+  title: string;
+  subtitle: string;
+  dateLabel: string;
+  status: string;
+}
+
 export interface MemberDetailData {
   membershipId: string | null;
   kidId: string;
@@ -270,6 +281,7 @@ export interface MemberDetailData {
   referralGiven?: boolean;
   exitInterviewRequested?: boolean;
   waiverAuthorized?: boolean;
+  activityTimeline?: ActivityTimelineItem[];
 }
 
 /** Player-level data from the web player page, across all of the player's packages. */

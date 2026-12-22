@@ -384,6 +384,12 @@ export function Sheet({
       >
         <View style={styles.sheetHead}>
           <View style={styles.handle} />
+          {/* A multiline box or number pad has no return key, so offer a way out. */}
+          {keyboardHeight > 0 ? (
+            <Pressable testID={`${testID}-hide-keyboard`} accessibilityRole="button" onPress={() => Keyboard.dismiss()} style={styles.sheetClose}>
+              <Text style={styles.sheetCloseText}>Hide keyboard</Text>
+            </Pressable>
+          ) : null}
           <Pressable testID={`${testID}-close`} accessibilityRole="button" accessibilityLabel="Close" onPress={handleClose} style={styles.sheetClose}>
             <Text style={styles.sheetCloseText}>Close</Text>
           </Pressable>

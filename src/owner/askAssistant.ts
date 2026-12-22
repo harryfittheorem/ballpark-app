@@ -136,15 +136,25 @@ export async function decideAssistantConfirmation(input: {
   return { ...plain(answer), pendingActions: replacement.map((item) => ({ tool: 'confirmation', title: item.action })), confirmations: replacement, needsConfirmation: replacement.length > 0 };
 }
 
+/** Names repeat, so a member is asked for by their player id, which the portal's tools accept. */
+export function summaryQuestion(name: string, kidId?: string | null): string {
+  const who = kidId
+    ? `the player with kidId ${kidId} (${name}). Use that kidId; other players may share the name, so do not ask which one and do not mention the id`
+    : name;
+  return `Give a short staff summary of ${who}. Read only. Do not change or charge anything.`;
+}
+
 export async function summarizePerson(input: {
   name: string;
+  /** Members only. Leads have no player record. */
+  kidId?: string | null;
   preview: boolean;
   state: OwnerState;
   fallback: string;
 }): Promise<string | null> {
   if (input.preview) return input.fallback;
   const result = await askPortalAssistant({
-    question: `Give a short staff summary of ${input.name}. Read only. Do not change or charge anything.`,
+    question: summaryQuestion(input.name, input.kidId),
     preview: false,
     state: input.state,
     readOnly: true,

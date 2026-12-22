@@ -1,4 +1,40 @@
-import type { CallRecapRecord, MemberProfile, MessageThread, TimelineEvent } from './types';
+import type { ActivityTimelineItem, CallRecapRecord, MemberProfile, MessageThread, TimelineEvent } from './types';
+
+export const ACTIVITY_FILTERS = [
+  { key: 'all', label: 'All' },
+  { key: 'booking', label: 'Sessions' },
+  { key: 'payment', label: 'Payments' },
+  { key: 'membership', label: 'Membership' },
+  { key: 'crm', label: 'CRM' },
+] as const;
+export type ActivityFilter = (typeof ACTIVITY_FILTERS)[number]['key'];
+export const ACTIVITY_PAGE = 6;
+export const ACTIVITY_MORE = 10;
+
+export function activityView(items: ActivityTimelineItem[], filter: ActivityFilter, limit: number) {
+  const matching = filter === 'all' ? items : items.filter((item) => item.kind === filter);
+  const counts = Object.fromEntries(ACTIVITY_FILTERS.map(({ key }) => [
+    key,
+    key === 'all' ? items.length : items.filter((item) => item.kind === key).length,
+  ])) as Record<ActivityFilter, number>;
+  return { visible: matching.slice(0, limit), remaining: Math.max(0, matching.length - limit), counts };
+}
+
+/** The offline demo has no portal, so its timeline comes from the sample records. */
+export function previewActivityTimeline(person: MemberProfile, thread: MessageThread | null, recaps: CallRecapRecord[] = []): ActivityTimelineItem[] {
+  return timelineFromProfile(person, thread, recaps).map((event) => {
+    const kind = event.kind === 'visit' ? 'booking' : event.kind === 'payment' ? 'payment' : 'crm';
+    return {
+      id: event.id,
+      kind,
+      categoryLabel: kind === 'booking' ? 'Session' : kind === 'payment' ? 'Payment' : event.kind === 'call' ? 'Call' : 'Message',
+      title: event.title,
+      subtitle: event.detail,
+      dateLabel: event.atLabel,
+      status: 'info',
+    };
+  });
+}
 
 function stamp(label: string, fallback: number): number {
   const parsed = Date.parse(label);

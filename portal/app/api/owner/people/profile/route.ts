@@ -62,9 +62,9 @@ function computeReEvalSummary(measurements: MemberDetail['measurements']) {
 
 /**
  * GET /api/owner/people/profile?location_id=&id=&membership_id=&payments_page=&sessions_page=
- * One athlete or lead profile with a combined timeline and, for members,
- * full web-parity detail (status, subscription lifecycle, payment history,
- * KPIs, and re-evaluations).
+ * One athlete or lead profile. Leads get a combined timeline. Members get full
+ * web-parity detail (status, subscription lifecycle, the web Activity Timeline,
+ * payment history, KPIs, and re-evaluations).
  */
 async function onGET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
   const auth = await requireOwnerAdmin(req, lookup);
@@ -79,9 +79,8 @@ async function onGET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
   const location = await service.from('locations').select('id').eq('id', locationId).eq('tenant_id', auth.tenantId).maybeSingle();
   if (!location.data) return NextResponse.json({ error: 'Location not found.' }, { status: 404 });
 
-  const timeline: TimelineEvent[] = [];
-
   if (id.startsWith('lead:')) {
+    const timeline: TimelineEvent[] = [];
     const threadId = id.slice(5);
     const thread = await service.from('crm_threads').select('id, phone, data, family_id').eq('id', threadId).eq('tenant_id', auth.tenantId).eq('location_id', locationId).maybeSingle();
     if (!thread.data) return NextResponse.json({ error: 'That lead is not on this location’s list.' }, { status: 404 });
@@ -122,14 +121,7 @@ async function onGET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
     return NextResponse.json({ error: 'That member is not on this location’s list.' }, { status: 404 });
   }
 
-  const [bookings, payments, assignments, messages, threads, player] = await Promise.all([
-    service.from('bookings').select('id, scheduled_start, status, coach_id').eq('kid_id', kid.data.id).order('scheduled_start', { ascending: false }).limit(30),
-    service.from('payment_events').select('id, amount_cents, created_at, status').eq('family_id', family.data.id).order('created_at', { ascending: false }).limit(30),
-    service.from('assignments').select('id, title, status, feedback, created_at, submitted_video_url, drill_video_id').eq('kid_id', kid.data.id).order('created_at', { ascending: false }).limit(30),
-    service.from('coach_messages').select('id, message_text, created_at, sender_display').eq('recipient_kid_id', kid.data.id).order('created_at', { ascending: false }).limit(30),
-    service.from('crm_threads').select('id').eq('tenant_id', auth.tenantId).eq('location_id', locationId).eq('family_id', family.data.id).limit(5),
-    getScopedPlayer(service, auth.tenantId, kid.data.id),
-  ]);
+  const player = await getScopedPlayer(service, auth.tenantId, kid.data.id);
   if (!player) return NextResponse.json({ error: 'That member is not on this location’s list.' }, { status: 404 });
 
   const requestedId = url.searchParams.get('membership_id');
@@ -158,34 +150,6 @@ async function onGET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
     console.error('[owner/people/profile] member record error:', err instanceof Error ? err.message : String(err));
     return NextResponse.json({ error: 'Unable to load this member. Please retry.' }, { status: 500 });
   }
-
-  for (const row of bookings.data ?? []) {
-    timeline.push(event(row.id, 'visit', 'Visit', row.status, row.scheduled_start));
-  }
-  for (const row of payments.data ?? []) {
-    timeline.push(event(row.id, 'payment', 'Payment', `${row.status} · $${((row.amount_cents ?? 0) / 100).toFixed(2)}`, row.created_at));
-  }
-  for (const row of assignments.data ?? []) {
-    timeline.push(event(row.id, 'drill', row.title || 'Drill', row.status, row.created_at));
-    if (row.feedback) timeline.push(event(`${row.id}-note`, 'note', 'Coach note', row.feedback, row.created_at));
-    if (row.submitted_video_url || row.drill_video_id) {
-      timeline.push(event(`${row.id}-video`, 'video', 'Video', row.title || 'Drill video', row.created_at));
-    }
-  }
-  for (const row of messages.data ?? []) {
-    timeline.push(event(row.id, 'message', row.sender_display || 'Coach message', row.message_text || '', row.created_at));
-  }
-  for (const thread of threads.data ?? []) {
-    const activity = await service.from('crm_activity').select('id, kind, evidence, created_at').eq('thread_id', thread.id).order('created_at', { ascending: false }).limit(30);
-    for (const row of activity.data ?? []) {
-      const evidence = (row.evidence ?? {}) as Record<string, unknown>;
-      const body = typeof evidence.body === 'string' ? evidence.body : typeof evidence.summary === 'string' ? evidence.summary : row.kind;
-      const kind: TimelineKind = /call/i.test(row.kind) ? 'call' : /note/i.test(row.kind) ? 'note' : 'message';
-      timeline.push(event(row.id, kind, kind === 'call' ? 'Call' : kind === 'note' ? 'Note' : 'Message', body, row.created_at));
-    }
-  }
-
-  timeline.sort((a, b) => b.atMs - a.atMs);
 
   let detailPayload: Record<string, unknown> | null = null;
   if (webDetail) {
@@ -291,7 +255,6 @@ async function onGET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
       parent_name: [family.data.parent_first_name, family.data.parent_last_name].filter(Boolean).join(' '),
       phone: family.data.parent_phone,
       email: family.data.parent_email,
-      timeline,
       detail: detailPayload,
       record,
     },

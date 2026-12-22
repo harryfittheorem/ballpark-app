@@ -39,7 +39,7 @@ const { sellNavigation, SELL_PLACEHOLDER } = loadSrc('src/owner/sellPath.ts');
 const { timelineFromProfile } = loadSrc('src/owner/profileTimeline.ts');
 const { waitlistLoadError, WAITLIST_PORTAL_MISSING } = loadSrc('src/owner/waitlistCopy.ts');
 const { memberMatches, findMember } = loadSrc('src/owner/logic.ts');
-const { askPortalAssistant } = loadSrc('src/owner/askAssistant.ts');
+const { askPortalAssistant, summaryQuestion } = loadSrc('src/owner/askAssistant.ts');
 const { previewSuggestedReply, draftSuggestedReply } = loadSrc('src/owner/suggestedReply.ts');
 const { previewCallRecap, recapFromVoiceSession } = loadSrc('src/owner/callRecap.ts');
 
@@ -140,6 +140,16 @@ test('Ask uses the portal assistant, runs routine work, and asks once for critic
   const lost = await askPortalAssistant({ question: 'Book Maya', preview: false, state: createOwnerState() });
   assert.match(lost.error, /couldn't confirm whether anything changed/);
   assert.doesNotMatch(lost.error, /try again|failed/i);
+});
+
+test('A member summary names the exact player, so shared names are not ambiguous', () => {
+  const kidId = '11111111-1111-4111-8111-111111111111';
+  const question = summaryQuestion('Harry Singh', kidId);
+  assert.match(question, new RegExp(`kidId ${kidId}`));
+  assert.match(question, /Read only/);
+  assert.doesNotMatch(summaryQuestion('Jordan Ellis'), /kidId/);
+  const profile = fs.readFileSync(path.join(repo, 'src/screens/Owner/MemberProfileScreen.tsx'), 'utf8');
+  assert.match(profile, /kidId: lead \? null : member\.kidId/);
 });
 
 test('Save lead validates phone and posts to the CRM endpoint', () => {

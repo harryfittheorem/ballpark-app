@@ -30,10 +30,6 @@ export const SPORT_OPTIONS = [
   { value: 'both', label: 'Both' },
 ] as const;
 
-export const AGE_GROUP_OPTIONS = [
-  '7U', '8U', '9U', '10U', '11U', '12U', '13U', '14U', '15U', '16U', '17U', '18U', 'College', 'Adult',
-] as const;
-
 /**
  * Resolve the primary member status badge with exact web admin parity:
  * Active, At Risk, Paused, Pending Enrollment, Payment Overdue, Cancelled.
@@ -350,5 +346,21 @@ export function detailFromPreviewMember(member: MemberProfile): MemberDetailData
     daysSinceLastMeasurement: 7,
     bestPeakEv: 75.8,
     bestDistanceFt: 238,
+  };
+}
+
+/** The web member page's EV Performance card: same values and unit label. Null hides the section. */
+export function evPerformance(detail: Pick<MemberDetailData, 'measurements' | 'measurementCount'>) {
+  const { measurements, measurementCount } = detail;
+  if (!measurements?.length) return null;
+  const latest = measurements[0].averageEv;
+  const best = measurements.reduce<number | null>(
+    (top, row) => (row.peakEv != null && (top == null || row.peakEv > top) ? row.peakEv : top),
+    null,
+  );
+  return {
+    averageEv: latest != null ? `${latest} mph` : '—',
+    bestPeakEv: best != null ? `${best} mph` : '—',
+    sessions: measurementCount,
   };
 }

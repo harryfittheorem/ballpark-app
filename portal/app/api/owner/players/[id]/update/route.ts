@@ -13,6 +13,8 @@ import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { checkMemberEmailAvailability } from '@/lib/memberEmailValidation';
 import {
+  AGE_GROUP_OPTIONS,
+  INVALID_AGE_GROUP_ERROR,
   deriveAgeGroupFromBirthday,
   validateAthleteBirthday,
   validateAthleteSport,
@@ -23,6 +25,12 @@ export const dynamic = 'force-dynamic';
 
 function clientErr(status: number, message: string, field?: string) {
   return NextResponse.json(field ? { error: message, field } : { error: message }, { status });
+}
+
+/** Database text stays in the server log; staff get a plain sentence. */
+function saveFailed(part: string, error: { message: string }, message: string) {
+  console.error(`[owner/players/update] ${part}:`, error.message);
+  return clientErr(500, message);
 }
 
 async function onPATCH(
@@ -91,13 +99,14 @@ async function onPATCH(
   }
   if (body.parent_last_name !== undefined) {
     if (body.parent_last_name === null) {
-      familyUpdate.parent_last_name = null;
+      // families.parent_last_name is NOT NULL, so a cleared name is stored empty.
+      familyUpdate.parent_last_name = '';
     } else if (typeof body.parent_last_name === 'string') {
       const trimmed = body.parent_last_name.trim();
       if (trimmed.length > 100) {
         return clientErr(422, 'Parent last name must be 100 characters or fewer.', 'parent_last_name');
       }
-      familyUpdate.parent_last_name = trimmed || null;
+      familyUpdate.parent_last_name = trimmed;
     } else {
       return clientErr(422, 'Invalid parent last name.', 'parent_last_name');
     }
@@ -167,9 +176,13 @@ async function onPATCH(
     if (body.age_group === null) {
       kidUpdate.age_group = null;
     } else if (typeof body.age_group === 'string') {
-      kidUpdate.age_group = body.age_group.trim() || null;
+      const group = body.age_group.trim();
+      if (group && !(AGE_GROUP_OPTIONS as readonly string[]).includes(group)) {
+        return clientErr(422, INVALID_AGE_GROUP_ERROR, 'age_group');
+      }
+      kidUpdate.age_group = group || null;
     } else {
-      return clientErr(422, 'Invalid age group.', 'age_group');
+      return clientErr(422, INVALID_AGE_GROUP_ERROR, 'age_group');
     }
   } else if (parsedBirthdayValue) {
     const derived = deriveAgeGroupFromBirthday(parsedBirthdayValue);
@@ -183,7 +196,7 @@ async function onPATCH(
       .update(familyUpdate)
       .eq('id', kid.family_id)
       .eq('tenant_id', tenantId);
-    if (famErr) return clientErr(500, `Failed to update contact info: ${famErr.message}`);
+    if (famErr) return saveFailed('contact', famErr, 'The contact details could not be saved. Nothing was changed. Please try again.');
   }
 
   if (Object.keys(kidUpdate).length > 0) {
@@ -192,7 +205,11 @@ async function onPATCH(
       .update(kidUpdate)
       .eq('id', kid.id)
       .eq('family_id', kid.family_id);
-    if (updateKidErr) return clientErr(500, `Failed to update athlete info: ${updateKidErr.message}`);
+    if (updateKidErr) {
+      return saveFailed('athlete', updateKidErr, Object.keys(familyUpdate).length > 0
+        ? 'The contact details were saved, but the athlete details could not be saved. Please try again.'
+        : 'The athlete details could not be saved. Please try again.');
+    }
   }
 
   return NextResponse.json({

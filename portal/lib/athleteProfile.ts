@@ -14,6 +14,7 @@ const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 export const FUTURE_BIRTHDAY_ERROR = 'Birthday cannot be in the future.';
 export const INVALID_BIRTHDAY_ERROR = 'Please enter a valid birthday.';
 export const INVALID_SPORT_ERROR = 'Please select a valid sport.';
+export const INVALID_AGE_GROUP_ERROR = 'Please choose an age group: 8U, 10U, 12U, 14U, HS or College.';
 
 /** Return today's date in YYYY-MM-DD using local calendar components. */
 export function getTodayIsoDate(referenceDate: Date = new Date()): string {

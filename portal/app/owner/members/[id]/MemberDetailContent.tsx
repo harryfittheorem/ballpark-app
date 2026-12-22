@@ -822,7 +822,7 @@ function PauseSection({ member, scheduled = false }: { member: MemberDetail; sch
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 12, color: brand.textMuted }}>Auto-resumes</span>
             <span style={{ fontSize: 12, fontWeight: 700, color: brand.text }}>
-              {pauseEnd ? formatDateShort(pauseEnd) : 'Not set'}
+              {pauseEnd ? formatDateShort(pauseEnd) : 'Not scheduled'}
             </span>
           </div>
           {member.sessionsRemaining != null && (
@@ -836,7 +836,9 @@ function PauseSection({ member, scheduled = false }: { member: MemberDetail; sch
           <div style={{ fontSize: 12, color: brand.textMuted, marginTop: 4, fontStyle: 'italic' }}>
             {scheduled
               ? 'The membership stays active, with normal access and billing, until the pause starts.'
-              : 'No billing charges until the resume date.'}
+              : pauseEnd
+                ? 'No billing charges until the resume date.'
+                : 'No billing charges while paused. It stays paused until someone resumes it.'}
           </div>
         </div>
 
@@ -863,7 +865,7 @@ function PauseSection({ member, scheduled = false }: { member: MemberDetail; sch
           }}
         >
           <PlayCircle size={14} />
-          {scheduled ? (resuming ? 'Cancelling…' : 'Cancel Scheduled Pause') : (resuming ? 'Resuming…' : 'Resume Early')}
+          {scheduled ? (resuming ? 'Cancelling…' : 'Cancel Scheduled Pause') : (resuming ? 'Resuming…' : pauseEnd ? 'Resume Early' : 'Resume Membership')}
         </button>
       </OCard>
       <ConfirmDialog
@@ -876,7 +878,7 @@ function PauseSection({ member, scheduled = false }: { member: MemberDetail; sch
             ? 'The membership stays active and billing continues as normal.'
             : 'Billing will restart on the next billing date.'
         }
-        confirmLabel={scheduled ? 'Cancel Scheduled Pause' : 'Resume Early'}
+        confirmLabel={scheduled ? 'Cancel Scheduled Pause' : pauseEnd ? 'Resume Early' : 'Resume Membership'}
         loading={resuming}
       />
     </div>
@@ -4568,7 +4570,8 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
           </div>
 
           {/* Pause window (Task #240) */}
-          {!demo && (m as MemberDetail).subscriptionStatus === 'paused' && (m as MemberDetail).pauseEnd && (
+          {/* A pause with no end date never resumes by itself, so it needs the button too. */}
+          {!demo && (m.status === 'paused' || (m as MemberDetail).subscriptionStatus === 'paused') && (
             <PauseSection member={m as MemberDetail} />
           )}
 

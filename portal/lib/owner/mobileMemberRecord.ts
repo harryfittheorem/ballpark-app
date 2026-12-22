@@ -137,6 +137,30 @@ export async function loadPlayerRecord(input: {
   };
 }
 
+const TIMELINE_CATEGORY_LABELS: Record<string, string> = {
+  payment: 'Payment', membership: 'Membership', communication: 'Message', call: 'Call',
+  appointment: 'Appointment', stage: 'Pipeline', workflow: 'Workflow',
+};
+
+/** The web Activity Timeline rows of MemberDetailContent, including its pause-history wording. */
+export function activityTimeline(detail: MemberDetail) {
+  const pauses = new Map((detail.adminEvents ?? [])
+    .filter((event) => event.eventType === 'pause')
+    .map((event) => [`mem:admin:${event.id}`, { ...pauseHistory(event), by: event.createdBy }]));
+  return (detail.timeline ?? []).map((event) => {
+    const history = pauses.get(event.id);
+    return {
+      id: event.id,
+      kind: event.kind,
+      categoryLabel: TIMELINE_CATEGORY_LABELS[event.category ?? event.kind] ?? 'Session',
+      title: history?.title ?? event.title,
+      subtitle: history ? `${history.detail} · By ${history.by}` : event.subtitle,
+      dateLabel: event.dateLabel,
+      status: event.status,
+    };
+  });
+}
+
 /** The membership panels of MemberDetailContent that need server-side rules. */
 export function membershipPanels(detail: MemberDetail) {
   const events = detail.adminEvents ?? [];
@@ -175,6 +199,7 @@ export function membershipPanels(detail: MemberDetail) {
       };
     }),
     messageHistory: detail.messageHistory ?? [],
+    activityTimeline: activityTimeline(detail),
     reviewAsked: detail.reviewAsked,
     reviewLeft: detail.reviewLeft,
     referralAsked: detail.referralAsked,

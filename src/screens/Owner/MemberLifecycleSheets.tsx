@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { AGE_GROUP_OPTIONS } from '@/owner/athleteProfile';
 import {
-  AGE_GROUP_OPTIONS,
   PAUSE_REASONS,
   RENEWAL_PRESET_MONTHS,
   SPORT_OPTIONS,
