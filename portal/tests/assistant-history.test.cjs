@@ -223,7 +223,7 @@ test('connection lists say Never expires for active and revoked connections, and
   const {AppRouterContext}=require('next/dist/shared/lib/app-router-context.shared-runtime');
   const {ConnectedAgents}=require('@/components/agents/ConnectedAgents');
   const c=(id,expiresAt,revoked)=>({id,label:id,client:'c',email:'e',effectiveRole:'owner',locationNames:['Plano'],readOnly:true,createdAt:'2026-12-01T12:00:00Z',lastUsedAt:null,expiresAt,revoked,canManage:true});
-  const show=list=>renderToStaticMarkup(React.createElement(AppRouterContext.Provider,{value:{}},React.createElement(ConnectedAgents,{data:{actor:{effectiveRole:'owner',allowedLocations:[{id:'a',name:'Plano'}]},permittedGroups:['read'],myConnections:list,managedConnections:[],operations:[]}})));
+  const show=list=>renderToStaticMarkup(React.createElement(AppRouterContext.Provider,{value:{}},React.createElement(ConnectedAgents,{data:{actor:{effectiveRole:'owner',allowedLocations:[{id:'a',name:'Plano'}]},permittedGroups:['read'],myConnections:list,managedConnections:[],teamConnections:[],teamRoles:null,operations:[]}})));
   for(const revoked of [false,true]){
     const never=show([c('one',null,revoked)]);
     assert.match(never,/Never expires/);assert.doesNotMatch(never,/expires never|Expires never/);
@@ -301,9 +301,9 @@ test('connector UI: five role views, locked scope, team audit, create and hide a
   for(const role of ['super_admin','owner','admin','staff','instructor']){
     const manager=!['staff','instructor'].includes(role),hq=role==='super_admin';
     const actor={effectiveRole:role,allowedLocations:[{id:'a',name:'Plano'}],allLocations:hq,manager};
-    const data={actor,permittedGroups:manager?['read','payments']:['read'],myConnections:[],managedConnections:[],operations:[{id:'1',effective_role:role,connection:'Ask or jump',status:'blocked',command:'transaction_refund',covered_location_ids:['a']}]};
+    const data={actor,permittedGroups:manager?['read','payments']:['read'],myConnections:[],managedConnections:[],teamConnections:[],teamRoles:hq?{owner:['read','payments'],admin:['read','payments'],staff:['read','scheduling'],super_admin:['read']}:null,operations:[{id:'1',effective_role:role,connection:'Ask or jump',status:'blocked',command:'transaction_refund',covered_location_ids:['a']}]};
     await act(()=>root.render(React.createElement(AppRouterContext.Provider,{value:{refresh(){}}},React.createElement(ConnectedAgents,{key:role,data}))));
-    assert.equal(!!button(hq?'All Users / All Locations':'Team Tokens'),manager);
+    assert.equal(!!button('Team Tokens'),manager);
     const locked=document.querySelector('fieldset input:disabled');assert.ok(locked.checked);
     assert.deepEqual([...document.querySelectorAll('option')].map(el=>el.value),['7','30','90','never']);
     const life=document.querySelector('select');assert.equal(life.value,'30');
@@ -323,4 +323,64 @@ test('connector UI: five role views, locked scope, team audit, create and hide a
     await act(()=>{status.value='succeeded';status.dispatchEvent(new window.Event('change',{bubbles:true}))});
     assert.doesNotMatch(document.body.textContent,/transaction_refund/);
   }
+});
+
+test('team token storage: re-runnable, existing connections stay empty, only supported roles with named locations',t=>{
+  const sql=isolated(t);sql(scopeMigration);
+  const user=randomUUID(),client=randomUUID(),site=randomUUID();
+  sql(`insert into auth.users values('${user}','{}');insert into agent_clients(id,client_name,redirect_uris) values('${client}','x','{}')`);
+  const add=(columns,values)=>sql(`insert into agent_grants(client_id,user_id,label,expires_at${columns}) values('${client}','${user}','x',now()+interval '1 day'${values})`);
+  add('','');
+  const team=fs.readFileSync(path.join(__dirname,'../../supabase/migrations/20270114000000_agent_team_tokens.sql'),'utf8');
+  sql(team);sql(team);
+  assert.equal(sql('select count(*) from agent_grants where team_role is null'),'1');
+  add('','');
+  for(const role of ['owner','admin','staff','super_admin'])add(',team_role,location_ids',`,'${role}',array['${site}']::uuid[]`);
+  for(const role of ['instructor','coach','root',''])assert.throws(()=>add(',team_role,location_ids',`,'${role}',array['${site}']::uuid[]`),/team_role_check/);
+  for(const none of ['null',"'{}'::uuid[]"])assert.throws(()=>add(',team_role,location_ids',`,'owner',${none}`),/team_locations_check/);
+});
+
+test('team token form: role required, permissions reset with the role, one-time copy and manual fallback',async t=>{
+  const {JSDOM}=require('jsdom');
+  const dom=new JSDOM('<div id="root"></div>',{pretendToBeVisual:true,url:'https://club.example'});
+  const {window}=dom;
+  Object.assign(global,{window,document:window.document,IS_REACT_ACT_ENVIRONMENT:true});
+  const React=require('react'),{act}=React;
+  const {createRoot}=require('react-dom/client');
+  const {AppRouterContext}=require('next/dist/shared/lib/app-router-context.shared-runtime');
+  const {ConnectedAgents}=require('@/components/agents/ConnectedAgents');
+  const root=createRoot(document.querySelector('#root'));
+  t.after(async()=>{await act(()=>root.unmount());dom.window.close();});
+  const button=label=>[...document.querySelectorAll('button')].find(b=>b.textContent===label);
+  const box=text=>[...document.querySelectorAll('label')].find(l=>l.textContent.includes(text))?.querySelector('input');
+  const set=(el,value,type)=>act(()=>{Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,value);el.dispatchEvent(new window.Event(type,{bubbles:true}))});
+  let sent;
+  global.fetch=async(_,opts)=>{sent=JSON.parse(opts.body);return Response.json({accessToken:'cha_fixture',label:sent.label,locationNames:['Plano'],expiresAt:'2027-01-20T12:00:00Z',mcpUrl:'https://club.example/api/mcp'})};
+  let copied=[];
+  Object.defineProperty(global,'navigator',{configurable:true,value:{clipboard:{writeText:async text=>{copied.push(text)}}}});
+  const row={id:'t1',userId:'u',email:'issuer@example.test',teamRole:'staff',issuerActive:true,effectiveRole:'staff',canManage:true,client:'x',label:'Desk',locationNames:['Plano'],capabilityGroups:['read'],createdAt:null,lastUsedAt:null,expiresAt:null};
+  const data={actor:{effectiveRole:'super_admin',allowedLocations:[{id:'a',name:'Plano',tenantName:'IH'},{id:'b',name:'Frisco',tenantName:'IH'}],allLocations:true,manager:true},permittedGroups:['read'],
+    teamRoles:{owner:['read','payments'],admin:['read','payments'],staff:['read','scheduling'],super_admin:['read']},myConnections:[],teamConnections:[row],managedConnections:[{...row,id:'p1',label:'Grok',teamRole:null,effectiveRole:'admin',email:'peer@example.test'}],operations:[]};
+  await act(()=>root.render(React.createElement(AppRouterContext.Provider,{value:{refresh(){}}},React.createElement(ConnectedAgents,{data}))));
+  assert.doesNotMatch(document.body.textContent,/Desk/);
+  await act(()=>button('Team Tokens').click());
+  assert.match(document.body.textContent,/Front desk · issued by issuer@example\.test/);assert.match(document.body.textContent,/Personal connections.*Grok.*peer@example\.test · admin/);
+  const role=document.querySelector('select');
+  assert.equal(role.value,'');assert.ok(button('Create team token').disabled);assert.equal(box('payments'),undefined);
+  await set(document.querySelector('input:not([type=checkbox])'),'Plano desk – Sarah','input');
+  await act(()=>box('Plano').click());
+  await set(role,'owner','change');await act(()=>box('payments').click());
+  assert.ok(box('payments').checked&&!button('Create team token').disabled);
+  await set(role,'admin','change');assert.equal(box('payments').checked,false);assert.ok(button('Create team token').disabled);
+  await set(role,'staff','change');assert.equal(box('payments'),undefined);await act(()=>box('scheduling').click());
+  await act(async()=>button('Create team token').click());
+  assert.deepEqual(sent,{action:'create_header_token',team_role:'staff',label:'Plano desk – Sarah',location_ids:['a'],capability_groups:['scheduling'],read_only:false,max_amount:null,expires_days:30});
+  assert.match(document.body.textContent,/cannot be shown again/);
+  await act(async()=>button('Copy token').click());await act(async()=>button('Copy setup instructions').click());
+  assert.equal(copied[0],'cha_fixture');
+  for(const part of ['Plano desk – Sarah','https://club.example/api/mcp','Authorization: Bearer cha_fixture','Role: Front desk','Locations: Plano','Expires: January 20, 2027','Anyone holding this token'])assert.ok(copied[1].includes(part),part);
+  global.navigator.clipboard=undefined;
+  await act(async()=>button('Copy setup instructions').click());
+  assert.equal(document.querySelector('textarea').value,copied[1]);
+  await act(()=>button('Done').click());assert.doesNotMatch(document.body.textContent,/cha_fixture/);
 });

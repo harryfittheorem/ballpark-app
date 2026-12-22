@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/serviceClient';
 import type { AppRole } from '@/lib/auth';
 import { assertReachable } from './unavailable';
 import type { ActiveGrant } from './grants';
+import { isTeamRole, type TeamRole } from './scopes';
 
 export type EffectiveRole = 'super_admin' | 'owner' | 'admin' | 'staff' | 'instructor';
 export type Site = { id: string; name: string; tenantId: string; tenantName: string };
@@ -40,6 +41,53 @@ export async function liveAccess(userId: string): Promise<Live> {
     throw new AssistantAccessError(403, 'Current staff access could not be verified.');
   return data;
 }
+type Acting = {
+  userId: string;
+  userClient: SupabaseClient;
+  email: string | null;
+  coachId: string | null;
+  tenantId: string | null;
+  role: 'hq' | 'owner' | 'admin' | 'coach';
+  isStaff: boolean;
+  effectiveRole: EffectiveRole;
+  allowedLocations: Site[];
+  effectiveLocationIds: string[];
+  network: boolean;
+  tenantWide: boolean;
+  grant?: ActiveGrant;
+};
+/**
+ * A shared team token acts as its own role at its own locations. The issuer is
+ * already verified as an active superadmin. It is never network-wide or
+ * business-wide, carries no coach identity and never exposes the issuer's email.
+ */
+export function teamContext(
+  userId: string,
+  userClient: SupabaseClient,
+  teamRole: TeamRole,
+  locations: Site[],
+  grant: ActiveGrant,
+): Acting {
+  if (!locations.length)
+    throw new AssistantAccessError(403, 'This token has no active authorized locations.', 'location_scope_denied');
+  const tenants = new Set(locations.map((l) => l.tenantId));
+  return {
+    userId,
+    userClient,
+    email: null,
+    coachId: null,
+    // Across businesses each call is still run one location, so one business, at a time.
+    tenantId: teamRole !== 'super_admin' && tenants.size === 1 ? locations[0].tenantId : null,
+    role: teamRole === 'super_admin' ? 'hq' : teamRole === 'staff' ? 'coach' : teamRole,
+    isStaff: teamRole === 'staff',
+    effectiveRole: teamRole,
+    allowedLocations: locations,
+    effectiveLocationIds: locations.map((l) => l.id).sort(),
+    network: false,
+    tenantWide: false,
+    grant,
+  };
+}
 export function resolveAccessContext(
   userId: string,
   userClient: SupabaseClient,
@@ -48,7 +96,25 @@ export function resolveAccessContext(
   live: Live,
   grant?: ActiveGrant,
   selection?: string,
-) {
+): Acting {
+  if (grant && grant.teamRole != null) {
+    const { teamRole } = grant;
+    if (
+      !isTeamRole(teamRole) ||
+      role !== 'super_admin' ||
+      live.effectiveRole !== 'super_admin' ||
+      grant.userId !== userId ||
+      !grant.locationIds?.length
+    )
+      throw new AssistantAccessError(403, 'This team token is no longer valid. Ask HQ for a new one.');
+    return teamContext(
+      userId,
+      userClient,
+      teamRole,
+      live.locations.filter((s) => grant.locationIds!.includes(s.id) && (!selection || selection === s.id)),
+      grant,
+    );
+  }
   const { effectiveRole, tenantId, coachId, email } = live;
   const expected = effectiveRole === 'instructor' || effectiveRole === 'staff' ? 'coach' : effectiveRole;
   if (

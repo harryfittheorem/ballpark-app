@@ -66,6 +66,15 @@ export function mcpResource(origin: string): string {
   return `${origin.replace(/\/$/, '')}/api/mcp`;
 }
 
+/**
+ * Team tokens carry their own audience. Portal versions that predate role
+ * limits compare the plain audience, so they refuse these tokens instead of
+ * running them with the issuing superadmin's full authority.
+ */
+export function teamAudience(origin: string): string {
+  return `${mcpResource(origin)}#team`;
+}
+
 /** Deterministic JSON (sorted keys) so equal requests hash equally. */
 export function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;

@@ -13,6 +13,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/serviceClient";
 import { readAppRole, readTenantId } from "@/lib/auth";
+import { teamScope } from "@/lib/agent/requestScope";
 
 async function requireAdmin() {
   const supabase = await createClient();
@@ -62,7 +63,10 @@ export const toggleCageRental = ownerAction({ redirectTo: '/admin/settings' }, a
 
   // Admin users may only toggle cage rental for locations assigned to them.
   if (role === "admin") {
-    const { data: staffLoc } = await supabase
+    const team = teamScope();
+    const { data: staffLoc } = team
+      ? { data: team.effectiveLocationIds.includes(locationId) }
+      : await supabase
       .from("staff_locations")
       .select("location_id")
       .eq("user_id", userId)

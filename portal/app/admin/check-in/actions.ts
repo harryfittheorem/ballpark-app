@@ -1,7 +1,8 @@
 'use server';
 import { activeOwnerScope } from '@/lib/owner/scopeStore';
 import { ownerAction } from '@/lib/owner/scope';
-import { execution } from '@/lib/agent/requestScope';
+import { execution, teamScope } from '@/lib/agent/requestScope';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
 
 import { schedulingActor } from '@/lib/scheduling';
 import type { CheckInBooking } from './CheckInBoard';
@@ -20,9 +21,12 @@ const ATTENDANCE_MESSAGES: Record<string, string> = {
 
 async function callAttendance(bookingId: string, action: string, actualCoachId?: string, reason?: string): Promise<CheckInRpcResult> {
   try {
-    const { client, tenantId } = await schedulingActor();
+    const { client, tenantId, role } = await schedulingActor();
+    // The database decides this from the login; for a team token the login is the issuer's.
+    if (action === 'correct' && role === 'coach') return { ok: false, message: ATTENDANCE_MESSAGES.PERMISSION_DENIED };
     if (action === 'checkin') {
-      const { data: booking, error } = await client.from('bookings').select('scheduled_start')
+      // Superadmins have no bookings read rule, so a team token reads with the server key, limited to its locations.
+      const { data: booking, error } = await (teamScope() ? createServiceClient() : client).from('bookings').select('scheduled_start')
         .eq('tenant_id', tenantId).eq('id', bookingId).maybeSingle();
       const start = Date.parse(booking?.scheduled_start ?? '');
       if (error || !Number.isFinite(start)) return { ok: false, message: 'Cannot verify the session start time.' };
@@ -46,7 +50,10 @@ export const fetchCheckInRoster = ownerAction({}, async function fetchCheckInRos
   const { data, error } = await client.rpc('get_staff_checkin_roster', { p_start: start, p_end: end });
   if (error) throw error;
   const scope=execution.getStore();
-  if(scope)return (data??[]).filter((row:{location_id:string})=>scope.ctx.effectiveLocationIds.includes(row.location_id));
+  if(scope){
+    const rows=(data??[]).filter((row:{location_id:string})=>scope.ctx.effectiveLocationIds.includes(row.location_id));
+    return teamScope()?.isStaff?rows.map((row:object)=>({...row,can_correct_instructor:false})):rows;
+  }
   // The roster function answers for the whole business.
   const owner=activeOwnerScope();
   if(owner)return (data??[]).filter((row:{location_id:string})=>owner.ids.includes(row.location_id));

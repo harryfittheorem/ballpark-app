@@ -34,6 +34,15 @@ Not exercised, by choice:
 
 Dev data left behind: two retired UAT workflows at Frisco Academy, plus revoked UAT connections. Two cancelled UAT bookings remain in the booking history.
 
+### Team tokens, 2026-12-22
+
+- `20270114000000_agent_team_tokens.sql` was applied to the shared project `exjcwvvglthnxerzpukw` with the owner's approval, by running that file only. It is not in the migration history; running it again is safe. The 49 existing connections were unchanged.
+- **Do not send a team token for the published address until this version is published there.** The older version refuses them.
+- `20270110000000_agent_never_expiring_connections.sql` is still not applied there, so **Never** fails for every token until it is.
+- Preview checks with the `mcp.*@ballpark.test` accounts: Owner and Admin tokens listed the same tools as the real Plano accounts (154 and 117). Front desk listed 25 of 28, without the three coach tools. All argument-free reads and 24 further calls per role returned the same data, apart from timestamps and field order. Frisco and HQ tools were refused. Real accounts were refused team token creation.
+- Booking, check-in and undo were run at database level as the issuer and as real front desk staff, in a rolled-back transaction, with the same results.
+- Not exercised: charges, emails, texts and CRM writes. All test tokens were revoked.
+
 ## Known limitations
 
 - **No Slack adapter.** Slack works only through a third-party agent runtime acting as an MCP client.

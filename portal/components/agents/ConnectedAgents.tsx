@@ -10,7 +10,8 @@ import { Input } from '@/components/ui/Input';
 import { Notice, StaffSection } from '@/components/staff/StaffUI';
 
 import type { Dashboard } from '@/lib/agent/connectors';
-import { CAPABILITY_GROUPS } from '@/lib/agent/scopes';
+import { CAPABILITY_GROUPS, TEAM_ROLE_NAME, isTeamRole } from '@/lib/agent/scopes';
+import { TeamTokenForm } from './TeamTokenForm';
 const when = (iso: string | null) =>
   iso
     ? new Date(iso).toLocaleString('en-US', {
@@ -32,6 +33,14 @@ const STATUS: Record<string, string> = {
   queued: 'Queued',
 };
 
+type Connection = Dashboard['myConnections'][number];
+const roleName = (role: string | null | undefined) => (isTeamRole(role) ? TEAM_ROLE_NAME[role] : (role ?? 'Inactive'));
+/** A team token is described by its own role, never by the role of the person who issued it. */
+const holder = (c: Connection) =>
+  c.teamRole
+    ? `${roleName(c.teamRole)} · issued by ${c.issuerActive ? c.email : 'someone who is no longer a super admin'}`
+    : `${c.email} · ${c.effectiveRole ?? 'Inactive'}`;
+
 export function ConnectedAgents({ data }: { data: Dashboard }) {
   const { actor, permittedGroups } = data;
   const [tab, setTab] = useState('My Tokens');
@@ -42,22 +51,25 @@ export function ConnectedAgents({ data }: { data: Dashboard }) {
   const [ceiling, setCeiling] = useState('');
   const [location, setLocation] = useState('');
   const [status, setStatus] = useState('');
-  const connections = tab === 'My Tokens' ? data.myConnections : data.managedConnections;
   const operations = data.operations.filter(
     (o) => (!location || o.covered_location_ids?.includes(location)) && (!status || status === o.status),
   );
   const tabs = [
     'My Tokens',
-    ...(actor.manager ? [actor.allLocations ? 'All Users / All Locations' : 'Team Tokens'] : []),
+    ...(actor.manager ? ['Team Tokens'] : []),
     'Audit Log',
   ];
   const router = useRouter();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const act = async (grantId: string, action: 'stop' | 'resume' | 'revoke') => {
+  const act = async (grantId: string, action: 'stop' | 'resume' | 'revoke', team = false) => {
     if (
       action === 'revoke' &&
-      !window.confirm('Disconnect this agent? It will need to be connected again to act for you.')
+      !window.confirm(
+        team
+          ? 'Revoke this team token? It stops working straight away and cannot be turned back on.'
+          : 'Disconnect this agent? It will need to be connected again to act for you.',
+      )
     )
       return;
     setCreated(null);
@@ -114,47 +126,22 @@ export function ConnectedAgents({ data }: { data: Dashboard }) {
       setBusy('');
     }
   };
-  const active = connections.filter((c) => !c.revoked);
-  const past = connections.filter((c) => c.revoked);
-  return (
-    <div className="grid gap-6">
-      <Card padding="md">
-        <div className="flex flex-wrap gap-2 items-center">
-          <strong>{actor.email}</strong>
-          <span className="rounded-full border px-3 py-1 text-sm capitalize">
-            {actor.effectiveRole.replace('_', ' ')}
-          </span>
-          {actor.allLocations
-            ? 'All Locations'
-            : actor.allowedLocations.map((l) => (
-                <span className="rounded-full border px-3 py-1 text-sm" key={l.id}>
-                  {l.name}
-                </span>
-              ))}
-        </div>
-      </Card>
-      <div className="flex gap-2 flex-wrap">
-        {tabs.map((t) => (
-          <Button
-            key={t}
-            variant={tab === t ? 'primary' : 'secondary'}
-            onClick={() => {
-              setTab(t);
-              setCreated(null);
-            }}
-          >
-            {t}
-          </Button>
-        ))}
-      </div>
-      {error && <Notice tone="danger">{error}</Notice>}
-      {tab !== 'Audit Log' && (
+  const list = (items: Connection[], title: string, revokedTitle = 'Revoked') => {
+    const active = items.filter((c) => !c.revoked);
+    const past = items.filter((c) => c.revoked);
+    return (
         <>
-          <StaffSection title="Active connections" count={active.length}>
+          <StaffSection title={title} count={active.length}>
             {active.length === 0 ? (
-              <EmptyState icon={<Bot size={20} />} title="No agents connected">
-                Add Clubhouse as an MCP server in your agent (Grok, a Slack bot or another MCP client). You
-                will be asked to sign in and approve it once.
+              <EmptyState
+                icon={<Bot size={20} />}
+                title={items === data.teamConnections ? 'No team tokens' : 'No agents connected'}
+              >
+                {items === data.teamConnections
+                  ? 'Create one above to give someone access.'
+                  : data.teamRoles && items === data.managedConnections
+                    ? 'Nobody else has connected an agent.'
+                    : 'Add Clubhouse as an MCP server in your agent (Grok, a Slack bot or another MCP client). You will be asked to sign in and approve it once.'}
               </EmptyState>
             ) : (
               <div className="grid gap-3">
@@ -163,15 +150,21 @@ export function ConnectedAgents({ data }: { data: Dashboard }) {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="font-semibold">
-                          {c.label} <span className="opacity-60 font-normal">· {c.client}</span>
+                          {c.label}
+                          {!c.teamRole && <span className="opacity-60 font-normal"> · {c.client}</span>}
                         </div>
                         <div className="text-sm opacity-75 mt-1">
-                          {c.email} · {c.effectiveRole ?? 'Inactive'} ·{' '}
+                          {holder(c)} ·{' '}
                           {c.locationNames.join(', ') || 'No active locations'} · {c.tokenPrefix || '—'} ·{' '}
-                          {c.readOnly ? 'Read-only' : (c.capabilityGroups?.join(', ') ?? 'Full access')} ·
-                          connected {when(c.createdAt)} · last used {when(c.lastUsedAt)} ·{' '}
+                          {c.readOnly ? 'Read-only' : (c.capabilityGroups?.join(', ') ?? 'Full access')} ·{' '}
+                          {c.teamRole ? 'created' : 'connected'} {when(c.createdAt)} · last used {when(c.lastUsedAt)} ·{' '}
                           {expiry(c.expiresAt)}
                         </div>
+                        {c.teamRole && !c.issuerActive && (
+                          <div className="mt-2">
+                            <Notice tone="warning">Not working. The person who issued it is no longer a super admin.</Notice>
+                          </div>
+                        )}
                         {c.stopped && (
                           <div className="mt-2">
                             <Notice tone="warning">
@@ -208,7 +201,7 @@ export function ConnectedAgents({ data }: { data: Dashboard }) {
                             variant="danger"
                             icon={<Unplug size={14} />}
                             loading={busy === c.id + 'revoke'}
-                            onClick={() => act(c.id, 'revoke')}
+                            onClick={() => act(c.id, 'revoke', !!c.teamRole)}
                           >
                             Revoke
                           </Button>
@@ -221,20 +214,66 @@ export function ConnectedAgents({ data }: { data: Dashboard }) {
             )}
           </StaffSection>
           {past.length > 0 && (
-            <StaffSection title="Revoked" count={past.length} muted>
+            <StaffSection title={revokedTitle} count={past.length} muted>
               <ul className="text-sm opacity-75 grid gap-1">
                 {past.map((c) => (
                   <li key={c.id}>
-                    {c.label} · {c.tokenPrefix} · {c.email} · {c.effectiveRole} · {c.locationNames.join(', ')}{' '}
+                    {c.label} · {c.tokenPrefix} · {holder(c)} · {c.locationNames.join(', ')}{' '}
                     · {c.readOnly ? 'Read-only' : (c.capabilityGroups?.join(', ') ?? 'Full')} · last used{' '}
-                    {when(c.lastUsedAt)} · {expiry(c.expiresAt)} · connected {when(c.createdAt)}
+                    {when(c.lastUsedAt)} · {expiry(c.expiresAt)} · {c.teamRole ? 'created' : 'connected'} {when(c.createdAt)}
                   </li>
                 ))}
               </ul>
             </StaffSection>
           )}
         </>
+    );
+  };
+  return (
+    <div className="grid gap-6">
+      <Card padding="md">
+        <div className="flex flex-wrap gap-2 items-center">
+          <strong>{actor.email}</strong>
+          <span className="rounded-full border px-3 py-1 text-sm capitalize">
+            {actor.effectiveRole.replace('_', ' ')}
+          </span>
+          {actor.allLocations
+            ? 'All Locations'
+            : actor.allowedLocations.map((l) => (
+                <span className="rounded-full border px-3 py-1 text-sm" key={l.id}>
+                  {l.name}
+                </span>
+              ))}
+        </div>
+      </Card>
+      <div className="flex gap-2 flex-wrap">
+        {tabs.map((t) => (
+          <Button
+            key={t}
+            variant={tab === t ? 'primary' : 'secondary'}
+            onClick={() => {
+              setTab(t);
+              setCreated(null);
+            }}
+          >
+            {t}
+          </Button>
+        ))}
+      </div>
+      {error && <Notice tone="danger">{error}</Notice>}
+      {tab === 'My Tokens' && list(data.myConnections, 'Active connections')}
+      {tab === 'Team Tokens' && data.teamRoles && (
+        <>
+          <TeamTokenForm
+            locations={actor.allowedLocations}
+            teamRoles={data.teamRoles}
+            onCreated={() => router.refresh()}
+          />
+          {list(data.teamConnections, 'Team tokens', 'Revoked team tokens')}
+          {list(data.managedConnections, 'Personal connections', 'Revoked personal connections')}
+        </>
       )}
+      {tab === 'Team Tokens' && !data.teamRoles && list(data.managedConnections, 'Active connections')}
       {tab === 'My Tokens' && (
         <StaffSection title="Create external connector token">
           <Card padding="md">
@@ -411,10 +450,11 @@ export function ConnectedAgents({ data }: { data: Dashboard }) {
                   <div className="flex flex-wrap justify-between gap-2 text-sm">
                     <div className="min-w-0">
                       <div className="font-medium">
-                        {o.command} · {o.actor} ({o.effective_role})
+                        {o.command} · {o.team ? (o.connection ?? 'Team token') : o.actor} (
+                        {o.team ? roleName(o.effective_role) : o.effective_role})
                       </div>
                       <div className="opacity-70">
-                        {o.connection ?? 'Agent'} · {o.token_prefix} · {o.source} ·{' '}
+                        {o.team ? `Team token issued by ${o.actor}` : (o.connection ?? 'Agent')} · {o.token_prefix} · {o.source} ·{' '}
                         {actor.allowedLocations
                           .filter((l) => o.covered_location_ids?.includes(l.id))
                           .map((l) => l.name)

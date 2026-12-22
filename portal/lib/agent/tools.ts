@@ -19,7 +19,7 @@ import {
   activationOutcome, cancelOperation, getOperation, listOperations, paymentRetryOutcome, resolveUncertain,
   type OperationRecord,
 } from './operations';
-import { CAPABILITY_GROUPS } from './scopes';
+import { CAPABILITY_GROUPS, TEAM_ROLE_NAME, isTeamRole } from './scopes';
 
 /**
  * Tools for an OAuth-delegated agent. Every write runs through the durable
@@ -136,9 +136,11 @@ export const AGENT_TOOLS: AgentTool[] = [
     inputSchema: { type: 'object', properties: {} },
     run: async d => ({
       effective_role:d.ctx.effectiveRole,allowed_location_ids:d.ctx.effectiveLocationIds,locations:d.ctx.allowedLocations,read_only:!!d.grant.readOnly,capability_groups:d.grant.capabilityGroups,
-      acting_for: { user_id: d.ctx.userId, email: d.ctx.email, current_role: d.ctx.role, location: d.ctx.tenantId },
+      acting_for: isTeamRole(d.grant.teamRole)
+        ? { team_token: d.grant.label, role: TEAM_ROLE_NAME[d.grant.teamRole], issued_by: 'Clubhouse HQ' }
+        : { user_id: d.ctx.userId, email: d.ctx.email, current_role: d.ctx.role, location: d.ctx.tenantId },
       agent: { client: d.grant.clientName, connection_label: d.grant.label, grant_id: d.grant.id },
-      access: d.grant.capabilityGroups ? d.grant.capabilityGroups.map(g => CAPABILITY_GROUPS[g]) : 'Full delegation: everything this person’s account can currently do',
+      access: d.grant.capabilityGroups ? d.grant.capabilityGroups.map(g => CAPABILITY_GROUPS[g]) : isTeamRole(d.grant.teamRole) ? `Everything the ${TEAM_ROLE_NAME[d.grant.teamRole]} role can do at these locations` : 'Full delegation: everything this person’s account can currently do',
       owner_limits: d.grant.limits, emergency_stopped: d.grant.stopped, expires_at: d.grant.expiresAt, never_expires: d.grant.expiresAt === null,
       approvals: 'Most changes run immediately. Critical ones (money, cancellations, bulk sends, deletions, prices) return confirmation_required first: get the person’s approval, then repeat the call with the same arguments plus confirmation_id. Report any approval conversation in approvalContext for the audit trail.',
     }),

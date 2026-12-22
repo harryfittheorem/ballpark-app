@@ -4,6 +4,7 @@ import { AssistantAccessError, liveAccess, outside } from './accessContext';
 import { guard, forbidden } from './locationGuard';
 import { auditFields, execution, type Execution } from './requestScope';
 import { networkTool } from './policy';
+import { isTeamRole } from './scopes';
 import { isExpired } from './tokens';
 import { AgentUnavailableError } from './unavailable';
 import type { ActiveGrant } from './grants';
@@ -43,10 +44,18 @@ export async function scopedExecution(
     if (!kind) forbidden();
     if (!ctx.effectiveLocationIds.length) outside();
     const live = await liveAccess(ctx.userId);
+    const team = grant?.teamRole ?? null;
+    // A team token needs its issuer to be a superadmin right now, and only ever runs as its own role.
     if (
-      live.effectiveRole !== ctx.effectiveRole ||
-      live.tenantId !== ctx.tenantId ||
-      live.coachId !== ctx.coachId
+      team === null
+        ? live.effectiveRole !== ctx.effectiveRole ||
+          live.tenantId !== ctx.tenantId ||
+          live.coachId !== ctx.coachId
+        : live.effectiveRole !== 'super_admin' ||
+          !isTeamRole(team) ||
+          team !== ctx.effectiveRole ||
+          ctx.network ||
+          ctx.tenantWide
     )
       forbidden();
     if (
@@ -57,11 +66,12 @@ export async function scopedExecution(
     if (grant) {
       const { data, error } = await createServiceClient()
         .from('agent_grants')
-        .select('revoked_at,stopped_at,expires_at,location_ids,read_only,capability_groups,limits')
+        .select('*')
         .eq('id', grant.id)
         .eq('user_id', ctx.userId)
         .maybeSingle();
       if (error) throw new AgentUnavailableError('connection_check', error.code);
+      if (data && ((data.team_role ?? null) !== team || (team && !data.location_ids?.length))) forbidden();
       if (
         data?.location_ids &&
         (ctx.network || ctx.effectiveLocationIds.some((id) => !data.location_ids.includes(id)))

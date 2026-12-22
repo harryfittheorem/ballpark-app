@@ -855,3 +855,193 @@ test('owner/admin omitted site: real query builders filter schedule, family and 
    for(const {q} of reads)assert.equal(q.get(column),`in.(${A.id})`);
  }
 });
+
+// ── Team tokens: a superadmin's shared token limited to a role and locations ──
+const {isTeamRole,TEAM_ROLES}=require('@/lib/agent/scopes');
+const {dashboard}=require('@/lib/agent/connectors');
+const execScope=require('@/lib/agent/requestScope');
+const COACH_ONLY=['get_my_sessions','coach_reply_parent','homework_assignment'];
+const HQ_LIVE={effectiveRole:'super_admin',tenantId:null,coachId:null,email:'issuer@example.test',tenantWide:false,locations:[A,B,C]};
+/** Signed in as an active superadmin; returns the real create route and MCP endpoint. */
+function hqSession(t){
+  const live={...HQ_LIVE};
+  db.client.rpc=async()=>({data:live.gone?null:live});
+  const from=db.client.from;
+  db.client.from=table=>{const q=from(table);q.range=()=>q;q.containedBy=()=>q;return q;};
+  const ctx=resolveAccessContext('user-1',db.client,'super_admin',null,live);
+  t.mock.method(contextLib,'assistantContextFromCookies',async()=>ctx);
+  session(t,ctx);
+  const {POST}=require('@/app/api/agents/tokens/route');
+  const post=async body=>{const r=await POST(new Request(ORIGIN+'/api/agents/tokens',{method:'POST',body:JSON.stringify(body)}));return {status:r.status,body:await r.json()}};
+  const create=(team_role,extra={})=>post({action:'create_header_token',team_role,label:'Plano desk – Sarah',location_ids:[A.id],expires_days:30,...extra});
+  return {ctx,live,post,create};
+}
+const toolCall=async(token,name,args={})=>{const r=await mcpPost(token,'tools/call',{name,arguments:args});return {status:r.status,...r.body.result?.structuredContent};};
+
+test('team tokens: each role lists exactly what a real account of that role lists at the same locations',async t=>{
+  const lists={};
+  for(const role of TEAM_ROLES)lists[role]=describeAgentTools(principal(role,[A],role==='super_admin'?[A.id]:null).ctx).map(x=>x.name);
+  const hq=hqSession(t);
+  for(const role of TEAM_ROLES){
+    const made=await hq.create(role);
+    assert.equal(made.status,200,JSON.stringify(made.body));
+    const names=(await mcpPost(made.body.accessToken)).body.result.tools.map(x=>x.name);
+    // Documented difference: a role label is not a coach account.
+    assert.deepEqual(names,lists[role].filter(n=>role!=='staff'||!COACH_ONLY.includes(n)),role);
+    assert.ok(!names.some(n=>tiers[4].includes(n)),role);
+    assert.equal(names.includes('get_revenue'),['owner','super_admin'].includes(role));
+    assert.equal(names.includes('crm_send_text'),role!=='staff');
+  }
+});
+
+test('team tokens: only an active superadmin can issue one, judged against the chosen role',async t=>{
+  for(const role of ['owner','admin','staff','instructor']){
+    const {ctx}=principal(role);
+    t.mock.method(contextLib,'assistantContextFromCookies',async()=>ctx);
+    const {POST}=require('@/app/api/agents/tokens/route');
+    for(const team_role of ['staff','owner','super_admin',null,'root']){
+      const before=db.tables.agent_grants.length;
+      const r=await POST(new Request(ORIGIN+'/api/agents/tokens',{method:'POST',body:JSON.stringify({action:'create_header_token',team_role,label:'x',location_ids:[A.id],read_only:true,expires_days:30})}));
+      assert.equal(r.status,403,`${role} asking for ${team_role}`);assert.equal(db.tables.agent_grants.length,before);
+    }
+    t.mock.restoreAll();
+  }
+  const hq=hqSession(t);
+  for(const bad of [{team_role:null},{team_role:''},{team_role:'instructor'},{team_role:'coach'},{team_role:['owner']},{location_ids:undefined},{location_ids:null},{location_ids:[]},{label:''},{label:'  '},{expires_days:31},
+    {capability_groups:['nope']},{capability_groups:[]}])assert.equal((await hq.create('owner',bad)).status,400,JSON.stringify(bad));
+  assert.equal((await hq.create('owner',{location_ids:[A.id,crypto.randomUUID()]})).status,403);
+  assert.equal((await hq.create('staff',{capability_groups:['payments']})).status,400);
+  assert.equal((await hq.create('staff',{max_amount:5})).status,400);
+  assert.equal((await hq.create('admin',{capability_groups:['payments'],max_amount:5})).status,200);
+  const made=await hq.create('admin',{location_ids:[A.id,B.id]});
+  assert.deepEqual([made.body.effectiveRole,made.body.label,made.body.locationNames],['admin','Plano desk – Sarah',['Plano','Dallas']]);
+  const row=db.tables.agent_grants.find(g=>g.id===made.body.grantId),token=db.tables.agent_tokens.find(x=>x.grant_id===row.id);
+  assert.deepEqual([row.team_role,row.role_at_creation,row.tenant_id,row.location_ids],['admin','super_admin',null,[A.id,B.id]]);
+  assert.ok(!JSON.stringify(db.tables).includes(made.body.accessToken));
+  // Portal versions without role limits compare this with the plain audience and refuse it.
+  assert.equal(token.audience,ORIGIN+'/api/mcp#team');assert.equal(made.body.mcpUrl,ORIGIN+'/api/mcp');
+});
+
+test('team tokens: direct calls stay inside the role and locations, and the issuer is never exposed',async t=>{
+  const hq=hqSession(t);
+  for(const role of TEAM_ROLES){
+    const {body}=await hq.create(role),token=body.accessToken;
+    const info=await toolCall(token,'connection_info');
+    assert.equal(info.effective_role,role);assert.deepEqual(info.allowed_location_ids,[A.id]);
+    assert.equal(info.acting_for.team_token,'Plano desk – Sarah');
+    assert.ok(!JSON.stringify(info).includes('issuer@example.test'));if(role!=='super_admin')assert.ok(!/super/i.test(JSON.stringify(info)));
+    for(const name of [...tiers[4],...(role==='super_admin'?[]:role==='owner'?[]:['get_revenue','transaction_refund']),...(role==='staff'?[...tiers[2].slice(0,5),...COACH_ONLY]:[])]){
+      const r=await toolCall(token,name);assert.equal(r.status,403,`${role} ${name}`);assert.equal(r.code,'forbidden');
+    }
+    for(const location of [B.id,C.id,crypto.randomUUID()])for(const key of ['location_id','locationId']){
+      const r=await toolCall(token,'checkin_roster',{[key]:location});assert.equal(r.code,'location_scope_denied',role);
+    }
+    const log=db.tables.agent_operations.filter(o=>o.grant_id===body.grantId);
+    assert.ok(log.length&&log.every(o=>o.effective_role===role&&o.client_label==='Plano desk – Sarah'&&o.covered_location_ids.every(id=>id===A.id)));
+    const init=await mcpPost(token,'initialize',{});assert.match(init.body.result.instructions,/shared Clubhouse team token named “Plano desk – Sarah”/);
+  }
+  assert.equal(calls.length,0);
+});
+
+test('team tokens: stop, revoke, forged roles and issuer loss take effect on the next request',async t=>{
+  const hq=hqSession(t);
+  const {body}=await hq.create('admin'),token=body.accessToken,row=db.tables.agent_grants.find(g=>g.id===body.grantId);
+  db.tables.agent_clients.forEach(c=>c.client_name??='x');row.agent_clients={client_name:'x'};row.agent_tokens=[];
+  const works=async()=>assert.equal((await mcpPost(token)).status,200);
+  const act=action=>hq.post({action,grant_id:body.grantId});
+  await works();
+  assert.equal((await act('stop')).status,200);assert.equal((await toolCall(token,'announcement_delete',{id:A.id})).status,403);
+  assert.equal((await act('resume')).status,200);await works();
+  // A limit that is unknown, removed or added where it does not belong is refused, never ignored.
+  for(const forged of ['root','','instructor',null,undefined]){row.team_role=forged;assert.ok([401,403].includes((await mcpPost(token)).status),String(forged));}
+  row.team_role='admin';
+  for(const ids of [null,[]]){row.location_ids=ids;assert.equal((await mcpPost(token)).status,403);}
+  row.location_ids=[A.id];await works();
+  const stale=await grantsLib.resolveAccessToken(token,ORIGIN);
+  const d={ctx:resolveAccessContext('user-1',db.client,'super_admin',null,hq.live,stale),grant:stale,origin:ORIGIN};
+  row.team_role='staff';assert.equal((await mcpCall(d,'connection_info',{})).data.code,'forbidden','role changed mid-request');row.team_role='admin';
+  const personal=await hq.post({action:'create_header_token',label:'mine',location_ids:[A.id],expires_days:30});
+  assert.equal(personal.status,200);assert.equal('team_role' in db.tables.agent_grants.at(-1),false);
+  assert.equal((await mcpPost(personal.body.accessToken)).status,200);
+  db.tables.agent_grants.at(-1).team_role='super_admin';assert.equal((await mcpPost(personal.body.accessToken)).status,401);
+  for(const loss of [{effectiveRole:'owner',tenantId:TENANT},{effectiveRole:'admin',tenantId:TENANT},{gone:true}]){
+    Object.assign(hq.live,loss);
+    assert.equal((await mcpPost(token)).status,403,JSON.stringify(loss));assert.equal((await mcpCall(d,'connection_info',{})).isError,true);
+    delete hq.live.gone;Object.assign(hq.live,HQ_LIVE);
+  }
+  // A holder's emergency stop reaches only this token, not the issuer's other connections.
+  assert.equal((await toolCall(token,'emergency_stop',{scope:'all'})).code,'forbidden');
+  assert.equal((await toolCall(token,'emergency_stop')).stopped_connections,1);
+  assert.ok(row.stopped_at&&db.tables.agent_grants.filter(g=>g.stopped_at).length===1);
+  assert.equal((await act('resume')).status,200);await works();
+  assert.equal((await act('revoke')).status,200);assert.equal((await mcpPost(token)).status,401);
+});
+
+test('team tokens: portal handlers see the token role and business, never the issuer’s; other callers are unchanged',async()=>{
+  const {readAppRole,readTenantId,getCoachCapabilities}=require('@/lib/auth');
+  const jwt=claims=>({access_token:['x',Buffer.from(JSON.stringify(claims)).toString('base64url'),'x'].join('.')});
+  const issuer=jwt({app_role:'super_admin',tenant_id:'issuer-tenant'});
+  const read=()=>[readAppRole(issuer),readTenantId(issuer)];
+  const run=(teamRole,fn)=>{
+    const grant={id:'g',userId:'user-1',tenantId:null,locationIds:[A.id],capabilityGroups:null,limits:{},teamRole};
+    const ctx=resolveAccessContext('user-1',db.client,'super_admin',null,HQ_LIVE,grant);
+    return execScope.execution.run({ctx:{...ctx,tenantId:TENANT},grant,name:'x',source:'mcp'},fn);
+  };
+  assert.deepEqual(read(),['super_admin','issuer-tenant']);
+  for(const [role,app] of [['owner','owner'],['admin','admin'],['staff','coach']]){
+    assert.deepEqual(run(role,read),[app,TENANT]);
+    assert.equal(run(role,()=>readAppRole(jwt({app_role:'parent'}))),'parent','never raises another login');
+  }
+  assert.deepEqual(run('super_admin',read),['super_admin','issuer-tenant']);
+  assert.deepEqual(run(null,()=>null)??read(),['super_admin','issuer-tenant']);
+  assert.equal((await run('staff',()=>getCoachCapabilities(null,'user-1'))).preset,'staff');
+
+  // Handlers whose database function would otherwise see the issuer's superadmin login.
+  const scheduling=require('@/lib/scheduling'),rpcs=[];
+  const old=scheduling.schedulingActor;
+  const client={rpc:async name=>{rpcs.push(name);return {data:name==='get_staff_checkin_roster'?[{id:'1',location_id:A.id,can_correct_instructor:true},{id:'2',location_id:B.id,can_correct_instructor:true}]:{},error:null}}};
+  scheduling.schedulingActor=async()=>({client,tenantId:TENANT,role:readAppRole(issuer),userId:'user-1'});
+  try{
+    const {correctInstructorAction,fetchCheckInRoster}=require('@/app/admin/check-in/actions');
+    const {assignCageAction}=require('@/app/owner/schedule/actions');
+    assert.equal((await run('staff',()=>correctInstructorAction('b','c','r'))).ok,false);
+    assert.deepEqual(await run('staff',()=>assignCageAction('b','1')),{error:'PERMISSION_DENIED'});assert.deepEqual(rpcs,[]);
+    assert.equal((await run('admin',()=>correctInstructorAction('b','c','r'))).ok,true);assert.deepEqual(await run('admin',()=>assignCageAction('b','1')),{});
+    assert.deepEqual((await run('staff',()=>fetchCheckInRoster('a','b'))).map(r=>[r.id,r.can_correct_instructor]),[['1',false]]);
+    assert.deepEqual((await run('admin',()=>fetchCheckInRoster('a','b'))).map(r=>[r.id,r.can_correct_instructor]),[['1',true]]);
+  }finally{scheduling.schedulingActor=old}
+});
+
+test('team tokens: both superadmins track them apart from personal connections; owners see no form and no issuer',async t=>{
+  const hq=hqSession(t);
+  const {body}=await hq.create('staff');
+  const base={client_id:'c',capability_groups:null,location_ids:[A.id],limits:{},read_only:false,created_at:'2026-12-22T00:00:00Z',expires_at:null};
+  db.tables.agent_grants=[db.tables.agent_grants.find(g=>g.id===body.grantId),{...base,id:'mine',user_id:'user-1',tenant_id:null,label:'Mine'},{...base,id:'theirs',user_id:'user-2',tenant_id:TENANT,label:'Theirs'}];
+  db.tables.agent_grants.forEach(g=>{g.agent_clients={client_name:'Agent'};g.agent_tokens=[];});
+  db.tables.agent_operations=[{id:'op',grant_id:body.grantId,actor_user_id:'user-1',tenant_id:TENANT,effective_role:'staff',client_label:'Plano desk – Sarah',covered_location_ids:[A.id],status:'succeeded',command:'attendance'}];
+  for(const userId of ['user-1','user-9']){
+    const d=await dashboard({...hq.ctx,userId});
+    assert.deepEqual(d.teamConnections.map(c=>[c.label,c.teamRole,c.effectiveRole,c.email,c.locationNames,c.canManage]),[['Plano desk – Sarah','staff','staff','issuer@example.test',['Plano'],true]]);
+    assert.deepEqual(d.myConnections.map(c=>c.id),userId==='user-1'?['mine']:[]);
+    assert.deepEqual(d.managedConnections.map(c=>c.id),userId==='user-1'?['theirs']:['mine','theirs']);
+    assert.ok(d.teamRoles.owner.includes('payments')&&!d.teamRoles.staff.includes('payments')&&!d.teamRoles.staff.includes('crm'));
+    assert.deepEqual([d.operations[0].team,d.operations[0].actor],[true,'issuer@example.test']);
+  }
+  for(const role of ['owner','admin']){
+    const {ctx}=principal(role);
+    db.tables.agent_grants.pop(); // principal() adds its own bare fixture row
+    const d=await dashboard({...ctx,userId:'user-3'});
+    assert.equal(d.teamRoles,null);assert.deepEqual(d.teamConnections,[]);assert.equal(d.operations[0].actor,'HQ');
+    assert.ok(!JSON.stringify(d).includes('issuer@example.test'));
+    t.mock.method(contextLib,'assistantContextFromCookies',async()=>({...ctx,userId:'user-3'}));
+    for(const action of ['stop','resume','revoke'])assert.equal((await hq.post({action,grant_id:body.grantId})).status,403);
+  }
+});
+
+test('team tokens: the same request key on two shared tokens is two requests',()=>{
+  const {ledgerKey}=require('@/lib/agent/operations');
+  assert.notEqual(ledgerKey('booking-1',{id:'a',teamRole:'staff'}),ledgerKey('booking-1',{id:'b',teamRole:'staff'}));
+  assert.equal(ledgerKey('booking-1',{id:'a',teamRole:null}),'agent:booking-1');
+  assert.equal(ledgerKey('confirm:1',{id:'a',teamRole:'staff'}),'agent:confirm:1');
+  assert.ok(!isTeamRole('instructor')&&!isTeamRole(undefined));
+});

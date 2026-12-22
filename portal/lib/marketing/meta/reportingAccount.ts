@@ -7,6 +7,7 @@ import 'server-only';
  * this caller may see. Another tenant's ad account is never included.
  */
 import { adAccountSharedOutsideScope } from '@/lib/owner/sharedAccounts';
+import { teamScope } from '@/lib/agent/requestScope';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -42,7 +43,11 @@ export async function requireMarketingReporting(requestedLocation: string | null
 
   let locations: AuthorizedLocation[];
   try {
-    if (role === 'owner') {
+    const team = teamScope();
+    if (team) {
+      // The issuer's own staff grants say nothing about a team token's locations.
+      locations = (await listTenantLocations(createServiceClient(), tenantId as string)).filter((l) => team.effectiveLocationIds.includes(l.id));
+    } else if (role === 'owner') {
       locations = await listAuthorizedLocations(client, user.id, tenantId as string);
     } else if (role === 'admin') {
       locations = await listTenantLocations(createServiceClient(), tenantId as string);

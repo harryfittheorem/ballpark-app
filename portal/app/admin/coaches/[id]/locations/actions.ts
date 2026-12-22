@@ -20,10 +20,11 @@
 
 import { ownerAction } from '@/lib/owner/scope';
 import {forgetCoachSessions} from '@/lib/agent/delegatedSession';
-import {agentTarget} from '@/lib/agent/requestScope';
+import {agentTarget, teamScope} from '@/lib/agent/requestScope';
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/serviceClient";
 import { readAppRole, readTenantId } from "@/lib/auth";
 
 type RequireAdminResult = {
@@ -101,7 +102,10 @@ async function authorizeLocation(
   // Admin only: additionally verify the location is in their staff_locations.
   // Owners have tenant-wide access and skip this check.
   if (role === "admin") {
-    const { data: staffLoc } = await supabase
+    const team = teamScope();
+    const { data: staffLoc } = team
+      ? { data: team.effectiveLocationIds.includes(locationId) }
+      : await supabase
       .from("staff_locations")
       .select("location_id")
       .eq("user_id", userId)
@@ -117,6 +121,11 @@ async function authorizeLocation(
     }
   }
 }
+
+// The coach_locations write rule names owners and admins only. A team token's
+// issuer is a superadmin, so after the checks above its write uses the server key.
+const writer = (supabase: Awaited<ReturnType<typeof createClient>>) =>
+  teamScope() ? (createServiceClient() as unknown as typeof supabase) : supabase;
 
 export const assignCoachToLocation = ownerAction({}, async function assignCoachToLocation(formData: FormData) {
   const { supabase, tenantId, role, userId } = await requireAdmin();
@@ -134,7 +143,7 @@ export const assignCoachToLocation = ownerAction({}, async function assignCoachT
   await authorizeCoach(supabase, coachId, tenantId);
   await authorizeLocation(supabase, coachId, locationId, tenantId, role, userId);
 
-  const { error } = await supabase.from("coach_locations").upsert(
+  const { error } = await writer(supabase).from("coach_locations").upsert(
     { coach_id: coachId, location_id: locationId, is_primary: false },
     { onConflict: "coach_id,location_id", ignoreDuplicates: true },
   );
@@ -166,7 +175,7 @@ export const removeCoachFromLocation = ownerAction({}, async function removeCoac
   await authorizeCoach(supabase, coachId, tenantId);
   await authorizeLocation(supabase, coachId, locationId, tenantId, role, userId);
 
-  const { error } = await supabase
+  const { error } = await writer(supabase)
     .from("coach_locations")
     .delete()
     .eq("coach_id", coachId)

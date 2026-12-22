@@ -8,7 +8,7 @@ import { toolWords } from '@/lib/assistant/toolWords';
 import { canonicalJson, validIdempotencyKey } from './tokens';
 import { canNeedConfirmation, prepareConfirmation, type ConfirmCard } from './confirmCards';
 import type { DelegatedContext } from './toolKit';
-import type { RunOutcome } from './operations';
+import { ledgerKey, type RunOutcome } from './operations';
 
 /**
  * Server-enforced confirmations for critical actions. `gate()` runs inside
@@ -115,7 +115,7 @@ export async function gate(d: DelegatedContext, replaySafe: boolean): Promise<Ru
   const key = !going && d.source !== 'ask_or_jump' && validIdempotencyKey(args.idempotencyKey) ? args.idempotencyKey : null;
   if (key) {
     // Same key as an earlier call: the ledger replays its result, nothing runs again. A row it could re-run needs a tap.
-    const op = await operation(d.ctx.userId, `agent:${key}`);
+    const op = await operation(d.ctx.userId, ledgerKey(key, d.grant));
     const rerun = op && (op.status === 'blocked' || (replaySafe && (op.status === 'needs_reconciliation' || (op.status === 'failed' && (op.result as { transient?: boolean } | null)?.transient === true))));
     if (op && !rerun) return null;
   }

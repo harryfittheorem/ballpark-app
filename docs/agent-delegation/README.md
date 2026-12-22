@@ -48,9 +48,28 @@ The in-portal assistant (**Ask or jump**) runs the same engine as external agent
    - **Temporary failures.** If the database or auth server does not answer before a tool runs, `/api/mcp` returns `503` with `Retry-After` and `error.data.transient: true`. `401` and `403` always mean a real refusal.
 6. **Stopping.** `emergency_stop` (from the agent) or **Stop** in Agent Connectors blocks all changes by one connection or by every connection for that person immediately; reads keep working. Only the person can resume. **Disconnect** revokes the connection and all of its tokens.
 
+## Team tokens
+
+Superadmins can create a token for someone else in **Settings → Agent Connectors → Team Tokens**: a name, a role (Owner, Admin, Front desk or Super admin), one or more named locations, permissions, an optional payment ceiling and an expiry. The recipient needs no Clubhouse login. The token is shown once; if it is lost, revoke it and create a new one.
+
+- **Storage.** `agent_grants.team_role` holds the role limit. Empty means a personal connection; any value, including `super_admin`, marks a team token. `agent_grants.label` holds the name.
+- **Enforcement.** On every call the server checks that the issuer is still an active superadmin, re-reads the role limit and refuses unknown values. It then lowers the working role and locations to the token's. Discovery, direct calls, location checks, operation visibility and audit all use the lowered role. A team token is never network-wide or business-wide.
+- **Handlers.** Tools still run in the issuer's server session, so database rules see a superadmin. `teamScope()` in `portal/lib/agent/requestScope.ts` gives handlers the token's role and locations, and `readAppRole` / `readTenantId` / `getCoachCapabilities` already use it. **A new handler that treats superadmins differently, reads the raw JWT claim, or relies on a database rule to separate roles must check `teamScope()` too.**
+- **Older portal versions.** Team tokens carry the audience `<origin>/api/mcp#team`. A portal version without role limits refuses it instead of running it as a superadmin.
+- **Issuing.** Only superadmins. The token's name, locations, permissions and ceiling are validated against the chosen role. Owners and admins get 403.
+- **Tracking.** Every superadmin sees and can stop, resume or revoke every team token. Audit rows carry the token's role and name. Superadmins see the issuer; the token holder sees only "Clubhouse HQ", and owners and admins see "HQ".
+- **Losing the issuer.** If the issuer stops being a superadmin or is suspended, their team tokens stop working. They are not revoked, so they work again if access is restored. Revoke them to end them for good.
+
+Differences from a real account of the same role at the same locations:
+
+- **Front desk** tokens lack `get_my_sessions`, `coach_reply_parent` and `homework_assignment`, which act as one particular coach.
+- Tools that change something shared by a whole business are refused, as for any connection limited to named locations.
+- Database functions use the issuer's business. At a location in another business, some booking, attendance and CRM tools can be refused, as they are for a superadmin's own token.
+- Request keys are per token, so two people using the same `idempotencyKey` do not receive each other's result.
+
 ## Setup (staging)
 
-1. Apply `supabase/migrations/20261206000000_agent_delegation.sql` to the target project. It is already applied to the development project; see the release checklist. The **Never** lifetime also needs `20270110000000_agent_never_expiring_connections.sql`; until it is applied, creating a Never connection fails and the other lifetimes work as before.
+1. Apply `supabase/migrations/20261206000000_agent_delegation.sql` to the target project. It is already applied to the development project; see the release checklist. The **Never** lifetime also needs `20270110000000_agent_never_expiring_connections.sql`; until it is applied, creating a Never connection fails and the other lifetimes work as before. Team tokens need `20270114000000_agent_team_tokens.sql`; until it is applied, creating one returns a clear message and personal connections work as before.
 2. In the agent, add the MCP server URL `https://<portal-domain>/api/mcp` (streamable HTTP, JSON responses).
    - OAuth-capable clients discover `/.well-known/oauth-protected-resource/api/mcp` → `/.well-known/oauth-authorization-server` from the `401` `WWW-Authenticate` header.
    - Header-token clients: create a token in **Settings → Agent Connectors** and configure it as `Authorization: Bearer cha_…`.

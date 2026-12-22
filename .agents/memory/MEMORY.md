@@ -59,3 +59,4 @@
 - [Owner location scope](owner-location-scope.md) — wrap every owner page/route/action; scoping joins use FK column names or PostgREST steals the page filters.
 - [Bookings write rules](bookings-write-rules.md) — signed-in users cannot UPDATE bookings directly; preview-mode tests hide live failures.
 - [Live acceptance runs](live-acceptance-runs.md) — test accounts, email sink, Frisco-only cards; booking tests leave rows; signed-in refunds stay locked.
+- [Team token role limits](team-token-role-limits.md) — shared tokens run in the issuing superadmin’s session; new handlers must check the token role, not trust RLS.

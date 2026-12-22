@@ -2,9 +2,9 @@ import { PlainError } from '@/lib/assistant/plainError';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { forgetDelegatedSession } from './delegatedSession';
-import { isCapabilityGroup, parseLimits, type CapabilityGroup, type GrantLimits } from './scopes';
+import { isCapabilityGroup, parseLimits, type CapabilityGroup, type GrantLimits, type TeamRole } from './scopes';
 import {
-  ACCESS_TTL_SECONDS, CODE_TTL_SECONDS, REFRESH_TTL_SECONDS, hashToken, isExpired, mcpResource, newToken, verifyPkce,
+  ACCESS_TTL_SECONDS, CODE_TTL_SECONDS, REFRESH_TTL_SECONDS, hashToken, isExpired, mcpResource, newToken, teamAudience, verifyPkce,
 } from './tokens';
 import { AgentUnavailableError } from './unavailable';
 
@@ -32,6 +32,8 @@ export interface GrantRow {
   expires_at: string | null;
   last_used_at: string | null;
   created_at: string;
+  /** Set only on shared team tokens. Missing until the team token migration is applied. */
+  team_role?: string | null;
 }
 
 export interface ActiveGrant {
@@ -48,6 +50,8 @@ export interface ActiveGrant {
   stopped: boolean;
   /** null = never expires. */
   expiresAt: string | null;
+  /** Role limit of a shared team token, exactly as stored. Unknown values are refused, never ignored. */
+  teamRole?: string | null;
 }
 
 export class AgentAuthError extends Error {
@@ -67,7 +71,7 @@ function toActive(row: GrantRow, clientName: string): ActiveGrant {
   return {
     id: row.id, clientId: row.client_id, clientName, userId: row.user_id, tenantId: row.tenant_id, label: row.label,
     capabilityGroups: row.capability_groups ? row.capability_groups.filter(isCapabilityGroup) : null,
-    readOnly: row.read_only, locationIds: row.location_ids, limits: parseLimits(row.limits), stopped: Boolean(row.stopped_at), expiresAt: row.expires_at,
+    readOnly: row.read_only, locationIds: row.location_ids, limits: parseLimits(row.limits), stopped: Boolean(row.stopped_at), expiresAt: row.expires_at, teamRole: row.team_role ?? null,
   };
 }
 
@@ -130,6 +134,8 @@ async function issueTokens(grantId: string, audience: string, neverExpires: bool
 export async function createHeaderTokenConnection(input: {
   userId: string; tenantId: string | null; label: string; clientName: string;
   locationIds:string[]|null; effectiveRole:string; readOnly:boolean; capabilityGroups: CapabilityGroup[] | null; limits: GrantLimits; expiresInDays: number | null; origin: string;
+  /** Makes this a shared team token. The caller has verified an active superadmin. */
+  teamRole?: TeamRole;
 }) {
   const client = db();
   const { data: registered, error: clientError } = await client.from('agent_clients')
@@ -139,10 +145,12 @@ export async function createHeaderTokenConnection(input: {
   const { data: grant, error } = await client.from('agent_grants').insert({
     client_id: registered.id, user_id: input.userId, tenant_id: input.tenantId, label: input.label,
     location_ids:input.locationIds, role_at_creation:input.effectiveRole, read_only:input.readOnly, capability_groups: input.capabilityGroups, limits: input.limits, expires_at: expiresAt,
+    ...(input.teamRole ? { team_role: input.teamRole } : {}),
   }).select('id').single();
+  if (input.teamRole && ['PGRST204', '42703'].includes(error?.code ?? '')) throw new PlainError('Team tokens are not turned on for this database yet. No token was created.');
   if (error || !grant) throw new PlainError('Could not save the connection');
   const access = newToken('cha');
-  const { error: tokenError } = await client.from('agent_tokens').insert({ token_hash: hashToken(access), token_prefix:access.slice(0,12), grant_id: grant.id, kind: 'access', audience: mcpResource(input.origin), expires_at: expiresAt });
+  const { error: tokenError } = await client.from('agent_tokens').insert({ token_hash: hashToken(access), token_prefix:access.slice(0,12), grant_id: grant.id, kind: 'access', audience: input.teamRole ? teamAudience(input.origin) : mcpResource(input.origin), expires_at: expiresAt });
   if (tokenError) throw new PlainError('Could not issue the token');
   return { grantId: grant.id as string, accessToken: access, expiresAt, mcpUrl: mcpResource(input.origin) };
 }
@@ -246,11 +254,14 @@ export async function resolveAccessToken(rawToken: string, origin: string): Prom
   const token = data as { grant_id: string; kind: string; audience: string; expires_at: string | null; revoked_at: string | null } | null;
   if (!token || token.kind !== 'access' || token.revoked_at) throw new AgentAuthError(401, 'invalid_token', 'The access token is not recognised.');
   if (isExpired(token.expires_at)) throw new AgentAuthError(401, 'invalid_token', 'The access token expired. Refresh it.');
-  if (token.audience !== mcpResource(origin)) throw new AgentAuthError(401, 'invalid_token', 'The access token was issued for a different server.');
+  const team = token.audience === teamAudience(origin);
+  if (!team && token.audience !== mcpResource(origin)) throw new AgentAuthError(401, 'invalid_token', 'The access token was issued for a different server.');
   const { data: grantData, error: grantError } = await client.from('agent_grants').select('*, agent_clients(client_name)').eq('id', token.grant_id).maybeSingle();
   if (grantError) throw new AgentUnavailableError('connection_lookup', grantError.code);
   const grant = grantData as (GrantRow & { agent_clients: { client_name: string } | null }) | null;
   if (!grant || grant.revoked_at) throw new AgentAuthError(401, 'invalid_token', 'This connection was revoked by its owner.');
+  // A team token without its role limit, or a role limit on another kind of token, is never trusted.
+  if (team !== (grant.team_role != null)) throw new AgentAuthError(401, 'invalid_token', 'The access token is not recognised.');
   if (isExpired(grant.expires_at)) throw new AgentAuthError(401, 'invalid_token', 'This connection has expired. Reconnect the agent.');
   void client.from('agent_grants').update({ last_used_at: new Date().toISOString() }).eq('id', grant.id).then(() => undefined);
   return {...toActive(grant, grant.agent_clients?.client_name ?? 'Agent'),tokenPrefix:rawToken.slice(0,12)};

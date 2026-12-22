@@ -1,5 +1,5 @@
 import { ownerRoute } from '@/lib/owner/scope';
-import { agentTarget } from '@/lib/agent/requestScope';
+import { agentTarget, teamScope } from '@/lib/agent/requestScope';
 /**
  * GET  /api/admin/promo-codes  — list all codes for the caller's tenant
  * POST /api/admin/promo-codes  — create a Stripe Coupon + PromotionCode, then insert DB row
@@ -7,6 +7,7 @@ import { agentTarget } from '@/lib/agent/requestScope';
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 
 export const runtime = 'nodejs';
@@ -86,7 +87,8 @@ async function onGET() {
   if ('error' in auth) return auth.error;
   const { supabase, tenantId } = auth;
 
-  const { data, error } = await supabase
+  // Promo codes are hidden from superadmin logins, so a team token would wrongly see an empty list.
+  const { data, error } = await (teamScope() ? createServiceClient() as unknown as typeof supabase : supabase)
     .from('promo_codes')
     .select('id, code, discount_type, discount_value, max_redemptions, redemptions_used, applicable_plan_names, expires_at, is_active, created_at, stripe_coupon_id, stripe_promotion_code_id')
     .eq('tenant_id', tenantId)

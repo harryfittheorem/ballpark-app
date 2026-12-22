@@ -233,7 +233,9 @@ export const assignCageAction = ownerAction({ args: ['booking_id'], soft: true }
   cageNumber: string | null,
 ): Promise<{ error?: string }> {
   try {
-    const { client } = await schedulingActor();
+    const { client, role } = await schedulingActor();
+    // Same rule and answer as the database function, which would see a team token's issuer instead.
+    if (role === 'coach') return { error: 'PERMISSION_DENIED' };
     const { error } = await client.rpc('assign_booking_cage', {
       p_booking_id: bookingId, p_cage_number: cageNumber == null ? null : String(cageNumber),
     });

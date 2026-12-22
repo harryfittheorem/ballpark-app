@@ -49,3 +49,11 @@ export function parseLimits(value: unknown): GrantLimits {
   const max = Number(raw.max_amount_cents);
   return Number.isFinite(max) && max > 0 ? { max_amount_cents: Math.round(max) } : {};
 }
+
+/** Roles a superadmin can give a shared team token. Instructor tools need a real coach account. */
+export const TEAM_ROLES = ['owner', 'admin', 'staff', 'super_admin'] as const;
+export type TeamRole = (typeof TEAM_ROLES)[number];
+export const TEAM_ROLE_NAME: Record<TeamRole, string> = { owner: 'Owner', admin: 'Admin', staff: 'Front desk', super_admin: 'Super admin' };
+export function isTeamRole(value: unknown): value is TeamRole {
+  return typeof value === 'string' && (TEAM_ROLES as readonly string[]).includes(value);
+}

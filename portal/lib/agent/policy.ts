@@ -73,10 +73,14 @@ export function actionGroup(name: string): CapabilityGroup {
     return 'memberships';
   return 'admin';
 }
+/** Tools that act as one particular coach. A role label is not a coach account. */
+const coachAccountTools = ['get_my_sessions', 'coach_reply_parent', 'homework_assignment'];
 export function allowedTool(ctx: AssistantContext, t: AgentTool) {
   const g = ctx.grant;
   if (!allowedRole(ctx, t.name) || (t.allowed && !t.allowed(ctx))) return false;
-  if (g && (g.userId !== ctx.userId || (g.tenantId !== ctx.tenantId && ctx.role !== 'hq'))) return false;
+  if (g?.teamRole && ctx.role === 'coach' && coachAccountTools.includes(t.name)) return false;
+  if (g && (g.userId !== ctx.userId || (g.tenantId !== ctx.tenantId && ctx.role !== 'hq' && !g.teamRole)))
+    return false;
   if (
     g?.locationIds &&
     (!ctx.effectiveLocationIds?.some((id) => g.locationIds?.includes(id)) || networkTool(t.name))

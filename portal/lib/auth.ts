@@ -1,4 +1,5 @@
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import { teamScope } from "@/lib/agent/requestScope";
 
 export type AppRole = "coach" | "admin" | "owner" | "parent" | "super_admin";
 
@@ -31,12 +32,15 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
  *
  * NOTE: the claim is `app_role`, NOT `role` (which is reserved by
  * PostgREST and means SET ROLE).
+ *
+ * While a shared team token runs, its issuer's superadmin claim is read as the
+ * token's lower role. It can only lower: any other claim is returned as is.
  */
 export function readAppRole(session: Session | null): AppRole {
   if (!session?.access_token) return "parent";
   const payload = decodeJwtPayload(session.access_token);
   const claim = payload?.app_role;
-  if (claim === "super_admin") return "super_admin";
+  if (claim === "super_admin") return teamScope()?.role ?? "super_admin";
   if (claim === "coach") return "coach";
   if (claim === "admin") return "admin";
   if (claim === "owner") return "owner";
@@ -56,6 +60,8 @@ export function readAppRole(session: Session | null): AppRole {
 export function readTenantId(session: Session | null): string | null {
   if (!session?.access_token) return null;
   const payload = decodeJwtPayload(session.access_token);
+  const team = payload?.app_role === "super_admin" ? teamScope() : null;
+  if (team) return team.tenantId;
   const claim = payload?.tenant_id;
   return typeof claim === "string" && claim.length > 0 ? claim : null;
 }
@@ -79,6 +85,8 @@ export async function getCoachCapabilities(
   userId: string,
 ): Promise<CoachCapabilities> {
   const fallback: CoachCapabilities = { preset: "instructor" };
+  const team = teamScope();
+  if (team?.isStaff && team.userId === userId) return { preset: "staff" };
   try {
     const { data, error } = await supabase
       .from("coaches")

@@ -33,6 +33,18 @@ export function visible(
   );
 }
 
+/**
+ * The running team token's context when its role is lower than the superadmin
+ * who issued it; null for every other connection and for the portal itself.
+ * The session underneath still belongs to the issuer, so a handler that treats
+ * superadmins differently must use this role and these locations instead.
+ */
+export function teamScope(): (AssistantContext & { role: 'owner' | 'admin' | 'coach' }) | null {
+  const scope = execution.getStore();
+  if (!scope?.grant?.teamRole || scope.ctx.role === 'hq') return null;
+  return scope.ctx as AssistantContext & { role: 'owner' | 'admin' | 'coach' };
+}
+
 // Used by existing handlers after authenticating the original session. Never
 // replace its JWT, RLS identity or role. The selected tenant is server-derived.
 export function agentTarget(userId: string | undefined) {

@@ -237,9 +237,14 @@ function outcome(row: OperationRecord, replayed: boolean): RunOutcome {
   return { operation_id: row.id, status: row.status, replayed, result: row.result, error: row.error, ...(next ? { next_step: next } : {}) };
 }
 
+/** Team tokens issued by one superadmin go to different people, so their request keys must not collide. */
+export function ledgerKey(key: string, grant: Pick<ActiveGrant, 'id' | 'teamRole'>) {
+  return grant.teamRole && !key.startsWith('confirm:') ? `agent:${grant.id}:${key}` : `agent:${key}`;
+}
+
 export async function runOperation(input: RunInput): Promise<RunOutcome> {
   const client = db();
-  const key = validIdempotencyKey(input.idempotencyKey) ? `agent:${input.idempotencyKey}` : derivedIdempotencyKey(input.grant.id, input.command, input.args);
+  const key = validIdempotencyKey(input.idempotencyKey) ? ledgerKey(input.idempotencyKey, input.grant) : derivedIdempotencyKey(input.grant.id, input.command, input.args);
   const now = new Date();
   const insert = await client.from('agent_operations').insert({
     ...auditFields(),tenant_id: input.tenantId, grant_id: input.grant.id, actor_user_id: input.grant.userId, client_label: input.grant.label,

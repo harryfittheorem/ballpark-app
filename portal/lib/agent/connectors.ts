@@ -1,11 +1,11 @@
 import { PlainError } from '@/lib/assistant/plainError';
 import type { AssistantContext } from '@/lib/assistant/context';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
-import { liveAccess, outside, type Live } from './accessContext';
+import { AssistantAccessError, liveAccess, outside, teamContext, type Live } from './accessContext';
 import { ranks } from './policy';
 import { agentToolsFor } from './tools';
-import { ALL_GROUPS, type CapabilityGroup } from './scopes';
-import type { GrantRow } from './grants';
+import { ALL_GROUPS, TEAM_ROLES, isTeamRole, type CapabilityGroup, type TeamRole } from './scopes';
+import type { ActiveGrant, GrantRow } from './grants';
 
 export function permittedGroups(ctx: AssistantContext) {
   const tools = agentToolsFor(ctx);
@@ -59,8 +59,31 @@ export function issuance(ctx: AssistantContext, body: Record<string, unknown>) {
     limits: cents ? { max_amount_cents: cents } : {},
   };
 }
+/** Only an active superadmin with every location in view creates, sees and manages team tokens. */
+export const managesTeamTokens = (ctx: AssistantContext) => ctx.effectiveRole === 'super_admin' && ctx.network;
+/** What a team token of this role could do at these locations, before anything is stored. */
+function asTeam(ctx: AssistantContext, teamRole: TeamRole, locationIds: string[]) {
+  const grant: ActiveGrant = {
+    id: '', clientId: '', clientName: '', userId: ctx.userId, tenantId: null, label: '', capabilityGroups: null,
+    locationIds, limits: {}, stopped: false, expiresAt: null, teamRole,
+  };
+  return teamContext(ctx.userId, ctx.userClient, teamRole, ctx.allowedLocations.filter((l) => locationIds.includes(l.id)), grant);
+}
+/** issuance() for a shared team token: judged against the chosen role, never the issuer's. */
+export function teamIssuance(ctx: AssistantContext, body: Record<string, unknown>) {
+  if (!managesTeamTokens(ctx)) throw new AssistantAccessError(403, 'Only a super admin can create team tokens.');
+  const { team_role: teamRole, location_ids: ids } = body;
+  if (!isTeamRole(teamRole) || !Array.isArray(ids) || !ids.length || ids.some((id) => typeof id !== 'string' || !id)) return null;
+  if (ids.some((id) => !ctx.effectiveLocationIds.includes(id))) outside();
+  const settings = issuance(asTeam(ctx, teamRole, ids), body);
+  return settings && { ...settings, effectiveRole: ctx.effectiveRole, teamRole };
+}
 export function authority(ctx: AssistantContext, g: GrantRow, creator: Live | null) {
   const own = g.user_id === ctx.userId;
+  if (g.team_role != null) {
+    const mine = managesTeamTokens(ctx);
+    return { show: mine, canManage: mine, overlap: (g.location_ids ?? []).filter((id) => ctx.effectiveLocationIds.includes(id)) };
+  }
   const ids =
     creator?.locations
       .filter((l) => g.location_ids === null || g.location_ids.includes(l.id))
@@ -82,6 +105,17 @@ export function authority(ctx: AssistantContext, g: GrantRow, creator: Live | nu
       !!(team && contained && creator && ranks[creator.effectiveRole] <= ranks[ctx.effectiveRole]),
     overlap,
   };
+}
+/** Which of these connections are team tokens, including ones this person may not list. */
+async function teamGrantNames(rows: GrantRow[], used: (string | null)[]) {
+  const known = new Map(rows.map((g) => [g.id, g.team_role ?? null]));
+  const missing = Array.from(new Set(used.filter((id): id is string => !!id && !known.has(id))));
+  if (missing.length) {
+    const { data, error } = await createServiceClient().from('agent_grants').select('*').in('id', missing);
+    if (error) throw new PlainError('Could not load activity.');
+    for (const g of data as GrantRow[]) known.set(g.id, g.team_role ?? null);
+  }
+  return new Set([...known].filter(([, role]) => role !== null).map(([id]) => id));
 }
 export async function dashboard(ctx: AssistantContext, grantId?: string) {
   const db = createServiceClient();
@@ -123,7 +157,10 @@ export async function dashboard(ctx: AssistantContext, grantId?: string) {
         id: g.id,
         userId: g.user_id,
         email: creator?.email,
-        effectiveRole: creator?.effectiveRole,
+        /** On a team token `email` is the issuer and `effectiveRole` is the token's own role. */
+        teamRole: g.team_role ?? null,
+        issuerActive: creator?.effectiveRole === 'super_admin',
+        effectiveRole: g.team_role ?? creator?.effectiveRole,
         canManage,
         client: g.agent_clients.client_name,
         label: g.label,
@@ -149,7 +186,7 @@ export async function dashboard(ctx: AssistantContext, grantId?: string) {
   let audit = db
     .from('agent_operations')
     .select(
-      'id,actor_user_id,token_prefix,effective_role,location_id,covered_location_ids,source,command,status,created_at,client_label,error',
+      'id,grant_id,actor_user_id,token_prefix,effective_role,location_id,covered_location_ids,source,command,status,created_at,client_label,error',
     )
     .order('created_at', { ascending: false })
     .limit(150);
@@ -162,7 +199,14 @@ export async function dashboard(ctx: AssistantContext, grantId?: string) {
   }
   const { data, error } = grantId ? { data: [], error: null } : await audit;
   if (error) throw new PlainError('Could not load activity.');
-  const myConnections = connections.filter((c) => c.userId === ctx.userId);
+  const teamGrants = await teamGrantNames(rows, (data ?? []).map((o) => o.grant_id));
+  // Superadmins see who issued a team token; everyone else sees only that it came from HQ.
+  const actorOf = (o: { actor_user_id: string; grant_id: string | null }) =>
+    o.grant_id && teamGrants.has(o.grant_id) && !managesTeamTokens(ctx)
+      ? 'HQ'
+      : (people.get(o.actor_user_id)?.email ?? o.actor_user_id);
+  const personal = connections.filter((c) => c.teamRole === null);
+  const myConnections = personal.filter((c) => c.userId === ctx.userId);
   return {
     actor: {
       userId: ctx.userId,
@@ -175,12 +219,20 @@ export async function dashboard(ctx: AssistantContext, grantId?: string) {
     permittedGroups: permittedGroups(ctx),
     myConnections,
     connections: myConnections,
-    managedConnections: connections.filter((c) => c.userId !== ctx.userId),
+    managedConnections: personal.filter((c) => c.userId !== ctx.userId),
+    teamConnections: connections.filter((c) => c.teamRole !== null),
+    /** Permissions each role can be given. Null for anyone who cannot create team tokens. */
+    teamRoles: managesTeamTokens(ctx)
+      ? (Object.fromEntries(
+          TEAM_ROLES.map((role) => [role, permittedGroups(asTeam(ctx, role, ctx.effectiveLocationIds))]),
+        ) as Record<TeamRole, CapabilityGroup[]>)
+      : null,
     operations: data.map((o) => ({
       ...o,
       error:
         o.status === 'blocked' && ['forbidden', 'location_scope_denied'].includes(o.error) ? o.error : null,
-      actor: people.get(o.actor_user_id)?.email ?? o.actor_user_id,
+      actor: actorOf(o),
+      team: !!o.grant_id && teamGrants.has(o.grant_id),
       connection: o.client_label,
     })),
   };

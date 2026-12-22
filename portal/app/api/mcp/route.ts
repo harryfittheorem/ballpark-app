@@ -24,6 +24,7 @@ import { DelegationError, delegatedStoreFor, runDelegated } from '@/lib/agent/de
 import { AgentUnavailableError } from '@/lib/agent/unavailable';
 import { referenceFor, userMessage, type UserMessage } from '@/lib/assistant/userMessages';
 import { logEvent } from '@/lib/assistant/eventLog';
+import { TEAM_ROLE_NAME, isTeamRole } from '@/lib/agent/scopes';
 import { isAgentToken } from '@/lib/agent/tokens';
 import { agentCallReply, callAgentTool, describeAgentTools, type DelegatedContext } from '@/lib/agent/tools';
 
@@ -96,7 +97,9 @@ async function handleDelegated(d: DelegatedContext, rpc: RpcRequest) {
         protocolVersion: SUPPORTED.includes(requested) ? requested : SUPPORTED[0],
         capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
         serverInfo: SERVER,
-        instructions: DELEGATED_INSTRUCTIONS,
+        instructions: isTeamRole(d.grant.teamRole)
+          ? DELEGATED_INSTRUCTIONS.replace('You act for the person who connected you, with their current Clubhouse authority.', `You use a shared Clubhouse team token named “${d.grant.label}” with the ${TEAM_ROLE_NAME[d.grant.teamRole]} role at ${d.ctx.allowedLocations.map(l => l.name).join(', ')}.`)
+          : DELEGATED_INSTRUCTIONS,
       });
     }
     case 'tools/list':
