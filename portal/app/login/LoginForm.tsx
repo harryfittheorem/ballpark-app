@@ -75,9 +75,8 @@ export function LoginForm({ initialError, next }: { initialError?: string; next?
     const destination = getRoleDestination(data.session.access_token, meta);
 
     if (!destination) {
-      await supabase.auth.signOut();
-      setError("This portal is for coaches and admins. Parents please use the mobile app.");
-      setLoading(false);
+      // Same exit as every other parent: /logout clears the session, then shows the parent message.
+      window.location.href = "/logout?reason=parent";
       return;
     }
 

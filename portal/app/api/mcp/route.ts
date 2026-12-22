@@ -21,6 +21,7 @@ import { callTool, toolsFor } from '@/lib/assistant/tools';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { AgentAuthError, publicOrigin, resolveAccessToken, type ActiveGrant } from '@/lib/agent/grants';
 import { DelegationError, delegatedStoreFor, runDelegated } from '@/lib/agent/delegatedSession';
+import { AgentUnavailableError } from '@/lib/agent/unavailable';
 import { isAgentToken } from '@/lib/agent/tokens';
 import { agentCallReply, callAgentTool, describeAgentTools, type DelegatedContext } from '@/lib/agent/tools';
 
@@ -116,6 +117,17 @@ function unauthorized(origin: string, message: string, status: number, code = 'i
   });
 }
 
+/** Retryable: the backend did not answer. Logs only the stage and an error code. */
+function unavailable(error: unknown, id: RpcRequest['id'] = null) {
+  const stage = error instanceof AgentUnavailableError ? error.stage : error instanceof DelegationError ? 'delegated_session' : 'unexpected';
+  const code = error instanceof AgentUnavailableError ? error.code : error instanceof Error ? error.name : 'unknown';
+  console.error('[mcp] temporarily unavailable:', stage, code);
+  return NextResponse.json(
+    { jsonrpc: '2.0', id: id ?? null, error: { code: -32003, message: 'Clubhouse is temporarily unavailable. Try again in a few seconds.', data: { status: 503, transient: true } } },
+    { status: 503, headers: { 'Retry-After': '5', 'Cache-Control': 'no-store' } },
+  );
+}
+
 async function readBatch(request: Request) {
   const payload = await request.json().catch(() => null) as RpcRequest | RpcRequest[] | null;
   return payload;
@@ -125,8 +137,21 @@ async function respond(payload: RpcRequest | RpcRequest[], run: (rpc: RpcRequest
   const batch = Array.isArray(payload) ? payload : [payload];
   const responses = [];
   for (const rpc of batch.slice(0, 20)) {
-    if (rpc.id === undefined || rpc.id === null) continue; // notifications need no reply
-    responses.push(await run(rpc).catch(e=>e instanceof AssistantAccessError?ok(rpc.id,{isError:true,structuredContent:{status:403,code:e.code,message:e.message,transient:false}}):err(rpc.id,-32603,'Internal error')));
+    if (rpc?.id === undefined || rpc.id === null) continue; // notifications need no reply
+    try {
+      responses.push(await run(rpc));
+    } catch (e) {
+      if (e instanceof AssistantAccessError) responses.push(ok(rpc.id,{isError:true,structuredContent:{status:403,code:e.code,message:e.message,transient:false}}));
+      // In a batch only this item failed; a 503 for the whole batch would repeat the others.
+      else if (e instanceof AgentUnavailableError) {
+        const reply = unavailable(e, rpc.id);
+        if (!Array.isArray(payload)) return reply;
+        responses.push(await reply.json());
+      } else {
+        console.error('[mcp] request failed:', e instanceof Error ? e.name : 'unknown');
+        responses.push(err(rpc.id,-32603,'Internal error'));
+      }
+    }
   }
   if (!responses.length) return new NextResponse(null, { status: 202 });
   const denied=(responses[0] as {result?:{structuredContent?:{status?:number}}})?.result?.structuredContent?.status===403;
@@ -150,7 +175,7 @@ async function delegatedPost(request: Request, token: string) {
   try {
     session = await delegatedStoreFor(grant.id, grant.userId);
   } catch (error) {
-    if (error instanceof DelegationError) return unauthorized(origin, error.message, error.status);
+    if (error instanceof DelegationError && error.status !== 503) return unauthorized(origin, error.message, error.status);
     throw error;
   }
   return runDelegated(session.store, async () => {
@@ -159,8 +184,7 @@ async function delegatedPost(request: Request, token: string) {
       ctx = await assistantContextFromBearer(session.accessToken,grant);
     } catch (error) {
       if(error instanceof AssistantAccessError){await forgetDelegatedSession(grant.id);return NextResponse.json({error:error.code,message:error.message},{status:error.status})}
-      const status = error instanceof AssistantAccessError ? error.status : 401;
-      return unauthorized(origin, error instanceof Error ? `The person who connected this agent can no longer use it: ${error.message}` : 'Unauthorized', status);
+      throw error;
     }
     // A person moved to another location keeps no authority from the old one.
     if (grant.tenantId && ctx.tenantId && grant.tenantId !== ctx.tenantId) {
@@ -172,6 +196,14 @@ async function delegatedPost(request: Request, token: string) {
 }
 
 export async function POST(request: Request) {
+  try {
+    return await handlePost(request);
+  } catch (error) {
+    return unavailable(error);
+  }
+}
+
+async function handlePost(request: Request) {
   const bearer = (request.headers.get('authorization') ?? '').match(/^Bearer\s+(.+)$/i)?.[1];
   if (bearer?.startsWith('cha_')) {
     if (!isAgentToken(bearer)) return unauthorized(publicOrigin(request), 'Malformed access token.', 401);
@@ -184,8 +216,8 @@ export async function POST(request: Request) {
     if(auth&&!token)throw new AssistantAccessError(401,'Invalid bearer token.');
     ctx = token ? await assistantContextFromBearer(token) : await assistantContextFromCookies();
   } catch (error) {
-    const status = error instanceof AssistantAccessError ? error.status : 401;
-    return unauthorized(publicOrigin(request), error instanceof Error ? error.message : 'Unauthorized', status);
+    if (!(error instanceof AssistantAccessError)) throw error;
+    return unauthorized(publicOrigin(request), error.message, error.status);
   }
   const limit = checkRateLimit(`mcp:${ctx.userId}`, 120, 60_000);
   if (!limit.allowed) return NextResponse.json(err(null, -32002, 'Rate limited.'), { status: 429 });

@@ -3,6 +3,7 @@ import type { AssistantContext } from '@/lib/assistant/context';
 import { AssistantAccessError, outside } from './accessContext';
 import { networkTool, ranks } from './policy';
 import { visible } from './requestScope';
+import { assertReachable } from './unavailable';
 
 const direct: Record<string, string> = {
   booking_id: 'bookings',
@@ -84,6 +85,7 @@ export async function guard(
   };
   async function row(table: string, id: string, columns: string, key = 'id') {
     const { data, error } = await db.from(table).select(columns).eq(key, id).maybeSingle();
+    assertReachable('location_guard', error);
     if (error || !data) outside();
     return data as unknown as Record<string, string>;
   }
@@ -127,6 +129,7 @@ export async function guard(
           )
           .neq('status', 'cancelled')
           .limit(1);
+        assertReachable('location_guard', error);
         if (error || !data?.length) outside();
       }
       return;
@@ -139,6 +142,7 @@ export async function guard(
         k === 'coach_user_id' ? 'user_id' : 'id',
       );
       const { data, error } = await db.from('coach_locations').select('location_id').eq('coach_id', c.id);
+      assertReachable('location_guard', error);
       if (error) outside();
       narrow([c.primary_location_id, ...data.map((l) => l.location_id)], c.tenant_id);
       return;
@@ -165,6 +169,7 @@ export async function guard(
         .from('staff_locations')
         .select('location_id,tenant_id')
         .eq('user_id', id);
+      assertReachable('location_guard', error);
       if (error) outside();
       narrow(
         data

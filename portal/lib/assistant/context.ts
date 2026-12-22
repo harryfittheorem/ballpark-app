@@ -14,6 +14,7 @@ export type AssistantRole = 'owner' | 'admin' | 'coach' | 'hq';
  */
 import { AssistantAccessError, liveAccess, resolveAccessContext } from '@/lib/agent/accessContext';
 import type { ActiveGrant } from '@/lib/agent/grants';
+import { AgentUnavailableError, authUnreachable } from '@/lib/agent/unavailable';
 export { AssistantAccessError };
 export type AssistantContext = ReturnType<typeof resolveAccessContext> & { bearer?: boolean };
 async function finish(
@@ -53,7 +54,8 @@ export async function requestContext(request: Request) {
 
 /** Portal requests: the verified cookie session. */
 export async function assistantContextFromCookies(selection?: string): Promise<AssistantContext> {
-  const { client, user, session } = await getRequestAuth();
+  const { client, user, session, unavailable } = await getRequestAuth();
+  if (unavailable) throw new AgentUnavailableError('auth_verify');
   if (!user || user.id !== session?.user.id) throw new AssistantAccessError(401, 'Please sign in again.');
 
   return finish(client, user, readAppRole(session), readTenantId(session), undefined, selection);
@@ -75,6 +77,7 @@ export async function assistantContextFromBearer(
     data: { user },
     error,
   } = await client.auth.getUser(token);
+  if (authUnreachable(error)) throw new AgentUnavailableError('auth_verify', error?.code);
   if (error || !user) throw new AssistantAccessError(401, 'The access token is invalid or expired.');
   // Same claim readers as the portal; the token itself was just verified above.
   const session = { access_token: token } as Parameters<typeof readAppRole>[0];

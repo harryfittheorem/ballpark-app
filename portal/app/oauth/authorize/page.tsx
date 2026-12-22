@@ -93,11 +93,12 @@ export default async function AuthorizeAgentPage({ searchParams }: { searchParam
           <label className="block text-sm">
             <span className="font-medium">Connection lasts</span>
             <select name="expires_days" defaultValue="90" className="mt-1 w-full rounded-lg border px-3 py-2">
-              <option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option>
+              <option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="never">Never expires</option>
             </select>
+            <span className="mt-1 block text-xs">A connection that never expires works until it is revoked.</span>
           </label>
 
-          <p className="text-xs">You can revoke or emergency-stop this agent at any time from the agent itself or from Connected agents in Clubhouse.</p>
+          <p className="text-xs">You can revoke or emergency-stop this agent at any time from the agent itself or from Agent Connectors in Clubhouse Settings.</p>
           <div className="flex gap-3">
             <button type="submit" name="decision" value="approve" className="gx-btn gx-btn--primary rounded-lg px-4 py-2 font-semibold">Approve</button>
             <button type="submit" name="decision" value="deny" className="rounded-lg border px-4 py-2">Deny</button>

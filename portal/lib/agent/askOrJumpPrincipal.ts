@@ -68,7 +68,7 @@ export async function askOrJumpGrant(userId: string, tenantId: string | null): P
     if (!row) throw new Error('Could not set up the Ask or jump principal');
   }
   // Revoked stays revoked (writes are refused by the ledger). Otherwise keep it alive while it is used.
-  if (!row.revoked_at && new Date(row.expires_at).getTime() - Date.now() < RENEW_BEFORE_MS) {
+  if (!row.revoked_at && row.expires_at !== null && new Date(row.expires_at).getTime() - Date.now() < RENEW_BEFORE_MS) {
     const expires = new Date(Date.now() + LIFETIME_MS).toISOString();
     await client.from('agent_grants').update({ expires_at: expires }).eq('id', row.id).is('revoked_at', null);
     row = { ...row, expires_at: expires };

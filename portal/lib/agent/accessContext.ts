@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import type { AppRole } from '@/lib/auth';
+import { assertReachable } from './unavailable';
 import type { ActiveGrant } from './grants';
 
 export type EffectiveRole = 'super_admin' | 'owner' | 'admin' | 'staff' | 'instructor';
@@ -27,6 +28,7 @@ export function outside(): never {
 }
 export async function liveAccess(userId: string): Promise<Live> {
   const { data, error } = await createServiceClient().rpc('agent_live_access', { p_user: userId });
+  assertReachable('live_access', error);
   if (
     error ||
     !data ||

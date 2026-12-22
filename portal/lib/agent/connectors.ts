@@ -1,6 +1,6 @@
 import type { AssistantContext } from '@/lib/assistant/context';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
-import { liveAccess, type Live, AssistantAccessError } from './accessContext';
+import { liveAccess, outside, type Live } from './accessContext';
 import { ranks } from './policy';
 import { agentToolsFor } from './tools';
 import { ALL_GROUPS, type CapabilityGroup } from './scopes';
@@ -10,17 +10,21 @@ export function permittedGroups(ctx: AssistantContext) {
   const tools = agentToolsFor(ctx);
   return ALL_GROUPS.filter((g) => tools.some((t) => t.group === g));
 }
+/** Lifetimes a person can choose. 'never' must be asked for by name; it is stored as an empty expiry. */
+const LIFETIMES = new Map<unknown, number | null>([[7, 7], [30, 30], [90, 90], ['never', null]]);
+
+/** null = invalid request (400). A location outside the person's access throws the location-scope 403. */
 export function issuance(ctx: AssistantContext, body: Record<string, unknown>) {
   const allowed = permittedGroups(ctx);
   const ids = body.location_ids;
   const groups = body.capability_groups === undefined ? body.groups : body.capability_groups;
-  const days = body.expires_days ?? 30;
+  const days = LIFETIMES.get(body.expires_days);
   const max = body.max_amount;
   if (max != null && typeof max !== 'number' && typeof max !== 'string') return null;
   const cents = Math.round(Number(max) * 100);
   if (
-    !(ids === null && ctx.network) &&
-    (!Array.isArray(ids) || !ids.length || ids.some((id) => !ctx.effectiveLocationIds.includes(id)))
+    ids !== null &&
+    (!Array.isArray(ids) || !ids.length || ids.some((id) => typeof id !== 'string' || !id))
   )
     return null;
   if (
@@ -29,8 +33,7 @@ export function issuance(ctx: AssistantContext, body: Record<string, unknown>) {
   )
     return null;
   if (
-    typeof days !== 'number' ||
-    ![7, 30, 90].includes(days) ||
+    days === undefined ||
     (body.read_only !== undefined && typeof body.read_only !== 'boolean')
   )
     return null;
@@ -43,6 +46,9 @@ export function issuance(ctx: AssistantContext, body: Record<string, unknown>) {
       cents < 1)
   )
     return null;
+  // Same answer for another location, an unknown one and "all locations", so nothing is revealed.
+  if (ids === null ? !ctx.network : (ids as string[]).some((id) => !ctx.effectiveLocationIds.includes(id)))
+    outside();
   return {
     locationIds: ids === null ? null : Array.from(new Set(ids as string[])),
     capabilityGroups: (groups ?? null) as CapabilityGroup[] | null,

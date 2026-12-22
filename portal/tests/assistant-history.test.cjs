@@ -198,6 +198,38 @@ test('keyboard palette: paging, reload, long conversation, late response, separa
   await act(async()=>reply());
 });
 
+test('connection lists say Never expires for active and revoked connections, and dates otherwise',()=>{
+  const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
+  const {AppRouterContext}=require('next/dist/shared/lib/app-router-context.shared-runtime');
+  const {ConnectedAgents}=require('@/components/agents/ConnectedAgents');
+  const c=(id,expiresAt,revoked)=>({id,label:id,client:'c',email:'e',effectiveRole:'owner',locationNames:['Plano'],readOnly:true,createdAt:'2026-12-01T12:00:00Z',lastUsedAt:null,expiresAt,revoked,canManage:true});
+  const show=list=>renderToStaticMarkup(React.createElement(AppRouterContext.Provider,{value:{}},React.createElement(ConnectedAgents,{data:{actor:{effectiveRole:'owner',allowedLocations:[{id:'a',name:'Plano'}]},permittedGroups:['read'],myConnections:list,managedConnections:[],operations:[]}})));
+  for(const revoked of [false,true]){
+    const never=show([c('one',null,revoked)]);
+    assert.match(never,/Never expires/);assert.doesNotMatch(never,/expires never|Expires never/);
+    const dated=show([c('one','2027-01-15T12:00:00Z',revoked)]);
+    assert.match(dated,/Expires Jan 15/);assert.doesNotMatch(dated,/Never expires/);
+  }
+});
+
+test('never-expiry migration is additive and re-runnable: defaults and existing rows are unchanged',t=>{
+  const sql=isolated(t);
+  const migration=fs.readFileSync(path.join(root,'../supabase/migrations/20270110000000_agent_never_expiring_connections.sql'),'utf8');
+  sql("insert into agent_clients(id,client_name,redirect_uris) values('11111111-1111-4111-8111-111111111111','c','{}')");
+  const add=(cols,vals)=>sql(`insert into agent_grants(client_id,user_id,label${cols}) values('11111111-1111-4111-8111-111111111111',gen_random_uuid(),'x'${vals}) returning id`);
+  add('','');
+  const before=sql('select id,expires_at from agent_grants');
+  assert.throws(()=>add(',expires_at',',null'),/not-null/);
+  sql(migration);sql(migration);
+  assert.equal(sql('select id,expires_at from agent_grants'),before);
+  const dated=add('',''),never=add(',expires_at',',null');
+  assert.equal(sql(`select expires_at between now()+interval '89 days' and now()+interval '91 days' from agent_grants where id='${dated}'`),'t');
+  assert.equal(sql(`select expires_at is null from agent_grants where id='${never}'`),'t');
+  sql(`insert into agent_tokens(token_hash,grant_id,kind,audience,expires_at) values('h','${never}','refresh','a',null)`);
+  // How the already published portal reads an empty expiry.
+  assert.ok(new Date(null).getTime()<=Date.now());
+});
+
 test('live assignments, restart, rerun, role and active changes, staff booking and one debit',t=>{
  const sql=isolated(t);
  const [tenant,other,a,b,c,owner,staff,coach,f,k,type,req,hq]=Array.from({length:13},()=>randomUUID());
@@ -245,7 +277,7 @@ test('connector UI: five role views, locked scope, team audit, create and hide a
   t.after(async()=>{await act(()=>root.unmount());dom.window.close();});
   const button=label=>[...document.querySelectorAll('button')].find(b=>b.textContent===label);
   let submitted;
-  global.fetch=async (url,opts)=>{assert.equal(url,'/api/agents/tokens');submitted=JSON.parse(opts.body);return Response.json({accessToken:'fixture-only',expiresAt:'2027-01-01',mcpUrl:'https://club.example/api/mcp'})};
+  global.fetch=async (url,opts)=>{assert.equal(url,'/api/agents/tokens');submitted=JSON.parse(opts.body);return Response.json({accessToken:'fixture-only',expiresAt:submitted.expires_days==='never'?null:'2027-01-01',mcpUrl:'https://club.example/api/mcp'})};
   for(const role of ['super_admin','owner','admin','staff','instructor']){
     const manager=!['staff','instructor'].includes(role),hq=role==='super_admin';
     const actor={effectiveRole:role,allowedLocations:[{id:'a',name:'Plano'}],allLocations:hq,manager};
@@ -253,12 +285,18 @@ test('connector UI: five role views, locked scope, team audit, create and hide a
     await act(()=>root.render(React.createElement(AppRouterContext.Provider,{value:{refresh(){}}},React.createElement(ConnectedAgents,{key:role,data}))));
     assert.equal(!!button(hq?'All Users / All Locations':'Team Tokens'),manager);
     const locked=document.querySelector('fieldset input:disabled');assert.ok(locked.checked);
-    assert.deepEqual([...document.querySelectorAll('option')].map(el=>el.value),['7','30','90']);
+    assert.deepEqual([...document.querySelectorAll('option')].map(el=>el.value),['7','30','90','never']);
+    const life=document.querySelector('select');assert.equal(life.value,'30');
     const input=document.querySelector('input:not([type=checkbox])');
     await act(()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(input,'Test');input.dispatchEvent(new window.Event('input',{bubbles:true}))});
     await act(()=>button('Create token').click());
     assert.equal(submitted.read_only,true);assert.deepEqual(submitted.location_ids,['a']);
     assert.match(document.body.textContent,/fixture-only/);
+    assert.equal(submitted.expires_days,30);assert.match(document.body.textContent,/Expires Jan/);assert.doesNotMatch(document.body.textContent,/Never expires/);
+    await act(()=>{life.value='never';life.dispatchEvent(new window.Event('change',{bubbles:true}))});
+    assert.match(document.body.textContent,/This token works until it is revoked/);
+    await act(()=>button('Create token').click());
+    assert.equal(submitted.expires_days,'never');assert.match(document.body.textContent,/Never expires\. It works until you revoke it/);
     await act(()=>button('Hide token').click());assert.doesNotMatch(document.body.textContent,/fixture-only/);
     await act(()=>button('Audit Log').click());assert.match(document.body.textContent,/Ask or jump/);
     const status=document.querySelector('select[aria-label=Status]');

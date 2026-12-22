@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createServerClient } from '@supabase/ssr';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
+import { authUnreachable } from './unavailable';
 
 /**
  * Delegated sessions let an authorized agent run the SAME server code the
@@ -61,6 +62,7 @@ function anonClient() {
 async function mint(userId: string): Promise<Minted> {
   const admin = createServiceClient();
   const { data: found, error: userError } = await admin.auth.admin.getUserById(userId);
+  if (authUnreachable(userError)) throw new DelegationError(503, 'Could not start a delegated session right now.');
   const user = found?.user;
   if (userError || !user?.email) throw new DelegationError(401, 'The person who connected this agent no longer has an active account.');
   const banned = (user as { banned_until?: string | null }).banned_until;

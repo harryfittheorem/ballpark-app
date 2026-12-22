@@ -105,7 +105,7 @@ function respond(fn) {
 /** An external MCP connection for the same person (the /api/mcp delegated path). */
 function mcpContext(role, { groups = null, limits = {} } = {}) {
   const grant = { id: crypto.randomUUID(), clientId: 'external-client', clientName: 'External agent', userId: 'user-1', tenantId: TENANT, label: 'External agent', capabilityGroups: groups, locationIds: null, limits, stopped: false, expiresAt: null };
-  db.tables.agent_grants.push({ id: grant.id, client_id: 'external-client', user_id: 'user-1', tenant_id: TENANT, label: grant.label, capability_groups: groups, limits, stopped_at: null, revoked_at: null });
+  db.tables.agent_grants.push({ id: grant.id, client_id: 'external-client', user_id: 'user-1', tenant_id: TENANT, label: grant.label, capability_groups: groups, limits, stopped_at: null, revoked_at: null, expires_at: null });
   return { ctx: ctxFor(role), grant, origin: 'https://club.example' };
 }
 /** What /api/mcp tools/call returns: the same helper Ask or jump uses. */
@@ -515,7 +515,11 @@ test('creation limits and management distinguish visibility from control',()=>{
   const {ctx}=principal('admin');
   const input={location_ids:[A.id],capability_groups:['read'],expires_days:7,read_only:true};
   assert.ok(issuance(ctx,input));
-  for(const p of [{location_ids:null},{location_ids:[]},{location_ids:[B.id]},{read_only:1},{expires_days:180},{max_amount:-1},{capability_groups:['unsupported']}])assert.equal(issuance(ctx,{...input,...p}),null);
+  for(const p of [{location_ids:[]},{location_ids:'x'},{location_ids:[1]},{read_only:1},{max_amount:-1},{capability_groups:['unsupported']},
+    ...[undefined,null,'',0,-1,180,NaN,'30','Never',true,[]].map(expires_days=>({expires_days}))])assert.equal(issuance(ctx,{...input,...p}),null,JSON.stringify(p));
+  for(const location_ids of [null,[B.id],[A.id,B.id],[crypto.randomUUID()]])assert.throws(()=>issuance(ctx,{...input,location_ids}),e=>e.status===403&&e.code==='location_scope_denied');
+  assert.equal(issuance(ctx,{...input,expires_days:'never'}).expiresInDays,null);
+  assert.equal(issuance(ctx,{...input,expires_days:30}).expiresInDays,30);
   const g={user_id:'peer',tenant_id:TENANT,location_ids:null};
   const peer={tenantId:TENANT,effectiveRole:'admin',locations:[A,B]};
   assert.deepEqual(authority(ctx,g,peer),{show:true,canManage:false,overlap:[A.id]});
@@ -558,7 +562,7 @@ test('HQ omitted and explicit locations route each report to its own tenant',asy
 test('header creation stores no raw token; stop, resume, revocation and OAuth consent persist bounds',async()=>{
  const {createHeaderTokenConnection,resolveAccessToken,revokeGrant,setStopped,createGrantWithCode}=require('@/lib/agent/grants');
  const {ctx}=principal('admin');
- const input={...issuance(ctx,{location_ids:[A.id],read_only:true}),userId:ctx.userId,tenantId:ctx.tenantId,label:'Test',clientName:'Test',origin:'https://fixture.invalid'};
+ const input={...issuance(ctx,{location_ids:[A.id],read_only:true,expires_days:30}),userId:ctx.userId,tenantId:ctx.tenantId,label:'Test',clientName:'Test',origin:'https://fixture.invalid'};
  const {accessToken,grantId}=await createHeaderTokenConnection(input);
  const resolve=()=>resolveAccessToken(accessToken,input.origin);
  assert.equal(JSON.stringify(db.tables).includes(accessToken),false);
@@ -580,6 +584,205 @@ test('header creation stores no raw token; stop, resume, revocation and OAuth co
  const legacy=await resolveAccessToken(rotated.access_token,input.origin);
  assert.equal(legacy.locationIds,null);
  assert.deepEqual(resolveAccessContext(ctx.userId,db.client,'admin',TENANT,{effectiveRole:'admin',tenantId:TENANT,locations:[B]},legacy).effectiveLocationIds,[B.id]);
+});
+
+const grantsLib=require('@/lib/agent/grants');
+const tokensLib=require('@/lib/agent/tokens');
+const contextLib=require('@/lib/assistant/context');
+const delegatedLib=require('@/lib/agent/delegatedSession');
+const ORIGIN='https://fixture.invalid';
+/** The real /api/mcp handler; only the minted session is replaced. */
+async function mcpPost(token,method='tools/list',params){
+  const {POST}=require('@/app/api/mcp/route');
+  const res=await POST(new Request(ORIGIN+'/api/mcp',{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:7,method,params})}));
+  return {status:res.status,retry:res.headers.get('retry-after'),body:await res.json()};
+}
+function session(t,ctx){
+  t.mock.method(delegatedLib,'delegatedStoreFor',async()=>({store:{getAll:()=>[],set(){}},accessToken:'fixture'}));
+  t.mock.method(contextLib,'assistantContextFromBearer',async(_,grant)=>resolveAccessContext(ctx.userId,db.client,ctx.role==='hq'?'super_admin':ctx.role,ctx.tenantId,await require('@/lib/agent/accessContext').liveAccess(ctx.userId),grant));
+}
+/** Make queries on one table fail from now on. */
+function breakTable(name,op,code){
+  const from=db.client.from;
+  db.client.from=table=>{
+    const q=from(table);
+    if(table!==name)return q;
+    const fail=()=>{for(const end of ['single','maybeSingle'])q[end]=async()=>({data:null,error:{code,message:'secret detail'}});q.then=r=>r({data:null,error:{code,message:'secret detail'}});};
+    if(op==='select')fail();else{const real=q[op];q[op]=(...a)=>{real(...a);fail();return q};}
+    return q;
+  };
+  return ()=>{db.client.from=from};
+}
+
+test('Never header token for all five roles: works far in the future until stopped, revoked or access is lost',async t=>{
+  for(const role of Object.keys(ranks)){
+    const {ctx}=principal(role);
+    session(t,ctx);
+    const input={...issuance(ctx,{location_ids:[A.id],expires_days:'never'}),userId:ctx.userId,tenantId:ctx.tenantId,label:'Never',clientName:'Never',origin:ORIGIN};
+    const made=await grantsLib.createHeaderTokenConnection(input);
+    assert.equal(made.expiresAt,null);
+    const grant=db.tables.agent_grants.find(g=>g.id===made.grantId);
+    assert.equal(grant.expires_at,null);
+    t.mock.timers.enable({apis:['Date'],now:Date.parse('2060-01-01T00:00Z')});
+    assert.equal((await mcpPost(made.accessToken)).status,200,role);
+    const call=(name)=>mcpPost(made.accessToken,'tools/call',{name,arguments:{}});
+    const info=(await call('connection_info')).body.result.structuredContent;
+    assert.equal(info.expires_at,null);assert.equal(info.never_expires,true);assert.equal(info.effective_role,role);
+    await grantsLib.setStopped(made.grantId,ctx.userId,true);
+    assert.equal((await call('connection_info')).body.result.structuredContent.emergency_stopped,true);
+    await grantsLib.setStopped(made.grantId,ctx.userId,false);
+    const live=(await db.client.rpc()).data;
+    db.client.rpc=async()=>({data:{...live,locations:[B]}});
+    const lost=await mcpPost(made.accessToken);
+    assert.equal(lost.status,403);assert.equal(lost.body.error,'location_scope_denied');
+    db.client.rpc=async()=>({data:null});
+    assert.equal((await mcpPost(made.accessToken)).status,403,'no longer staff');
+    db.client.rpc=async()=>({data:live});
+    assert.equal((await mcpPost(made.accessToken)).status,200);
+    await grantsLib.revokeGrant(made.grantId,ctx.userId,'fixture');
+    assert.equal((await mcpPost(made.accessToken)).status,401);
+    t.mock.timers.reset();t.mock.restoreAll();
+  }
+});
+
+test('Never changes role immediately and stops writes on a live connection',async()=>{
+  const d=principal('owner');
+  const row=db.tables.agent_grants.at(-1);
+  assert.equal(row.expires_at,null);
+  row.stopped_at=new Date().toISOString();
+  assert.equal((await mcpCall(d,'create_booking',{location_id:A.id})).data.code,'forbidden');
+  row.stopped_at=null;
+  db.client.rpc=async()=>({data:{effectiveRole:'admin',tenantId:TENANT,coachId:null,tenantWide:false,locations:[A]}});
+  assert.equal((await mcpCall(d,'connection_info',{})).data.code,'forbidden');
+  assert.equal(calls.length,0);
+});
+
+test('only an explicit null means Never; missing and malformed expiries are refused everywhere',async t=>{
+  assert.equal(tokensLib.isExpired(null),false);
+  for(const bad of [undefined,'','never','infinity',0,{},'2020-01-01'])assert.equal(tokensLib.isExpired(bad),true,String(bad));
+  assert.equal(tokensLib.isExpired(new Date(Date.now()+1000).toISOString()),false);
+  const {ctx}=principal('owner');session(t,ctx);
+  const base={...issuance(ctx,{location_ids:[A.id],expires_days:7}),userId:ctx.userId,tenantId:ctx.tenantId,label:'x',clientName:'x',origin:ORIGIN};
+  for(const expiresInDays of [undefined,NaN,0,-1])await assert.rejects(grantsLib.createHeaderTokenConnection({...base,expiresInDays}),/lifetime/);
+  const made=await grantsLib.createHeaderTokenConnection(base);
+  const token=db.tables.agent_tokens.at(-1),grant=db.tables.agent_grants.at(-1);
+  for(const row of [token,grant])for(const bad of [undefined,'garbage','2020-01-01']){
+    const keep=row.expires_at;row.expires_at=bad;
+    assert.equal((await mcpPost(made.accessToken)).status,401);row.expires_at=keep;
+  }
+  const d=principal('owner');db.tables.agent_grants.at(-1).expires_at=undefined;
+  assert.equal((await mcpCall(d,'connection_info',{})).data.code,'forbidden');
+});
+
+async function oauthPair(ctx,expires_days){
+  const verifier='s'.repeat(52);
+  const {code,grantId}=await grantsLib.createGrantWithCode({...issuance(ctx,{location_ids:[A.id],expires_days}),userId:ctx.userId,tenantId:ctx.tenantId,label:'x',clientId:'c',redirectUri:ORIGIN,codeChallenge:tokensLib.pkceChallenge(verifier),resource:ORIGIN+'/api/mcp'});
+  const exchange=()=>grantsLib.exchangeCode({code,clientId:'c',redirectUri:ORIGIN,origin:ORIGIN,verifier});
+  return {grantId,exchange};
+}
+test('OAuth Never: access tokens still expire hourly and the refresh token survives long inactivity; dated ones still lapse',async t=>{
+  const {ctx}=principal('owner');
+  const never=await oauthPair(ctx,'never'),dated=await oauthPair(ctx,90);
+  const a=await never.exchange(),b=await dated.exchange();
+  assert.equal(a.expires_in,3600);
+  const row=raw=>db.tables.agent_tokens.find(x=>x.token_hash===tokensLib.hashToken(raw));
+  assert.equal(row(a.refresh_token).expires_at,null);
+  assert.ok(row(a.access_token).expires_at&&row(b.refresh_token).expires_at);
+  const refresh=refreshToken=>grantsLib.rotateRefresh({refreshToken,clientId:'c',origin:ORIGIN});
+  t.mock.timers.enable({apis:['Date'],now:Date.now()+400*86_400_000});
+  await assert.rejects(grantsLib.resolveAccessToken(a.access_token,ORIGIN),/expired/);
+  await assert.rejects(refresh(b.refresh_token),e=>e.code==='invalid_grant');
+  const next=await refresh(a.refresh_token);
+  assert.equal(row(next.refresh_token).expires_at,null);
+  assert.equal((await grantsLib.resolveAccessToken(next.access_token,ORIGIN)).expiresAt,null);
+  await assert.rejects(refresh(a.refresh_token),/revoked for safety/);
+  await assert.rejects(refresh(next.refresh_token),e=>e.code==='invalid_grant');
+});
+
+test('token and OAuth approval routes: out-of-scope is 403, malformed is 400, Never is accepted by name',async t=>{
+  const {ctx}=principal('admin');
+  t.mock.method(contextLib,'assistantContextFromCookies',async()=>ctx);
+  const {POST}=require('@/app/api/agents/tokens/route');
+  const good={action:'create_header_token',label:'x',location_ids:[A.id],capability_groups:['read'],read_only:true,expires_days:30};
+  const create=async body=>{const r=await POST(new Request(ORIGIN+'/api/agents/tokens',{method:'POST',body:JSON.stringify({...good,...body})}));return {status:r.status,body:await r.json()}};
+  const answers=[];
+  for(const location_ids of [[B.id],[C.id],[crypto.randomUUID()],[A.id,B.id],null]){const r=await create({location_ids});assert.equal(r.status,403);answers.push(r.body.error);}
+  assert.equal(new Set(answers).size,1,'unknown and existing locations look the same');assert.match(answers[0],/outside your assigned location/);
+  for(const bad of [{label:''},{label:'x'.repeat(121)},{max_amount:-1},{capability_groups:['nope']},{location_ids:[]},{expires_days:null},{expires_days:undefined},{expires_days:'30'},{expires_days:31}])assert.equal((await create(bad)).status,400,JSON.stringify(bad));
+  const never=await create({expires_days:'never'});
+  assert.equal(never.status,200);assert.equal(never.body.expiresAt,null);
+  assert.ok((await create({})).body.expiresAt);
+
+  t.mock.method(require('@/lib/agent/consent'),'checkConsentRequest',async()=>({ok:true,request:{clientId:'c',clientName:'Agent',redirectUri:'https://agent.example/cb',codeChallenge:'x',state:null,resource:ORIGIN+'/api/mcp'}}));
+  const {POST:approve}=require('@/app/api/oauth/authorize/route');
+  const consent=async over=>{const f=new FormData();for(const [k,v] of Object.entries({decision:'approve',access:'read',location_ids:A.id,expires_days:'90',...over}))if(v!==undefined)f.set(k,v);return approve(new Request(ORIGIN+'/api/oauth/authorize',{method:'POST',body:f}))};
+  for(const over of [{location_ids:B.id},{location_ids:crypto.randomUUID()},{all:'yes'}]){const r=await consent(over);assert.equal(r.status,403);assert.match(await r.text(),/outside your assigned location/);}
+  for(const over of [{expires_days:undefined},{expires_days:''},{expires_days:'Never'},{expires_days:'365'},{access:'x'},{max_amount:'-1'}])assert.equal((await consent(over)).status,400,JSON.stringify(over));
+  assert.equal((await consent({expires_days:'never'})).status,303);assert.equal(db.tables.agent_grants.at(-1).expires_at,null);
+  assert.equal((await consent({})).status,303);assert.ok(db.tables.agent_grants.at(-1).expires_at);
+});
+
+test('injected backend failures at each MCP stage are a retryable 503, never 401, 403 or 500, and logs stay clean',async t=>{
+  const {ctx}=principal('owner');
+  const made=await grantsLib.createHeaderTokenConnection({...issuance(ctx,{location_ids:[A.id],expires_days:'never'}),userId:ctx.userId,tenantId:ctx.tenantId,label:'x',clientName:'x',origin:ORIGIN});
+  const logs=[];t.mock.method(console,'error',(...a)=>logs.push(a.join(' ')));
+  const expect503=async(label,...args)=>{
+    const r=await mcpPost(made.accessToken,...args);
+    assert.equal(r.status,503,label);assert.equal(r.retry,'5');assert.equal(r.body.error.data.transient,true);assert.equal(r.body.error.code,-32003);
+    return r;
+  };
+  for(const table of ['agent_tokens','agent_grants']){const fix=breakTable(table,'select','57014');await expect503(table);fix();}
+  t.mock.method(delegatedLib,'delegatedStoreFor',async()=>{throw new delegatedLib.DelegationError(503,'x')});await expect503('session');
+  t.mock.method(delegatedLib,'delegatedStoreFor',async()=>{throw new TypeError('fetch failed '+made.accessToken)});await expect503('unexpected');
+  t.mock.method(delegatedLib,'delegatedStoreFor',async()=>{throw new delegatedLib.DelegationError(401,'suspended')});assert.equal((await mcpPost(made.accessToken)).status,401);
+  session(t,ctx);
+  const live=db.client.rpc;
+  t.mock.method(contextLib,'assistantContextFromBearer',async()=>{throw new (require('@/lib/agent/unavailable').AgentUnavailableError)('auth_verify')});await expect503('auth');
+  session(t,ctx);
+  const call=['tools/call',{name:'connection_info',arguments:{}}];
+  t.mock.method(contextLib,'assistantContextFromBearer',async(_,grant)=>resolveAccessContext(ctx.userId,db.client,'owner',TENANT,(await live()).data,grant));
+  for(const code of ['','PGRST003','53300','57P01']){db.client.rpc=async()=>({data:null,error:{code}});const r=await expect503('live '+code,...call);assert.equal(r.body.id,7);}
+  db.client.rpc=async()=>({data:null,error:{code:'P0002'}});
+  assert.equal((await mcpPost(made.accessToken,...call)).status,403,'a definite refusal is still a refusal');
+  db.client.rpc=live;
+  let fix=breakTable('agent_operations','insert','');await expect503('activity log',...call);fix();
+  fix=breakTable('kids','select','');await expect503('location guard','tools/call',{name:'get_location_overview',arguments:{kid_id:FAMILY}});fix();
+  assert.equal((await mcpPost(made.accessToken)).status,200,'recovers');
+  assert.ok(logs.length);
+  for(const line of logs){assert.ok(!line.includes(made.accessToken)&&!line.includes('secret detail')&&!line.includes(ctx.email),line);}
+  assert.match(logs.join('\n'),/token_lookup[^]*connection_lookup[^]*delegated_session[^]*unexpected[^]*auth_verify[^]*live_access[^]*activity_log[^]*location_guard/);
+});
+
+test('auth-server outages are told apart from rejected sessions',()=>{
+  const {authUnreachable}=require('@/lib/agent/unavailable');
+  for(const e of [{},{status:0},{status:500},{status:503},{status:429}])assert.equal(authUnreachable(e),true);
+  for(const e of [null,undefined,{status:400},{status:401},{status:403},{status:404}])assert.equal(authUnreachable(e),false);
+});
+
+test('a failed token write releases the code or refresh token, so the retry works instead of revoking the connection',async()=>{
+  const {ctx}=principal('owner');
+  const {exchange,grantId}=await oauthPair(ctx,'never');
+  let fix=breakTable('agent_tokens','insert','57014');
+  await assert.rejects(exchange(),e=>e.status===503);fix();
+  const pair=await exchange();
+  const refresh=()=>grantsLib.rotateRefresh({refreshToken:pair.refresh_token,clientId:'c',origin:ORIGIN});
+  fix=breakTable('agent_tokens','insert','57014');
+  await assert.rejects(refresh(),e=>e.status===503);fix();
+  assert.ok((await refresh()).access_token);
+  assert.equal(db.tables.agent_grants.find(g=>g.id===grantId).revoked_at??null,null);
+  fix=breakTable('agent_tokens','select','');
+  const {POST}=require('@/app/api/oauth/token/route');
+  const r=await POST(new Request(ORIGIN+'/api/oauth/token',{method:'POST',body:new URLSearchParams({grant_type:'refresh_token',refresh_token:'chr_x',client_id:'c'})}));
+  assert.equal(r.status,503);fix();
+});
+
+test('Ask or jump lists Agent Connectors once, under Settings, for every role',()=>{
+  const {featuresFor}=require('@/lib/assistant/catalogue');
+  for(const role of Object.keys(ranks)){
+    const {ctx}=principal(role);
+    const hits=featuresFor(ctx).filter(p=>p.label==='Agent Connectors');
+    assert.deepEqual(hits.map(p=>[p.section,p.href]),[['Settings',`/${ctx.role}/agents`]]);
+  }
 });
 
 test('staff Ask dispatches booking immediately and reports forbidden actions plainly',async t=>{

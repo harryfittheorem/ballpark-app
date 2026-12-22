@@ -21,8 +21,13 @@ const ADMIN_NAV: NavSection[] = [
       { label: 'Messages', href: '/admin/messages', icon: MessageSquare },
       { label: 'Staff CRM', href: '/admin/crm', icon: MessageSquare },
       { label: 'Promo Codes', href: '/admin/promo-codes', icon: Tag },
+    ],
+  },
+  {
+    label: 'Settings',
+    items: [
       { label: 'Settings', href: '/admin/settings', icon: Settings },
-      {label:'Agent Connectors',href:'/admin/agents',icon:Bot},
+      { label: 'Agent Connectors', href: '/admin/agents', icon: Bot },
     ],
   },
 ];
@@ -76,7 +81,7 @@ const OWNER_NAV: NavSection[] = [
     ],
   },
   {
-    label: 'Config',
+    label: 'Settings',
     items: [
       { label: 'Points & Rewards', href: '/owner/points-rewards', icon: Sparkles },
       { label: 'Homework Rules', href: '/owner/homework-rules', icon: ClipboardList },

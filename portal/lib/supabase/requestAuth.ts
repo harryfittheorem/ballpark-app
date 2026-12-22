@@ -1,6 +1,7 @@
 import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import { getCoachCapabilities, readTenantId } from '@/lib/auth';
+import { authUnreachable } from '@/lib/agent/unavailable';
 
 /**
  * Request-scoped auth. Layouts and pages render in parallel, so without this
@@ -16,7 +17,8 @@ export const getRequestAuth = cache(async () => {
   const { data: { user }, error } = await client.auth.getUser();
   const verifiedUser = error ? null : user;
   const { data: { session } } = await client.auth.getSession();
-  return { client, user: verifiedUser, session };
+  // `unavailable`: the auth server gave no answer, so `user` is null without being rejected.
+  return { client, user: verifiedUser, session, unavailable: authUnreachable(error) };
 });
 
 /**

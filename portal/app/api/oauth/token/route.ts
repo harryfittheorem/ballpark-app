@@ -1,4 +1,5 @@
 import { AgentAuthError, exchangeCode, publicOrigin, rotateRefresh } from '@/lib/agent/grants';
+import { AgentUnavailableError } from '@/lib/agent/unavailable';
 import { CORS } from '@/lib/agent/oauthMetadata';
 import { checkRateLimit } from '@/lib/rateLimit';
 
@@ -33,6 +34,10 @@ export async function POST(request: Request) {
     return Response.json({ error: 'unsupported_grant_type' }, { status: 400, headers: CORS });
   } catch (error) {
     if (error instanceof AgentAuthError) return Response.json({ error: error.code, error_description: error.message }, { status: 400, headers: CORS });
+    if (error instanceof AgentUnavailableError) {
+      console.error('[oauth] temporarily unavailable:', error.stage, error.code);
+      return Response.json({ error: 'temporarily_unavailable', error_description: error.message }, { status: 503, headers: { ...CORS, 'Retry-After': '5' } });
+    }
     console.error('[oauth] token failed:', error instanceof Error ? error.message : error);
     return Response.json({ error: 'server_error' }, { status: 500, headers: CORS });
   }

@@ -14,6 +14,7 @@ import {
 } from '@/lib/supabase/ownerQueries';
 import { routeFor } from './dispatch';
 import { listGrantsForUser, revokeGrant, setStopped } from './grants';
+import { AgentUnavailableError } from './unavailable';
 import {
   activationOutcome, cancelOperation, getOperation, listOperations, paymentRetryOutcome, resolveUncertain,
   type OperationRecord,
@@ -131,7 +132,7 @@ export const AGENT_TOOLS: AgentTool[] = [
       acting_for: { user_id: d.ctx.userId, email: d.ctx.email, current_role: d.ctx.role, location: d.ctx.tenantId },
       agent: { client: d.grant.clientName, connection_label: d.grant.label, grant_id: d.grant.id },
       access: d.grant.capabilityGroups ? d.grant.capabilityGroups.map(g => CAPABILITY_GROUPS[g]) : 'Full delegation: everything this person’s account can currently do',
-      owner_limits: d.grant.limits, emergency_stopped: d.grant.stopped, expires_at: d.grant.expiresAt,
+      owner_limits: d.grant.limits, emergency_stopped: d.grant.stopped, expires_at: d.grant.expiresAt, never_expires: d.grant.expiresAt === null,
       approvals: 'No Clubhouse confirmation is needed. Any approval conversation you run is yours; report it in approvalContext for the audit trail.',
     }),
   },
@@ -567,6 +568,8 @@ export async function callAgentTool(d: DelegatedContext, name: string, args: unk
   } catch (error) {
     if(error instanceof AssistantAccessError)return {ok:false,code:error.code,error:error.message};
     if (error instanceof ToolInputError) return { ok: false, error: error.message };
+    // External agents get a retryable 503 from /api/mcp; Ask or jump keeps its plain message below.
+    if (error instanceof AgentUnavailableError && d.source !== 'ask_or_jump') throw error;
     console.error(`[agent] tool ${name} failed:`, error instanceof Error ? error.message : error);
     return { ok: false, error: error instanceof Error && /idempotencyKey/.test(error.message) ? error.message : 'The request could not be completed right now.' };
   }

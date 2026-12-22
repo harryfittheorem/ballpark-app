@@ -4,6 +4,8 @@ import { AssistantAccessError, liveAccess, outside } from './accessContext';
 import { guard, forbidden } from './locationGuard';
 import { auditFields, execution, type Execution } from './requestScope';
 import { networkTool } from './policy';
+import { isExpired } from './tokens';
+import { AgentUnavailableError } from './unavailable';
 import type { ActiveGrant } from './grants';
 
 async function log(s: Execution, status: string, error?: string) {
@@ -22,7 +24,7 @@ async function log(s: Execution, status: string, error?: string) {
       error,
       completed_at: new Date().toISOString(),
     });
-  if (failed) throw new Error('Could not record activity.');
+  if (failed) throw new AgentUnavailableError('activity_log', failed.code);
 }
 export async function scopedExecution(
   ctx: AssistantContext,
@@ -56,6 +58,7 @@ export async function scopedExecution(
         .eq('id', grant.id)
         .eq('user_id', ctx.userId)
         .maybeSingle();
+      if (error) throw new AgentUnavailableError('connection_check', error.code);
       if (
         data?.location_ids &&
         (ctx.network || ctx.effectiveLocationIds.some((id) => !data.location_ids.includes(id)))
@@ -73,10 +76,9 @@ export async function scopedExecution(
       )
         forbidden();
       if (
-        error ||
         !data ||
         data.revoked_at ||
-        Date.parse(data.expires_at) <= Date.now() ||
+        isExpired(data.expires_at) ||
         (data.stopped_at && kind === 'write')
       )
         forbidden();
@@ -104,7 +106,10 @@ export async function scopedExecution(
         return value;
       }
       if (kind !== 'write' || !(value && typeof value === 'object' && 'operation_id' in value))
-        await log(s, 'succeeded');
+        await log(s, 'succeeded').catch((e) => {
+          // The change already ran, so never invite a retry.
+          throw kind === 'write' ? new Error('Could not record activity.') : e;
+        });
       const labels = { locations: batch, scope: batch.map((l) => l.name).join(', ') };
       if (!grant && local && kind === 'read') {
         const result = value as { ok: boolean; data?: unknown };
@@ -119,7 +124,7 @@ export async function scopedExecution(
       s,
       e instanceof AssistantAccessError ? 'blocked' : 'failed',
       e instanceof AssistantAccessError ? e.code : 'execution_failed',
-    );
+    ).catch(() => console.error('[agent] could not record a refused or failed call:', name));
     throw e;
   }
 }

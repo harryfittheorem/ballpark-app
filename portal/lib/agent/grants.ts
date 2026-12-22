@@ -3,8 +3,9 @@ import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { forgetDelegatedSession } from './delegatedSession';
 import { isCapabilityGroup, parseLimits, type CapabilityGroup, type GrantLimits } from './scopes';
 import {
-  ACCESS_TTL_SECONDS, CODE_TTL_SECONDS, REFRESH_TTL_SECONDS, hashToken, mcpResource, newToken, verifyPkce,
+  ACCESS_TTL_SECONDS, CODE_TTL_SECONDS, REFRESH_TTL_SECONDS, hashToken, isExpired, mcpResource, newToken, verifyPkce,
 } from './tokens';
+import { AgentUnavailableError } from './unavailable';
 
 /** Public origin of this portal as the agent sees it (behind the Replit proxy). */
 export function publicOrigin(request: Request): string {
@@ -26,7 +27,8 @@ export interface GrantRow {
   limits: unknown;
   stopped_at: string | null;
   revoked_at: string | null;
-  expires_at: string;
+  /** null = never expires. */
+  expires_at: string | null;
   last_used_at: string | null;
   created_at: string;
 }
@@ -43,7 +45,8 @@ export interface ActiveGrant {
   locationIds: string[] | null;
   limits: GrantLimits;
   stopped: boolean;
-  expiresAt: string;
+  /** null = never expires. */
+  expiresAt: string | null;
 }
 
 export class AgentAuthError extends Error {
@@ -51,6 +54,13 @@ export class AgentAuthError extends Error {
 }
 
 const db = (): SupabaseClient => createServiceClient() as unknown as SupabaseClient;
+
+/** null is the person's explicit "Never"; anything else must be a real number of days. */
+function expiryFrom(days: number | null): string | null {
+  if (days === null) return null;
+  if (!Number.isFinite(days) || days <= 0) throw new Error('A connection needs a valid lifetime');
+  return new Date(Date.now() + days * 86_400_000).toISOString();
+}
 
 function toActive(row: GrantRow, clientName: string): ActiveGrant {
   return {
@@ -77,14 +87,14 @@ export async function loadClient(clientId: string) {
 /** Create the delegation and a single-use authorization code. Caller has verified the person. */
 export async function createGrantWithCode(input: {
   clientId: string; userId: string; tenantId: string | null; label: string;
-  locationIds:string[]|null; effectiveRole:string; readOnly:boolean; capabilityGroups: CapabilityGroup[] | null; limits: GrantLimits; expiresInDays: number;
+  locationIds:string[]|null; effectiveRole:string; readOnly:boolean; capabilityGroups: CapabilityGroup[] | null; limits: GrantLimits; expiresInDays: number | null;
   redirectUri: string; codeChallenge: string; resource: string;
 }): Promise<{ code: string; grantId: string }> {
   const client = db();
   const { data: grant, error } = await client.from('agent_grants').insert({
     client_id: input.clientId, user_id: input.userId, tenant_id: input.tenantId, label: input.label,
     location_ids:input.locationIds, role_at_creation:input.effectiveRole, read_only:input.readOnly, capability_groups: input.capabilityGroups, limits: input.limits,
-    expires_at: new Date(Date.now() + input.expiresInDays * 86_400_000).toISOString(),
+    expires_at: expiryFrom(input.expiresInDays),
   }).select('id').single();
   if (error || !grant) throw new Error('Could not save the connection');
   const code = newToken('chc');
@@ -97,15 +107,16 @@ export async function createGrantWithCode(input: {
   return { code, grantId: grant.id as string };
 }
 
-async function issueTokens(grantId: string, audience: string) {
+/** Access tokens always rotate hourly. A never-expiring connection's refresh token must not lapse from inactivity. */
+async function issueTokens(grantId: string, audience: string, neverExpires: boolean) {
   const access = newToken('cha');
   const refresh = newToken('chr');
   const now = Date.now();
   const { error } = await db().from('agent_tokens').insert([
     { token_hash: hashToken(access), token_prefix:access.slice(0,12), grant_id: grantId, kind: 'access', audience, expires_at: new Date(now + ACCESS_TTL_SECONDS * 1000).toISOString() },
-    { token_hash: hashToken(refresh), grant_id: grantId, kind: 'refresh', audience, expires_at: new Date(now + REFRESH_TTL_SECONDS * 1000).toISOString() },
+    { token_hash: hashToken(refresh), grant_id: grantId, kind: 'refresh', audience, expires_at: neverExpires ? null : new Date(now + REFRESH_TTL_SECONDS * 1000).toISOString() },
   ]);
-  if (error) throw new Error('Could not issue tokens');
+  if (error) throw new AgentUnavailableError('token_issue', error.code);
   return { access_token: access, token_type: 'Bearer', expires_in: ACCESS_TTL_SECONDS, refresh_token: refresh, scope: 'clubhouse' };
 }
 
@@ -113,17 +124,17 @@ async function issueTokens(grantId: string, audience: string) {
  * For MCP clients that only accept a fixed Authorization header (e.g. a
  * server-side API call that names an MCP server URL). The signed-in person
  * creates it in Clubhouse; the token is shown once, is bound to this MCP
- * resource, and lives no longer than the delegation (max 90 days).
+ * resource, and lives as long as the delegation (up to 90 days, or until revoked).
  */
 export async function createHeaderTokenConnection(input: {
   userId: string; tenantId: string | null; label: string; clientName: string;
-  locationIds:string[]|null; effectiveRole:string; readOnly:boolean; capabilityGroups: CapabilityGroup[] | null; limits: GrantLimits; expiresInDays: number; origin: string;
+  locationIds:string[]|null; effectiveRole:string; readOnly:boolean; capabilityGroups: CapabilityGroup[] | null; limits: GrantLimits; expiresInDays: number | null; origin: string;
 }) {
   const client = db();
   const { data: registered, error: clientError } = await client.from('agent_clients')
     .insert({ client_name: input.clientName, redirect_uris: [], software_id: 'header-token' }).select('id').single();
   if (clientError || !registered) throw new Error('Could not save the connection');
-  const expiresAt = new Date(Date.now() + input.expiresInDays * 86_400_000).toISOString();
+  const expiresAt = expiryFrom(input.expiresInDays);
   const { data: grant, error } = await client.from('agent_grants').insert({
     client_id: registered.id, user_id: input.userId, tenant_id: input.tenantId, label: input.label,
     location_ids:input.locationIds, role_at_creation:input.effectiveRole, read_only:input.readOnly, capability_groups: input.capabilityGroups, limits: input.limits, expires_at: expiresAt,
@@ -136,11 +147,23 @@ export async function createHeaderTokenConnection(input: {
 }
 
 async function grantUsable(grantId: string): Promise<GrantRow> {
-  const { data } = await db().from('agent_grants').select('*').eq('id', grantId).maybeSingle();
+  const { data, error } = await db().from('agent_grants').select('*').eq('id', grantId).maybeSingle();
+  if (error) throw new AgentUnavailableError('connection_lookup', error.code);
   const grant = data as GrantRow | null;
   if (!grant || grant.revoked_at) throw new AgentAuthError(400, 'invalid_grant', 'This connection was revoked.');
-  if (new Date(grant.expires_at).getTime() <= Date.now()) throw new AgentAuthError(400, 'invalid_grant', 'This connection has expired.');
+  if (isExpired(grant.expires_at)) throw new AgentAuthError(400, 'invalid_grant', 'This connection has expired.');
   return grant;
+}
+
+/**
+ * A backend failure must not burn a single-use code or refresh token: the
+ * client's retry would look like reuse and revoke the connection. Undoes only
+ * this request's own claim (matched by its timestamp).
+ */
+async function releaseClaim(table: 'agent_auth_codes' | 'agent_tokens', claimedAt: string, hash: string) {
+  const [key, column] = table === 'agent_tokens' ? ['token_hash', 'replaced_at'] : ['code_hash', 'used_at'];
+  const { error } = await db().from(table).update({ [column]: null }).eq(key, hash).eq(column, claimedAt);
+  if (error) console.error('[oauth] could not release a claimed credential:', table, error.code || 'unknown');
 }
 
 export async function exchangeCode(input: { code: string; verifier: unknown; clientId: string; redirectUri: string; origin: string; resource?: string | null }) {
@@ -148,12 +171,18 @@ export async function exchangeCode(input: { code: string; verifier: unknown; cli
   const expectedResource = mcpResource(input.origin);
   if (input.resource && input.resource.replace(/\/$/, '') !== expectedResource) throw new AgentAuthError(400, 'invalid_target', 'Tokens are only issued for this Clubhouse MCP server.');
   // Single use: claim the code atomically before anything else.
-  const { data } = await client.from('agent_auth_codes').update({ used_at: new Date().toISOString() })
-    .eq('code_hash', hashToken(input.code)).is('used_at', null).select('*').maybeSingle();
+  const hash = hashToken(input.code);
+  const claimedAt = new Date().toISOString();
+  const { data, error } = await client.from('agent_auth_codes').update({ used_at: claimedAt })
+    .eq('code_hash', hash).is('used_at', null).select('*').maybeSingle();
+  if (error) {
+    await releaseClaim('agent_auth_codes', claimedAt, hash);
+    throw new AgentUnavailableError('code_claim', error.code);
+  }
   const row = data as { grant_id: string; client_id: string; redirect_uri: string; code_challenge: string; resource: string; expires_at: string } | null;
   if (!row) {
     // A replayed code revokes the delegation it created (RFC 6749 §4.1.2).
-    const { data: used } = await client.from('agent_auth_codes').select('grant_id').eq('code_hash', hashToken(input.code)).maybeSingle();
+    const { data: used } = await client.from('agent_auth_codes').select('grant_id').eq('code_hash', hash).maybeSingle();
     if (used?.grant_id) await revokeGrant(used.grant_id as string, null, 'authorization code replay');
     throw new AgentAuthError(400, 'invalid_grant', 'The authorization code is invalid or already used.');
   }
@@ -161,29 +190,45 @@ export async function exchangeCode(input: { code: string; verifier: unknown; cli
   if (row.client_id !== input.clientId || row.redirect_uri !== input.redirectUri) throw new AgentAuthError(400, 'invalid_grant', 'The code was issued to a different client or redirect URI.');
   if (!verifyPkce(input.verifier, row.code_challenge)) throw new AgentAuthError(400, 'invalid_grant', 'PKCE verification failed.');
   if (row.resource !== expectedResource) throw new AgentAuthError(400, 'invalid_target', 'The code was issued for a different resource.');
-  await grantUsable(row.grant_id);
-  return issueTokens(row.grant_id, expectedResource);
+  try {
+    const grant = await grantUsable(row.grant_id);
+    return await issueTokens(row.grant_id, expectedResource, grant.expires_at === null);
+  } catch (e) {
+    if (e instanceof AgentUnavailableError) await releaseClaim('agent_auth_codes', claimedAt, hash);
+    throw e;
+  }
 }
 
 export async function rotateRefresh(input: { refreshToken: string; clientId: string; origin: string }) {
   const client = db();
   const hash = hashToken(input.refreshToken);
-  const { data } = await client.from('agent_tokens').select('grant_id, kind, audience, expires_at, revoked_at, replaced_at').eq('token_hash', hash).maybeSingle();
-  const token = data as { grant_id: string; kind: string; audience: string; expires_at: string; revoked_at: string | null; replaced_at: string | null } | null;
+  const { data, error } = await client.from('agent_tokens').select('grant_id, kind, audience, expires_at, revoked_at, replaced_at').eq('token_hash', hash).maybeSingle();
+  if (error) throw new AgentUnavailableError('token_lookup', error.code);
+  const token = data as { grant_id: string; kind: string; audience: string; expires_at: string | null; revoked_at: string | null; replaced_at: string | null } | null;
   if (!token || token.kind !== 'refresh' || token.revoked_at) throw new AgentAuthError(400, 'invalid_grant', 'The refresh token is invalid.');
   if (token.replaced_at) {
     // Reuse of a rotated refresh token means it leaked: end the delegation.
     await revokeGrant(token.grant_id, null, 'refresh token reuse');
     throw new AgentAuthError(400, 'invalid_grant', 'The refresh token was already used; the connection has been revoked for safety.');
   }
-  if (new Date(token.expires_at).getTime() <= Date.now()) throw new AgentAuthError(400, 'invalid_grant', 'The refresh token expired.');
+  if (isExpired(token.expires_at)) throw new AgentAuthError(400, 'invalid_grant', 'The refresh token expired.');
   if (token.audience !== mcpResource(input.origin)) throw new AgentAuthError(400, 'invalid_grant', 'The refresh token belongs to a different resource.');
   const grant = await grantUsable(token.grant_id);
   if (grant.client_id !== input.clientId) throw new AgentAuthError(400, 'invalid_grant', 'The refresh token was issued to a different client.');
-  const { data: claimed } = await client.from('agent_tokens').update({ replaced_at: new Date().toISOString() })
+  const claimedAt = new Date().toISOString();
+  const { data: claimed, error: claimError } = await client.from('agent_tokens').update({ replaced_at: claimedAt })
     .eq('token_hash', hash).is('replaced_at', null).select('token_hash').maybeSingle();
+  if (claimError) {
+    await releaseClaim('agent_tokens', claimedAt, hash);
+    throw new AgentUnavailableError('token_claim', claimError.code);
+  }
   if (!claimed) throw new AgentAuthError(400, 'invalid_grant', 'The refresh token was already used.');
-  return issueTokens(token.grant_id, token.audience);
+  try {
+    return await issueTokens(token.grant_id, token.audience, grant.expires_at === null);
+  } catch (e) {
+    await releaseClaim('agent_tokens', claimedAt, hash);
+    throw e;
+  }
 }
 
 /** RFC 7009: revoking either token ends the whole delegation. */
@@ -195,15 +240,17 @@ export async function revokeByToken(rawToken: string) {
 /** Resolve an MCP bearer token to an active delegation, or throw. */
 export async function resolveAccessToken(rawToken: string, origin: string): Promise<ActiveGrant> {
   const client = db();
-  const { data } = await client.from('agent_tokens').select('grant_id, kind, audience, expires_at, revoked_at').eq('token_hash', hashToken(rawToken)).maybeSingle();
-  const token = data as { grant_id: string; kind: string; audience: string; expires_at: string; revoked_at: string | null } | null;
+  const { data, error } = await client.from('agent_tokens').select('grant_id, kind, audience, expires_at, revoked_at').eq('token_hash', hashToken(rawToken)).maybeSingle();
+  if (error) throw new AgentUnavailableError('token_lookup', error.code);
+  const token = data as { grant_id: string; kind: string; audience: string; expires_at: string | null; revoked_at: string | null } | null;
   if (!token || token.kind !== 'access' || token.revoked_at) throw new AgentAuthError(401, 'invalid_token', 'The access token is not recognised.');
-  if (new Date(token.expires_at).getTime() <= Date.now()) throw new AgentAuthError(401, 'invalid_token', 'The access token expired. Refresh it.');
+  if (isExpired(token.expires_at)) throw new AgentAuthError(401, 'invalid_token', 'The access token expired. Refresh it.');
   if (token.audience !== mcpResource(origin)) throw new AgentAuthError(401, 'invalid_token', 'The access token was issued for a different server.');
-  const { data: grantData } = await client.from('agent_grants').select('*, agent_clients(client_name)').eq('id', token.grant_id).maybeSingle();
+  const { data: grantData, error: grantError } = await client.from('agent_grants').select('*, agent_clients(client_name)').eq('id', token.grant_id).maybeSingle();
+  if (grantError) throw new AgentUnavailableError('connection_lookup', grantError.code);
   const grant = grantData as (GrantRow & { agent_clients: { client_name: string } | null }) | null;
   if (!grant || grant.revoked_at) throw new AgentAuthError(401, 'invalid_token', 'This connection was revoked by its owner.');
-  if (new Date(grant.expires_at).getTime() <= Date.now()) throw new AgentAuthError(401, 'invalid_token', 'This connection has expired. Reconnect the agent.');
+  if (isExpired(grant.expires_at)) throw new AgentAuthError(401, 'invalid_token', 'This connection has expired. Reconnect the agent.');
   void client.from('agent_grants').update({ last_used_at: new Date().toISOString() }).eq('id', grant.id).then(() => undefined);
   return {...toActive(grant, grant.agent_clients?.client_name ?? 'Agent'),tokenPrefix:rawToken.slice(0,12)};
 }

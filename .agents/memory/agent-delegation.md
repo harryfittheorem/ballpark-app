@@ -31,3 +31,7 @@ Non-2xx responses from non-replay-safe handlers become `needs_reconciliation` un
 Preserve tenant-wide access for verified existing unassigned owners only. A previously restricted owner remains blocked after the last assignment is removed until reassigned.
 **Why:** the user explicitly distinguished a removed assignment from an owner who was never restricted.
 **How to apply:** keep the distinction per user and tenant across restarts and migrations. Never infer broad access from an empty lookup or error.
+
+Connection expiry: only an explicit empty value means "Never"; missing or malformed is expired. A backend failure must surface as a retryable 503 and release any single-use code or refresh token already claimed.
+**Why:** agents discard a connection on 401/invalid_grant, and retrying a burned refresh token looks like theft and revokes the connection, which is fatal for one meant to last forever.
+**How to apply:** never collapse a query error into "not found" on an authorization path, and never invite a retry after a change has already run.

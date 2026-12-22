@@ -285,7 +285,8 @@ async function execute(row: OperationRecord, input: Pick<RunInput, 'grant' | 'ta
     if (busy?.length) return finish(row.id, 'blocked', {}, 'Another operation is changing this record right now.');
   }
   // Emergency stop and revocation are re-read immediately before dispatch.
-  const { data: grant } = await client.from('agent_grants').select('stopped_at, revoked_at').eq('id', input.grant.id).maybeSingle();
+  const { data: grant, error: grantError } = await client.from('agent_grants').select('stopped_at, revoked_at').eq('id', input.grant.id).maybeSingle();
+  if (grantError) return finish(row.id, 'blocked', { transient: true }, 'The connection could not be checked right now. Nothing was changed; try again.');
   if (!grant || grant.revoked_at) return finish(row.id, 'cancelled', null, 'Connection revoked.');
   if (grant.stopped_at) return finish(row.id, 'blocked', null, 'This connection is emergency-stopped. Its owner must resume it in Clubhouse before it can make changes.');
 

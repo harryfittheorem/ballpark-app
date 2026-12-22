@@ -1,4 +1,4 @@
-import { assistantContextFromCookies } from '@/lib/assistant/context';
+import { AssistantAccessError, assistantContextFromCookies } from '@/lib/assistant/context';
 import { issuance } from '@/lib/agent/connectors';
 import { NextResponse } from 'next/server';
 import { createGrantWithCode, publicOrigin } from '@/lib/agent/grants';
@@ -49,13 +49,19 @@ export async function POST(request: Request) {
 
   if (!['read', 'full', 'limited'].includes(field('access') ?? ''))
     return new NextResponse('Select access.', { status: 400 });
-  const settings = issuance(ctx, {
-    location_ids: field('all') === 'yes' ? null : form.getAll('location_ids'),
-    capability_groups: field('access') === 'limited' ? form.getAll('groups') : null,
-    read_only: field('access') === 'read',
-    max_amount: field('max_amount'),
-    expires_days: Number(field('expires_days')),
-  });
+  let settings: ReturnType<typeof issuance>;
+  try {
+    settings = issuance(ctx, {
+      location_ids: field('all') === 'yes' ? null : form.getAll('location_ids'),
+      capability_groups: field('access') === 'limited' ? form.getAll('groups') : null,
+      read_only: field('access') === 'read',
+      max_amount: field('max_amount'),
+      expires_days: field('expires_days') === 'never' ? 'never' : Number(field('expires_days')),
+    });
+  } catch (e) {
+    if (e instanceof AssistantAccessError) return new NextResponse(e.message, { status: e.status });
+    throw e;
+  }
   if (!settings)
     return new NextResponse('Choose valid locations, permissions, limit and lifetime.', { status: 400 });
   const label = (field('label') || req.clientName).trim().slice(0, 120) || req.clientName;

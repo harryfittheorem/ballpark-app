@@ -20,6 +20,8 @@ const when = (iso: string | null) =>
         minute: '2-digit',
       })
     : 'never';
+/** null is an explicit "Never". */
+const expiry = (iso: string | null) => (iso === null ? 'Never expires' : `Expires ${when(iso)}`);
 const STATUS: Record<string, string> = {
   succeeded: 'Done',
   failed: 'Failed',
@@ -79,7 +81,7 @@ export function ConnectedAgents({ data }: { data: Dashboard }) {
   };
   const [tokenLabel, setTokenLabel] = useState('');
   const [tokenDays, setTokenDays] = useState('30');
-  const [created, setCreated] = useState<{ accessToken: string; mcpUrl: string; expiresAt: string } | null>(
+  const [created, setCreated] = useState<{ accessToken: string; mcpUrl: string; expiresAt: string | null } | null>(
     null,
   );
   const createToken = async () => {
@@ -98,7 +100,7 @@ export function ConnectedAgents({ data }: { data: Dashboard }) {
           capability_groups: readOnly ? ['read'] : groups,
           read_only: readOnly,
           max_amount: readOnly || !groups.includes('payments') ? null : ceiling,
-          expires_days: Number(tokenDays),
+          expires_days: tokenDays === 'never' ? 'never' : Number(tokenDays),
         }),
       });
       const data = await response.json().catch(() => ({}));
@@ -167,8 +169,8 @@ export function ConnectedAgents({ data }: { data: Dashboard }) {
                           {c.email} · {c.effectiveRole ?? 'Inactive'} ·{' '}
                           {c.locationNames.join(', ') || 'No active locations'} · {c.tokenPrefix || '—'} ·{' '}
                           {c.readOnly ? 'Read-only' : (c.capabilityGroups?.join(', ') ?? 'Full access')} ·
-                          connected {when(c.createdAt)} · last used {when(c.lastUsedAt)} · expires{' '}
-                          {when(c.expiresAt)}
+                          connected {when(c.createdAt)} · last used {when(c.lastUsedAt)} ·{' '}
+                          {expiry(c.expiresAt)}
                         </div>
                         {c.stopped && (
                           <div className="mt-2">
@@ -225,7 +227,7 @@ export function ConnectedAgents({ data }: { data: Dashboard }) {
                   <li key={c.id}>
                     {c.label} · {c.tokenPrefix} · {c.email} · {c.effectiveRole} · {c.locationNames.join(', ')}{' '}
                     · {c.readOnly ? 'Read-only' : (c.capabilityGroups?.join(', ') ?? 'Full')} · last used{' '}
-                    {when(c.lastUsedAt)} · expires {when(c.expiresAt)} · connected {when(c.createdAt)}
+                    {when(c.lastUsedAt)} · {expiry(c.expiresAt)} · connected {when(c.createdAt)}
                   </li>
                 ))}
               </ul>
@@ -239,7 +241,7 @@ export function ConnectedAgents({ data }: { data: Dashboard }) {
             <p className="text-sm opacity-80 mb-3">
               Agents that support sign-in (MCP with OAuth) connect themselves: add the server URL below and
               approve them once. Some agents, such as a server-side Grok call, only accept a fixed token.
-              Create one here; it uses the permissions you select until it expires or you disconnect it.
+              Create one here; it uses the permissions you select until it expires or you revoke it.
             </p>
             <fieldset className="grid gap-2 mb-4 text-sm">
               <legend className="font-semibold mb-2">Location scope</legend>
@@ -312,6 +314,7 @@ export function ConnectedAgents({ data }: { data: Dashboard }) {
                   <option value="7">7 days</option>
                   <option value="30">30 days</option>
                   <option value="90">90 days</option>
+                  <option value="never">Never</option>
                 </select>
               </label>
               <Button
@@ -324,6 +327,9 @@ export function ConnectedAgents({ data }: { data: Dashboard }) {
                 Create token
               </Button>
             </div>
+            {tokenDays === 'never' && (
+              <p className="text-sm opacity-80 mt-3">This token works until it is revoked.</p>
+            )}
             {created && (
               <div className="mt-3">
                 <Notice tone="warning">
@@ -335,7 +341,10 @@ export function ConnectedAgents({ data }: { data: Dashboard }) {
                     <div className="break-all">
                       Token: <code>{created.accessToken}</code>
                     </div>
-                    <div>Expires {when(created.expiresAt)}</div>
+                    <div>
+                      {expiry(created.expiresAt)}
+                      {created.expiresAt === null && '. It works until you revoke it.'}
+                    </div>
                     <Button
                       onClick={() =>
                         (navigator.clipboard?.writeText(created.accessToken) ?? Promise.reject()).catch(() =>

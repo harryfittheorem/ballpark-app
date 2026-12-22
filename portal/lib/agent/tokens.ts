@@ -11,6 +11,12 @@ export const ACCESS_TTL_SECONDS = 60 * 60;
 export const REFRESH_TTL_SECONDS = 30 * 24 * 60 * 60;
 export const CODE_TTL_SECONDS = 5 * 60;
 
+/** Only an explicit null means "never expires"; a missing or unreadable expiry counts as expired. */
+export function isExpired(expiresAt: unknown, now = Date.now()): boolean {
+  if (expiresAt === null) return false;
+  return !(typeof expiresAt === 'string' && Date.parse(expiresAt) > now);
+}
+
 export type TokenPrefix = 'cha' | 'chr' | 'chc';
 
 /** cha_ = access token, chr_ = refresh token, chc_ = authorization code. */
