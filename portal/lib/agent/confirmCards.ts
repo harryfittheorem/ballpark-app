@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { ToolInputError } from '@/lib/assistant/toolKit';
+import { campCancelSummary, campImpact, checkCampCancellation } from '@/lib/camps/cancellation';
 import { bookingTime } from '@/lib/calendar/bookingDay';
 import { billingSafetyEnabled } from '@/lib/stripe/billingSafety';
 import { calculatePosTotals, type PromoSpec } from '@/lib/pos/calculations';
@@ -302,13 +303,17 @@ export const CONFIRMABLE: Record<string, Builder> = {
   // ── Many families at once ──
   async camp_change(d, a) {
     if (a.action !== 'archive') return null;
-    const id = fields(a).eventId;
-    const camp = await one('camp_events', id, 'id,name,location_id,status', d.ctx.tenantId, 'Camp not found.');
-    const { data, error } = await db().from('camp_enrollments').select('id').eq('event_id', String(id));
-    if (error) throw new Error('confirmation lookup failed: camp_enrollments');
-    const count = (data ?? []).length;
-    if (!count) return null;
-    return { card: { action: 'Cancel camp', person: text(camp.name), location: await siteName(d, camp.location_id), amount: null, confirmLabel: 'Cancel camp', verb: 'cancel the camp', consequence: `Archives ${text(camp.name)}, which has ${people(count, 'registered player')}. Families are not refunded or told automatically.` }, snapshot: { count, status: camp.status } };
+    const id = String(fields(a).eventId);
+    const camp = await one('camp_events', id, 'id,status', d.ctx.tenantId, 'Camp not found.');
+    const impact = await campImpact(db(), id);
+    // Without registrations or money this is the ordinary draft archive, which runs as before (abandoned checkouts included).
+    if (!impact.registered && !impact.purchases && !(impact.pending && camp.status === 'ready')) return null;
+    const check = await checkCampCancellation(d.ctx.userClient as unknown as SupabaseClient, db(), { tenantId: d.ctx.tenantId!, role: d.ctx.role, eventId: id });
+    if (!check.ok) throw new ToolInputError(`${check.reason} Nothing was changed. ${check.nextStep}`, { code: 'camp_not_cancellable', params: { reason: check.reason, nextStep: check.nextStep } });
+    return {
+      card: { action: 'Cancel camp', person: check.name, location: await siteName(d, check.locationId), amount: null, confirmLabel: 'Cancel camp', verb: 'cancel the camp', consequence: campCancelSummary(check.name, check.registered) },
+      snapshot: { count: check.registered, status: check.status, ...check.impact },
+    };
   },
   async crm_bulk_message(d, a) {
     const f = fields(a), action = text(f.action);

@@ -39,5 +39,4 @@ Review found that the booking-cancel card read `booking_credit_debits`, which th
 ## Known limits
 - The exact credit record is private to the database, so a booking-cancel card says "If it used a session credit…". It can appear when a session-counted plan could have paid for the booking even if it did not.
 - The server cannot prove a person approved an external agent's second call.
-- A camp with registrations shows a card, but the current database function still refuses to archive it.
 - These failures existed before this work and are unchanged: `navigation` 5, `membership-pause` 4, `theme-tokens` 2, `members-billing` 1, `public-booking` 1, `crm-ai-knowledge-contacts` 6, `crm` 3, `crm-voice-ledger` 1, `crm-calling-ledger` 1.

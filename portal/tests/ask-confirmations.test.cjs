@@ -32,7 +32,7 @@ const ORIGIN = 'https://club.example';
 // Tables the server key cannot read, straight from the migrations: the stub refuses them like PostgreSQL does.
 const migrations = path.resolve(__dirname, '../../supabase/migrations');
 const PRIVATE = new Set(fs.readdirSync(migrations).flatMap(f => [...fs.readFileSync(path.join(migrations, f), 'utf8').matchAll(/REVOKE ALL ON (?:TABLE )?public\.(\w+) FROM [^;]*service_role/gi)].map(m => m[1])));
-let tables, calls, reply, noTable, live, stripe;
+let tables, calls, reply, noTable, live, stripe, campRights, campInstalled;
 function client() {
   const from = table => {
     const filters = []; let op = 'select', patch, inserted, max = Infinity, newest = false;
@@ -67,7 +67,7 @@ function client() {
     };
     return api;
   };
-  return { from, rpc: async () => ({ data: structuredClone(live), error: null }) };
+  return { from, rpc: async name => ({ data: name === 'can_manage_booking_location' ? campRights : name === 'camp_cancellation_ready' ? campInstalled : structuredClone(live), error: null }) };
 }
 
 const roles = { owner: 'owner', admin: 'admin', staff: 'coach', instructor: 'coach', super_admin: 'hq' };
@@ -107,7 +107,7 @@ const card = result => { assert.equal(result.confirmations.length, 1, JSON.strin
 const pack = (more = {}) => ({ id: OTHER, tenant_id: TENANT, kid_id: KID, plan_type: 'otc', status: 'active', sessions_total: 10, sessions_remaining: 6, ...more });
 
 beforeEach(() => {
-  noTable = false; calls = []; stripe = { invoice: 14900 };
+  noTable = false; calls = []; stripe = { invoice: 14900 }; campRights = true; campInstalled = true;
   reply = () => ({ status: 200, body: { ok: true, status: 'succeeded', order_id: 'o1' } });
   tables = {
     agent_grants: [], agent_clients: [], agent_operations: [], agent_confirmations: [],
@@ -128,6 +128,12 @@ beforeEach(() => {
   bridge.runAction = async (name, input) => { calls.push({ action: name, body: input }); return reply({ action: name, body: input }); };
 });
 const sale = { family_id: FAMILY, location_id: SITE, items: [{ item_type: 'catalog', product_id: 'bat', quantity: 1 }] };
+function bookedCamp(more = {}) {
+  tables.camp_events = [{ id: NEWS, tenant_id: TENANT, location_id: SITE, name: 'Winter camp', status: 'ready', ...more }];
+  tables.camp_event_days = [{ id: 'd', event_id: NEWS, ends_at: new Date(Date.now() + 86_400_000).toISOString() }];
+  tables.camp_enrollments = [{ id: 'e', event_id: NEWS }]; tables.camp_purchase_confirmations = []; tables.camp_checkout_intents = []; tables.camp_cancellations = [];
+}
+const archive = { action: 'archive', fields: { eventId: NEWS } };
 
 // ── Catalog ──
 test('every message says what happened and what changed, with no jargon, codes or raw text', () => {
@@ -199,7 +205,7 @@ test('every confirm-list action needs a card and nothing runs first', async () =
   tables.membership_plans = [{ id: MEM, tenant_id: TENANT, name: 'Monthly', amount_cents: 14900 }];
   tables.scheduled_charges = [{ id: PAY, tenant_id: TENANT, family_id: FAMILY, amount_cents: 9900, charge_date: '2027-01-02', status: 'pending' }];
   tables.waivers = [{ tenant_id: TENANT, version: 3 }];
-  tables.camp_events = [{ id: NEWS, tenant_id: TENANT, location_id: SITE, name: 'Winter camp', status: 'draft' }]; tables.camp_enrollments = [{ id: 'e', event_id: NEWS }];
+  bookedCamp();
   tables.crm_suite_records = [{ id: NEWS, tenant_id: TENANT, location_id: SITE, kind: 'workflow', data: { name: 'Welcome' }, updated_at: 'x' }];
   tables.families.push({ id: BOOK, tenant_id: TENANT, primary_location_id: SITE, parent_email: 'two@example.test' });
   tables.memberships.push(pack());
@@ -241,6 +247,45 @@ test('every confirm-list name is a real write tool, and every write tool is clas
 test('tool counts per role are unchanged', () => {
   const count = role => describeAgentTools(ctxFor(role)).length;
   assert.deepEqual(Object.fromEntries(['super_admin', 'owner', 'admin', 'staff', 'instructor'].map(r => [r, count(r)])), { super_admin: 163, owner: 154, admin: 117, staff: 28, instructor: 11 });
+});
+
+// ── Cancelling a booked camp ──
+test('camp cancel: one card, the tap runs the cancellation, and the reply says what was not done', async () => {
+  const ctx = as('owner'); bookedCamp();
+  reply = () => ({ status: 200, body: { ok: true, campCancelled: true, alreadyCancelled: false, registered: 1, cancelledBookings: 2 } });
+  const c = card(await ask(ctx, [{ name: 'camp_change', args: { action: 'archive', fields: { eventId: NEWS, confirmed: true } } }]));
+  assert.deepEqual([c.action, c.person, c.location, c.confirmLabel], ['Cancel camp', 'Winter camp', 'Plano Training Center', 'Cancel camp']);
+  assert.match(c.consequence, /1 registered player: sales stop.*Nobody is refunded or told automatically\./);
+  assert.equal(writes().length, 0);
+  const done = await tap(ctx, c.id);
+  assert.deepEqual(writes().map(w => [w.action, w.body.confirmed]), [['camps.archive', true]]);
+  assert.equal(done.result.message.code, 'camp_cancelled');
+  assert.match(messages.messageText(done.result.message), /Nobody was refunded or told.*draft notice/);
+  assert.ok(done.result.message.links.some(l => l.href === '/owner/schedule/camps'), JSON.stringify(done.result.message.links));
+  await tap(ctx, c.id); assert.equal(writes().length, 1, 'a second tap changes nothing');
+});
+test('camp cancel: a camp nobody booked still archives as before, and the model cannot claim a tap', async () => {
+  const ctx = as('owner'); bookedCamp({ status: 'draft' }); tables.camp_enrollments = [];
+  const result = await ask(ctx, [{ name: 'camp_change', args: { action: 'archive', fields: { eventId: NEWS, confirmed: true } } }]);
+  assert.deepEqual(result.confirmations, []);
+  assert.deepEqual(writes().map(w => [w.action, w.body.confirmed]), [['camps.archive', false]]);
+  // An abandoned checkout on a draft does not turn archiving into a cancellation.
+  calls = []; tables.camp_checkout_intents = [{ id: 'c', event_id: NEWS, status: 'pending' }];
+  const again = await ask(as('owner'), [{ name: 'camp_change', args: archive }]);
+  assert.deepEqual(again.confirmations, []);
+});
+test('camp cancel: refused before any card, with a next step', async () => {
+  const refused = async (setup, pattern) => {
+    const ctx = as('owner'); bookedCamp(); campRights = true; campInstalled = true; setup();
+    const result = await ask(ctx, [{ name: 'camp_change', args: archive }]);
+    assert.deepEqual(result.confirmations, []); assert.equal(writes().length, 0);
+    assert.match(JSON.stringify(result.notices), pattern);
+  };
+  await refused(() => { campInstalled = false; }, /turned on for this database.*Ask HQ to install/);
+  await refused(() => { campRights = false; }, /can.t cancel this camp.*Ask an owner or an admin/i);
+  await refused(() => { tables.camp_cancellations = [{ event_id: NEWS }]; }, /already cancelled.*refund list/);
+  await refused(() => { tables.camp_event_days[0].ends_at = '2020-01-01T00:00:00Z'; }, /already finished/);
+  assert.equal(tables.agent_confirmations.length, 0);
 });
 
 // ── Ask or jump cards ──

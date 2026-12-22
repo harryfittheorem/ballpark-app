@@ -15,6 +15,7 @@ from scheduling_override_tests import run_override_tests
 from scheduling_resource_tests import run_resource_tests
 from scheduling_friend_rental_tests import run_friend_rental_tests
 from scheduling_camp_tests import run_camp_tests
+from scheduling_camp_cancel_tests import run_camp_cancel_tests
 from scheduling_waitlist_tests import run_waitlist_tests
 from scheduling_lead_calendar_tests import run_lead_calendar_tests
 from scheduling_staff_edit_tests import run_staff_edit_tests
@@ -359,6 +360,7 @@ def main():
             run_waitlist_tests(sql, create, TENANT, LOCATION, KID)
             run_lead_calendar_tests(sql, TENANT, LOCATION, KID, COACH)
             run_staff_edit_tests(sql, TENANT, LOCATION, KID, COACH)
+            run_camp_cancel_tests(sql, TENANT, LOCATION, KID, USER)
             print('PASS: migrations, persisted roster, scope, capacity race, manual configuration permissions/audit/reduction, walk-in permissions/roster/replay/race/resources/credit rollback, replay race, resources, credits, actual instructor, correction audit, undo, recurring isolation/replay/race/atomic rollback')
         finally:
             subprocess.run(['pg_ctl', '-D', str(cluster), '-m', 'immediate', 'stop'], check=True, stdout=subprocess.DEVNULL)

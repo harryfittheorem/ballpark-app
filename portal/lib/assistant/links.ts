@@ -50,7 +50,7 @@ function candidates(ctx: AssistantContext, kind: LinkKind, s: Subject): (Message
     case 'plans': return [{ label: 'Open Membership Plans', href: '/admin/memberships/plans' }];
     case 'packs': return [...player.slice(0, 2), menu(ctx, 'Session Packs')];
     case 'announcements': return [menu(ctx, 'Announcements')];
-    case 'camps': return calendar;
+    case 'camps': return [menu(ctx, 'Camps & Clinics'), ...calendar];
     case 'waivers': return [menu(ctx, 'Waivers')];
     case 'pos': return [menu(ctx, 'Quick Sale (POS)')];
   }

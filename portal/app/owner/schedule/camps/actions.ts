@@ -1,7 +1,10 @@
 'use server';
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { ownerAction } from '@/lib/owner/scope';
 import { requireSchedulingLocation, schedulingActor } from '@/lib/scheduling';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
+import { campNotice, campRefunds, checkCampCancellation, closeOpenCheckouts, type FamilyRefund } from '@/lib/camps/cancellation';
 
 function one<T>(value: T | T[] | null | undefined): T | null {
   return Array.isArray(value) ? value[0] ?? null : value ?? null;
@@ -19,10 +22,18 @@ export const fetchCampEvents = ownerAction({ args: ['location_id'] }, async func
     .order('created_at', { ascending: false })
     .limit(100);
   if (error) throw new Error('Camp events could not be loaded.');
+  // The table is absent until the cancellation update is installed; nothing is cancelled then.
+  const cancelled = await (client as unknown as SupabaseClient)
+    .from('camp_cancellations')
+    .select('event_id, cancelled_at')
+    .eq('location_id', locationId);
+  if (cancelled.error && !['42P01', 'PGRST205'].includes(cancelled.error.code)) throw new Error('Camp events could not be loaded.');
+  const cancelledAt = new Map((cancelled.data ?? []).map((row) => [row.event_id as string, row.cancelled_at as string]));
   return (data ?? []).map((event) => ({
     ...event,
     camp_event_days: (event.camp_event_days ?? []).sort((a, b) => a.day_number - b.day_number),
     enrolled: one(event.camp_enrollments)?.count ?? 0,
+    cancelledAt: cancelledAt.get(event.id) ?? null,
   }));
 });
 
@@ -80,6 +91,9 @@ export type CampDraftInput = {
 type Result = { ok: true; id?: string } | { ok: false; error: string };
 
 function campError(message: string) {
+  if (message.includes('camp_already_archived')) return 'This camp is already archived. Reload the Camps page.';
+  if (message.includes('camp_already_finished')) return 'This camp has already finished.';
+  if (message.includes('camp_has_no_registrations')) return 'Nobody is registered for this camp. Pause sales, then archive the draft.';
   if (message.includes('camp_draft_changed_refresh_required'))
     return 'Another staff member changed this draft. Reload it before editing.';
   if (message.includes('camp_schedule_locked'))
@@ -193,5 +207,87 @@ export const archiveCampDraft = ownerAction({ args: ['event_id'], soft: true }, 
     return error ? { ok: false, error: campError(error.message) } : { ok: true };
   } catch {
     return { ok: false, error: 'The draft could not be archived.' };
+  }
+});
+
+const db = () => createServiceClient() as unknown as SupabaseClient;
+
+async function cancelCheck(eventId: string) {
+  const { client, tenantId, role } = await schedulingActor();
+  const userClient = client as unknown as SupabaseClient;
+  return { userClient, tenantId, check: await checkCampCancellation(userClient, db(), { tenantId, role, eventId }) };
+}
+
+/** What the one confirmation shows, or why cancelling is not possible. Changes nothing. */
+export const fetchCampCancelCheck = ownerAction({ args: ['event_id'], soft: true }, async function fetchCampCancelCheck(
+  eventId: string,
+): Promise<{ ok: true; name: string; location: string; registered: number } | { ok: false; error: string }> {
+  try {
+    const { userClient, check } = await cancelCheck(eventId);
+    if (!check.ok) return { ok: false, error: `${check.reason} ${check.nextStep}` };
+    const { data } = await userClient.from('locations').select('name').eq('id', check.locationId).maybeSingle();
+    return { ok: true, name: check.name, location: (data?.name as string | undefined) ?? 'This location', registered: check.registered };
+  } catch {
+    return { ok: false, error: 'Cancellation could not be checked. Nothing was changed. Try again.' };
+  }
+});
+
+type CancelResult =
+  | { ok: true; campCancelled: true; alreadyCancelled: boolean; registered?: number; cancelledBookings?: number }
+  | { ok: false; error: string };
+
+async function runCancel(eventId: string): Promise<CancelResult> {
+  try {
+    const { userClient, check } = await cancelCheck(eventId);
+    if (!check.ok) {
+      // A double tap or a second tab: already done, so nothing further happens.
+      if (check.alreadyCancelled) return { ok: true, campCancelled: true, alreadyCancelled: true };
+      return { ok: false, error: `${check.reason} ${check.nextStep}` };
+    }
+    const { data, error } = await userClient.rpc('cancel_camp', { p_event_id: eventId });
+    if (error) return { ok: false, error: campError(error.message) };
+    const done = data as { already_cancelled: boolean; registered: number; cancelled_bookings: number };
+    // The camp is cancelled either way; a checkout left open cannot enrol and shows on the refund list if it takes money.
+    await closeOpenCheckouts(db(), eventId).catch((failure) => console.error('[camps] could not close open checkouts:', failure instanceof Error ? failure.message : failure));
+    return { ok: true, campCancelled: true, alreadyCancelled: done.already_cancelled, registered: done.registered, cancelledBookings: done.cancelled_bookings };
+  } catch {
+    return { ok: false, error: 'The result of the cancellation could not be confirmed. Reload the Camps page before trying again.' };
+  }
+}
+
+export const cancelCamp = ownerAction({ args: ['event_id'], soft: true }, async function cancelCamp(eventId: string): Promise<CancelResult> {
+  return runCancel(eventId);
+});
+
+/**
+ * Ask or jump's and agents' single "archive". `confirmed` is true only after the
+ * person approved the cancel-camp card; without it a booked camp is refused.
+ */
+export const archiveOrCancelCamp = ownerAction({ args: ['event_id'], soft: true }, async function archiveOrCancelCamp(
+  eventId: string,
+  confirmed: boolean,
+): Promise<CancelResult | Result> {
+  return confirmed === true ? runCancel(eventId) : archiveCampDraft(eventId);
+});
+
+/** After cancelling: who paid and what has been refunded, plus the unsent notice. Managers only. */
+export const fetchCampCancellation = ownerAction({ args: ['event_id'], soft: true }, async function fetchCampCancellation(
+  eventId: string,
+): Promise<{ ok: true; families: FamilyRefund[]; notice: ReturnType<typeof campNotice> } | { ok: false; error: string }> {
+  try {
+    const { tenantId } = await schedulingActor();
+    const { data: event, error } = await db()
+      .from('camp_events')
+      .select('name, location_id, camp_event_days(starts_at)')
+      .eq('tenant_id', tenantId)
+      .eq('id', eventId)
+      .maybeSingle();
+    if (error || !event) return { ok: false, error: 'Camp event unavailable.' };
+    await requireSchedulingLocation(event.location_id as string);
+    const families = await campRefunds(db(), tenantId, eventId);
+    const firstDay = ((event.camp_event_days ?? []) as { starts_at: string }[]).map((day) => day.starts_at).sort()[0] ?? null;
+    return { ok: true, families, notice: campNotice(event.name as string, firstDay, families) };
+  } catch {
+    return { ok: false, error: 'The refund list could not be loaded. Try again.' };
   }
 });

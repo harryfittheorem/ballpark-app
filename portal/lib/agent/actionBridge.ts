@@ -80,7 +80,7 @@ export const ACTIONS: Record<string, ActionSpec> = {
   'camps.save_draft': { group: 'catalog', replaySafe: true, load: camps, fn: 'saveCampDraft', args: i => [i] },
   'camps.enable_sales': { group: 'catalog', replaySafe: true, load: camps, fn: 'enableCampSales', args: i => [i] },
   'camps.disable_sales': { group: 'catalog', replaySafe: true, load: camps, fn: 'disableCampSales', args: i => [s(i, 'eventId')] },
-  'camps.archive': { group: 'catalog', replaySafe: true, load: camps, fn: 'archiveCampDraft', args: i => [s(i, 'eventId')] },
+  'camps.archive': { group: 'catalog', replaySafe: true, load: camps, fn: 'archiveOrCancelCamp', args: i => [s(i, 'eventId'), i.confirmed === true] },
   // Coaches
   'coaches.availability': { group: 'read', replaySafe: true, read: true, load: coaches, fn: 'getCoachAvailability', args: i => [s(i, 'coachId')] },
   'coaches.save_availability': { group: 'scheduling', replaySafe: true, load: coaches, fn: 'saveCoachAvailability', args: i => [i] },

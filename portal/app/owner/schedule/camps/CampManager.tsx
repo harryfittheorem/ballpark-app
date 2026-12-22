@@ -7,10 +7,14 @@ import { brand } from '@/lib/ownerBrandTokens';
 import { getSchedulingOptions } from '../actions';
 import {
   archiveCampDraft,
+  cancelCamp,
   disableCampSales,
   enableCampSales,
+  fetchCampCancelCheck,
   fetchCampEvents,
 } from './actions';
+import { campCancelSummary } from '@/lib/camps/cancellation';
+import { CampCancellation } from './CampCancellation';
 import { CampDraftForm } from './CampDraftForm';
 import { CampRoster } from './CampRoster';
 
@@ -34,6 +38,8 @@ export function CampManager({
   const [enableDescription, setEnableDescription] = useState('');
   const [enablePolicy, setEnablePolicy] = useState('Standard camp policy — manual staff refunds');
   const [roster, setRoster] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<{ id: string; name: string; location: string; registered: number } | null>(null);
+  const [refundsFor, setRefundsFor] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -104,6 +110,49 @@ export function CampManager({
       await reload();
     } catch {
       setError('The draft could not be archived.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Checked first, so a confirmation only appears when cancelling can actually happen.
+  const askToCancel = async (event: Event) => {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    setEnablingId(null);
+    setCancelling(null);
+    try {
+      const check = await fetchCampCancelCheck(event.id);
+      if (!check.ok) setError(check.error);
+      else setCancelling({ id: event.id, name: check.name, location: check.location, registered: check.registered });
+    } catch {
+      setError('Cancellation could not be checked. Nothing was changed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmCancel = async (eventId: string) => {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const result = await cancelCamp(eventId);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setCancelling(null);
+      setRefundsFor(eventId);
+      setMessage(
+        result.alreadyCancelled
+          ? 'This camp was already cancelled. Nothing else changed.'
+          : 'Camp cancelled. Nobody was refunded or told. Refund families by hand and review the draft notice below.',
+      );
+      await reload();
+    } catch {
+      setError('The result could not be confirmed. Reload this page before trying again.');
     } finally {
       setBusy(false);
     }
@@ -234,6 +283,8 @@ export function CampManager({
                   setRoster(null);
                   setEditing(null);
                   setEnablingId(null);
+                  setCancelling(null);
+                  setRefundsFor(null);
                   setError('');
                   setMessage('');
                 }}
@@ -291,7 +342,9 @@ export function CampManager({
           {events?.map((event) => {
             const priceLabel =
               event.price_cents != null ? `$${(event.price_cents / 100).toFixed(2)}` : 'Price not set';
-            const salesBadge = event.sales_enabled
+            const salesBadge = event.cancelledAt
+              ? { label: 'Cancelled', bg: brand.warningBg, fg: brand.dangerText }
+              : event.sales_enabled
               ? { label: 'Live for Sale', bg: brand.successBg, fg: brand.success }
               : event.status === 'archived'
                 ? { label: 'Archived', bg: brand.surfaceAlt, fg: brand.textMuted }
@@ -440,6 +493,26 @@ export function CampManager({
                       </>
                     )}
 
+                  {options.canConfigureOverrides &&
+                    event.status !== 'archived' &&
+                    (event.enrolled > 0 || event.status === 'ready') &&
+                    !showForm &&
+                    cancelling?.id !== event.id && (
+                      <OButton disabled={busy} variant="secondary" onClick={() => void askToCancel(event)}>
+                        Cancel camp
+                      </OButton>
+                    )}
+
+                  {options.canConfigureOverrides && event.cancelledAt && (
+                    <OButton
+                      disabled={busy}
+                      variant="gold"
+                      onClick={() => setRefundsFor((current) => (current === event.id ? null : event.id))}
+                    >
+                      Refunds &amp; family notice
+                    </OButton>
+                  )}
+
                   <OButton
                     disabled={busy}
                     onClick={() => setRoster((current) => (current === event.id ? null : event.id))}
@@ -447,6 +520,29 @@ export function CampManager({
                     Daily roster
                   </OButton>
                 </div>
+
+                {cancelling && cancelling.id === event.id && (
+                  <div
+                    role="alertdialog"
+                    aria-label={`Cancel ${cancelling.name}`}
+                    style={{ border: `1px solid ${brand.warning}`, borderRadius: 8, padding: 14, marginTop: 14, background: brand.surfaceAlt }}
+                  >
+                    <h3 style={{ marginTop: 0, color: brand.warning }}>Cancel camp at {cancelling.location}?</h3>
+                    <p>{campCancelSummary(cancelling.name, cancelling.registered)}</p>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                      <OButton disabled={busy} variant="gold" onClick={() => void confirmCancel(event.id)}>
+                        {busy ? 'Cancelling…' : 'Cancel camp'}
+                      </OButton>
+                      <OButton disabled={busy} variant="secondary" onClick={() => setCancelling(null)}>
+                        Keep camp
+                      </OButton>
+                    </div>
+                  </div>
+                )}
+
+                {refundsFor === event.id && (
+                  <CampCancellation eventId={event.id} locationId={location} locationName={options.locations.find((row) => row.id === location)?.name ?? ''} />
+                )}
 
                 {roster === event.id && (
                   <CampRoster eventId={event.id} locationId={location} checkInHref={checkInHref} />

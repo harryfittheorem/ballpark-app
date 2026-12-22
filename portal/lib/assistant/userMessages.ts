@@ -87,6 +87,8 @@ const CATALOG = {
   confirm_expired: () => info('Confirmation expired', 'This confirmation expired.', NOTHING, 'Ask again to get a new one.'),
   confirm_changed: () => info('The details changed', 'Something changed since I asked, so I did not run it.', NOTHING, 'Check the new details below.'),
   confirm_unavailable: p => warning("Can't run this yet", `To ${act(p)}, I need a one-tap confirmation, and confirmations aren't turned on yet.`, NOTHING, 'Make this change from its page for now.'),
+  camp_not_cancellable: p => warning("Can't cancel this camp", p.reason || 'This camp cannot be cancelled right now.', NOTHING),
+  camp_cancelled: p => info('Camp cancelled', `The camp is cancelled and its upcoming days are off the schedule${p.count != null ? ` (${p.count} registered ${p.count === 1 ? 'player' : 'players'})` : ''}. Nobody was refunded or told.`, 'Families were not refunded or messaged.', 'Open Camps to refund families by hand and review the draft notice.', 'done'),
   declined: p => info('Not run', `OK, I didn't ${act(p)}.`, NOTHING),
   unexpected: p => error('Something went wrong', 'Something went wrong on our side.', p.changed === 'unknown' ? `I couldn't confirm whether anything changed. Check ${record(p)} before trying again.` : NOTHING,
     p.changed === 'unknown' ? 'Tell support the reference below if you need help.' : 'Try again, or tell support the reference below.', p.changed ?? 'nothing'),

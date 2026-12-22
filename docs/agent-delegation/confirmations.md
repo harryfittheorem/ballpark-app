@@ -2,8 +2,10 @@
 
 ## What asks first
 The policy is `portal/lib/agent/confirmCards.ts`. It decides from the tool, its action argument and fresh records:
-charges (`pos_checkout_saved_card`, `payment_retry`, `membership_activate`), refunds (`transaction_refund`, `payment_refund_partial`, `pack_update` refund), `payment_waive`, cancelling a scheduled charge, `membership_cancel`, archiving a camp with registrations, `crm_bulk_message` sends, `followup_bulk_email` to more than one family, going live (`crm_workflow_publish`, publishing an announcement), permanent deletes, live prices, `stripe_connect_disconnect` and `waiver_publish_version`. `cancel_booking` asks only when a session credit could be lost or a late fee applies.
+charges (`pos_checkout_saved_card`, `payment_retry`, `membership_activate`), refunds (`transaction_refund`, `payment_refund_partial`, `pack_update` refund), `payment_waive`, cancelling a scheduled charge, `membership_cancel`, cancelling a camp with registrations (`camp_change` archive), `crm_bulk_message` sends, `followup_bulk_email` to more than one family, going live (`crm_workflow_publish`, publishing an announcement), permanent deletes, live prices, `stripe_connect_disconnect` and `waiver_publish_version`. `cancel_booking` asks only when a session credit could be lost or a late fee applies.
 Everything else runs immediately. `portal/tests/ask-immediate-tools.txt` lists those tools; a new write tool fails the test until it is put on one side.
+
+**Camps.** The card cancels the camp through `cancel_camp` and the reply says nobody was refunded or told. It needs `docs/camps/isolated/camp-cancellation.sql`; without it the person is refused before any card. See [camp cancellation](../camps/cancellation.md).
 
 ## How it is enforced
 1. Role, location, connection and payment-limit checks run first. A refusal never shows a card.

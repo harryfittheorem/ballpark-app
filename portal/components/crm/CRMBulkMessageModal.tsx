@@ -43,6 +43,8 @@ type Props = {
   selectionSummary: string;
   onClose: () => void;
   onLaunched: (batch: BulkBatchSummary) => void;
+  /** A prepared draft. Everything stays editable and still needs the send confirmation. */
+  draft?: { name: string; subject: string; body: string };
 };
 
 function defaultDateInTimezone(timeZone: string): { date: string; time: string } {
@@ -99,6 +101,7 @@ export default function CRMBulkMessageModal({
   selectionSummary,
   onClose,
   onLaunched,
+  draft,
 }: Props) {
   const endpoint = useMemo(
     () => `/api/crm/bulk-messaging?location_id=${encodeURIComponent(locationId)}${preview ? "&preview=1" : ""}`,
@@ -111,9 +114,9 @@ export default function CRMBulkMessageModal({
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const [actionName, setActionName] = useState(() => defaultActionName(initialChannel));
-  const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
+  const [actionName, setActionName] = useState(() => draft?.name ?? defaultActionName(initialChannel));
+  const [subject, setSubject] = useState(draft?.subject ?? "");
+  const [body, setBody] = useState(draft?.body ?? "");
   const [selectedCustomField, setSelectedCustomField] = useState("");
   const [previewContactId, setPreviewContactId] = useState("");
   const [skippedExpanded, setSkippedExpanded] = useState(false);

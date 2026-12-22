@@ -1,3 +1,4 @@
+import { approval } from './confirmations';
 import * as inputs from './inputSchemas';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AssistantContext } from '@/lib/assistant/context';
@@ -310,14 +311,16 @@ const CATALOG: AgentTool[] = [
   readTool({ name: 'camps_list', title: 'Camps and clinics', allowed: adminOrAbove, description: 'Camp/clinic events for a location with status, days, capacity and sales state.', properties: { location_id: ID('Location id.') }, required: ['location_id'], run: (d, a) => readAction(d, 'camps.list', { locationId: reqId(a, 'location_id') }) }),
   readTool({ name: 'camp_roster', title: 'Camp roster', allowed: adminOrAbove, description: 'Registrations for a camp event.', properties: { event_id: ID('Camp event id.') }, required: ['event_id'], run: (d, a) => readAction(d, 'camps.roster', { eventId: reqId(a, 'event_id') }) }),
   {
-    name: 'camp_change', title: 'Draft, sell, stop or archive a camp', kind: 'write', group: 'catalog', allowed: adminOrAbove,
-    description: 'Camp actions. save_draft: fields = { eventId|null, locationId, name, category camp|clinic, sessionTypeId, capacity, priceCents, description, expectedVersion, days:[{starts_at, ends_at, cage_number}] }. enable_sales: { eventId, priceCents, description, policyReference }. disable_sales / archive: { eventId }. Location policy (camp sales may be disabled) still applies.',
+    name: 'camp_change', title: 'Draft, sell, stop, archive or cancel a camp', kind: 'write', group: 'catalog', allowed: adminOrAbove,
+    description: 'Camp actions. save_draft: fields = { eventId|null, locationId, name, category camp|clinic, sessionTypeId, capacity, priceCents, description, expectedVersion, days:[{starts_at, ends_at, cage_number}] }. enable_sales: { eventId, priceCents, description, policyReference }. disable_sales / archive: { eventId }. To cancel a camp or clinic that has registrations use archive: after the person confirms, it is cancelled (never refunded or announced automatically). Location policy (camp sales may be disabled) still applies.',
     inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['save_draft', 'enable_sales', 'disable_sales', 'archive'] }, fields: OBJ('Values for the action.'), ...WRITE_PROPS }, required: ['action', 'fields'] },
     run: async (d, a) => {
       const action = reqStr(a, 'action', 20);
       if (!['save_draft', 'enable_sales', 'disable_sales', 'archive'].includes(action)) throw new ToolInputError('Unknown camp action.');
       const fields = objArg(a, 'fields');
-      return write(d, a, { command: `catalog.camp_${action}`, group: 'catalog', summary: [`Camp ${action} ${String(fields.name ?? fields.eventId ?? '')}`], action: { name: `camps.${action}`, input: operationId => (action === 'save_draft' ? { ...fields, requestId: operationId } : fields) }, targetKey: typeof fields.eventId === 'string' ? `camp:${fields.eventId}` : null });
+      return write(d, a, { command: `catalog.camp_${action}`, group: 'catalog', summary: [`Camp ${action} ${String(fields.name ?? fields.eventId ?? '')}`], action: { name: `camps.${action}`, input: operationId => (action === 'save_draft' ? { ...fields, requestId: operationId }
+          // Only the person's tap turns "archive" into cancelling a booked camp; the model cannot set this.
+          : action === 'archive' ? { ...fields, confirmed: approval.getStore()?.claimed === true } : fields) }, targetKey: typeof fields.eventId === 'string' ? `camp:${fields.eventId}` : null });
     },
   },
   {

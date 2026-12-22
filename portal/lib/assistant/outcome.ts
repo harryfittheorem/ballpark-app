@@ -63,7 +63,8 @@ export async function explain(ctx: AssistantContext, facts: CallFacts): Promise<
   const words = toolWords(facts.tool, facts.args, facts.title);
   const changed = facts.refusal ? 'nothing' : changedFrom(facts);
   const raw = facts.refusal?.text ?? facts.error ?? '';
-  if (changed === 'done') {
+  const camp = changed === 'done' && facts.tool === 'camp_change' ? (facts.result as { response?: { campCancelled?: unknown; registered?: unknown } } | null)?.response : undefined;
+  if (changed === 'done' && camp?.campCancelled !== true) {
     const body = (facts.result as { response?: { receipt_sent?: unknown; receipt_error?: unknown } } | null)?.response;
     if (!(facts.tool === 'pos_checkout_saved_card' && body?.receipt_error)) return null;
   }
@@ -84,6 +85,7 @@ export async function explain(ctx: AssistantContext, facts: CallFacts): Promise<
     return message;
   };
 
+  if (changed === 'done' && camp) return build('camp_cancelled', { count: typeof camp.registered === 'number' ? camp.registered : undefined }, 'camps');
   if (changed === 'done') return build('partial', { done: [`the card was charged for ${subject.family ?? 'the family'}`], notDone: ['the emailed receipt'], nextStep: 'Resend the receipt. Do not charge again.' }, 'payments');
   if (facts.refusal?.user) return build(facts.refusal.user.code, facts.refusal.user.params);
   if (facts.refusal?.code === 'location_scope_denied') {
