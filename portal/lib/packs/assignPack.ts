@@ -200,7 +200,6 @@ export async function assignPack(
       createdKidId = kidId;
     }
 
-    const today = new Date().toISOString().slice(0, 10);
     const { data: membership, error: memErr } = await supabase
       .from('memberships')
       .insert({
@@ -214,7 +213,9 @@ export async function assignPack(
         sessions_total: sessions,
         sessions_remaining: sessions,
         expires_at: new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10),
-        started_at: today,
+        // Full timestamp: a date alone means midnight and sorts behind plans
+        // added earlier the same day, both on profiles and when booking.
+        started_at: new Date().toISOString(),
       })
       .select('id')
       .single();

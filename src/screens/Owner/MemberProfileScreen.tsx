@@ -639,7 +639,9 @@ export default function MemberProfileScreen() {
                     <Pill
                       key={item.id}
                       testID={`package-${item.id}`}
-                      label={`${item.planName} · ${item.status.replace(/_/g, ' ')}`}
+                      label={`${item.planName} · ${item.status.replace(/_/g, ' ')}${item.planType === 'otc' && item.sessionsRemaining != null && item.sessionsTotal != null
+                        ? ` (${item.sessionsRemaining}/${item.sessionsTotal})`
+                        : ''}`}
                       tone={item.id === effectiveDetail?.membershipId ? 'ink' : 'quiet'}
                       onPress={() => setView((prev) => ({ ...prev, membershipId: item.id }))}
                     />

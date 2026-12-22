@@ -139,7 +139,8 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
       const { data, error } = await supabase
         .from('memberships')
         .select('id, family_id, kid_id, plan_name, status, sessions_remaining, expires_at, cancel_requested_at, payment_failed_at, payment_failure_count')
-        .in('family_id', familyIds);
+        .in('family_id', familyIds)
+        .order('started_at', { ascending: false });
       if (error) throw error;
       return data ?? [];
     }, [])
@@ -542,7 +543,7 @@ async function loadMembers(locationId: string, notices: string[]): Promise<Membe
     if (!ids.length) return [];
     const [kidsRes, membershipRes, waiverRes, payRes] = await Promise.all([
       supabase.from('kids').select('id, family_id, first_name, last_name, points_balance').in('family_id', ids),
-      supabase.from('memberships').select('id, family_id, kid_id, plan_name, status, sessions_remaining, expires_at, cancel_requested_at, payment_failed_at').in('family_id', ids),
+      supabase.from('memberships').select('id, family_id, kid_id, plan_name, status, sessions_remaining, expires_at, cancel_requested_at, payment_failed_at').in('family_id', ids).order('started_at', { ascending: false }),
       supabase.from('family_waivers').select('family_id, signed_at').in('family_id', ids),
       supabase.from('payment_events').select('id, family_id, membership_id, amount_cents, created_at, status, stripe_payment_intent_id').in('family_id', ids).eq('status', 'paid').order('created_at', { ascending: false }).limit(400),
     ]);
