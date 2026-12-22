@@ -80,6 +80,7 @@ export function portalDestinations(role: 'owner' | 'admin', options?: Destinatio
       { section: 'Operations' as const, label: 'Rewards & Redemptions', href: '/admin/redemptions' },
       page('Operations', 'Coaches', '/coaches'),
       page('Operations', 'Waivers', '/waivers'),
+      page('Operations', 'Member Receipts', '/receipts'),
       page('Operations', 'Training Videos', '/training-videos'),
       page('Operations', 'Messages', '/messages'),
     ] : []),

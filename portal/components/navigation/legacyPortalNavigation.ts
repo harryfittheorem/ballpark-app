@@ -11,6 +11,7 @@ const ADMIN_NAV: NavSection[] = [
       { label: 'Check-In', href: '/admin/check-in', icon: ClipboardCheck },
       { label: 'Daily Checklist', href: '/admin/checklist', icon: ClipboardList },
       { label: 'Quick Sale (POS)', href: '/admin/pos', icon: ShoppingBag },
+      { label: 'Member Receipts', href: '/admin/receipts', icon: CreditCard },
       { label: 'Marketing', href: '/admin/marketing', icon: Megaphone },
       { label: 'Announcements', href: '/admin/announcements', icon: Megaphone },
       { label: 'Schedule', href: '/admin/schedule', icon: Calendar },
