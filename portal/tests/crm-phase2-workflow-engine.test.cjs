@@ -399,6 +399,13 @@ test("4. Phase 2 SQL migration and UI components expose workflow_enroll, Test En
   assert.match(bulkUi, /Enroll in Workflow/);
   assert.match(bulkUi, /Target Published Workflow/);
   assert.match(bulkUi, /Allowed days/);
+
+  const contactsUi = fs.readFileSync(
+    path.resolve(__dirname, "../components/crm/CRMContactsExperience.tsx"),
+    "utf8",
+  );
+  assert.match(contactsUi, /setBulkComposerChannel\("workflow_enroll"\)/);
+  assert.match(contactsUi, /initialChannel=\{bulkComposerChannel\}/);
 });
 
 test("5. Wait step validation enforces 0-minute rules and rejects invalid Advance window configs", () => {
