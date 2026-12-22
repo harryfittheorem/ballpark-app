@@ -3,7 +3,6 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonCards, SkeletonTiles } from '@/components/ui/Skeleton';
 import { getFamilyCoachingRecords } from '@/api/coaching';
 import type { FamilyUpcomingCamp } from '@/api/homeFeed';
 import KidSwitcherSheet from '@/components/ui/KidSwitcherSheet';
@@ -70,7 +70,7 @@ export default function HomeScreen() {
   );
 
   const showEmpty = !kid && !familyLoading;
-  const { session: upcoming } = useUpcomingSession(kid?.id);
+  const { session: upcoming, loading: upcomingLoading } = useUpcomingSession(kid?.id);
   const { data: assignments } = useAssignments(kid?.id, ['pending']);
   const { data: latestPr } = useLatestPersonalBest(kid?.id);
   const { data: products } = useProducts();
@@ -205,6 +205,9 @@ export default function HomeScreen() {
 
             {/* Upcoming Sessions — front and center near the top of Home */}
             <View style={styles.section}>
+              {upcomingLoading ? (
+                <SkeletonCards count={1} lines={1} />
+              ) : (
               <UpcomingSessionCard
                 date={upcoming?.scheduledStart}
                 durationMinutes={upcoming?.durationMinutes}
@@ -212,6 +215,7 @@ export default function HomeScreen() {
                 location={upcoming?.locationName}
                 onPress={handleUpcomingSessionPress}
               />
+              )}
             </View>
 
             <View style={styles.section}>
@@ -280,8 +284,11 @@ export default function HomeScreen() {
             <EmptyHomeCard onAddKid={() => navigation.navigate('AddKid')} />
           </View>
         ) : (
-          <View style={styles.loadingWrap}>
-            <ActivityIndicator color={colors.gold} />
+          <View style={[styles.section, { gap: spacing.xl }]}>
+            <SkeletonCards count={1} lines={1} />
+            <SkeletonCards count={1} lines={3} />
+            <SkeletonTiles count={3} height={88} />
+            <SkeletonCards count={2} />
           </View>
         )}
       </ScrollView>

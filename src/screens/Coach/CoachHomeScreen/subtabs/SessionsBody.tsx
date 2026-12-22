@@ -31,6 +31,7 @@ import {
   View,
 } from 'react-native';
 
+import { SkeletonCards } from '@/components/ui/Skeleton';
 import { useAuth } from '@/hooks/useAuth';
 import { useCoach } from '@/hooks/useCoach';
 import { useStaffLocation } from '@/hooks/useStaffLocation';
@@ -735,7 +736,7 @@ export default function SessionsBody() {
     return (
       <View style={bodyStyles.stateRoot}>
         {dateToolbar}
-        <View style={bodyStyles.center}><ActivityIndicator color={colors.gold} size="large" /></View>
+        <View style={{ flex: 1, padding: 16 }}><SkeletonCards count={3} lines={3} /></View>
       </View>
     );
   }

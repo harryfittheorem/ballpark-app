@@ -9,7 +9,6 @@
 import { useNavigation } from '@react-navigation/native';
 import { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   RefreshControl,
   SectionList,
@@ -20,6 +19,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonCards } from '@/components/ui/Skeleton';
 import type { FamilyBooking } from '@/api/bookings';
 import { useFamilyBookings } from '@/hooks/useFamilyBookings';
 import { useWaitlistEntries, useLeaveWaitlist } from '@/hooks/useWaitlistEntries';
@@ -242,9 +242,7 @@ export default function BookingsListScreen() {
   if (isPending) {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}>
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.gold} size="large" />
-        </View>
+        <View style={{ flex: 1, padding: 16 }}><SkeletonCards count={4} /></View>
       </SafeAreaView>
     );
   }

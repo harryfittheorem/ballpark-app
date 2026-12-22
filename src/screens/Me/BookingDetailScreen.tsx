@@ -28,6 +28,7 @@ import {
 import { CheckCircle, ChevronLeft } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonDetail } from '@/components/ui/Skeleton';
 import type { FamilyBooking } from '@/api/bookings';
 import { useBooking } from '@/hooks/useBooking';
 import { useCancelBookingPolicy } from '@/hooks/useCancelBookingPolicy';
@@ -213,9 +214,7 @@ export default function BookingDetailScreen() {
   if (isPending) {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}>
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.gold} size="large" />
-        </View>
+        <SkeletonDetail rows={4} />
       </SafeAreaView>
     );
   }

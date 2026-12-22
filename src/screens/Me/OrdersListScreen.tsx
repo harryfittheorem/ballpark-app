@@ -8,7 +8,6 @@ import { useNavigation } from '@react-navigation/native';
 import { ChevronLeft } from 'lucide-react-native';
 import { useLayoutEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   RefreshControl,
@@ -20,6 +19,7 @@ import {
 import QRCode from 'react-native-qrcode-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonList } from '@/components/ui/Skeleton';
 import type { OrderWithProduct } from '@/api/earn';
 import { useOrders } from '@/hooks/useOrders';
 import type { MeStackScreenProps } from '@/navigation/types';
@@ -154,9 +154,7 @@ export default function OrdersListScreen() {
   if (isPending) {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}>
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.gold} size="large" />
-        </View>
+        <View style={{ flex: 1, padding: 16 }}><SkeletonList rows={6} trailing /></View>
       </SafeAreaView>
     );
   }

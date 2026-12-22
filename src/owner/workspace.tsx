@@ -61,7 +61,7 @@ import {
 import { finishPhonePromote, phoneGroupPromoteBody } from './promoteFallback';
 import { REVIEWS_NOT_CONNECTED } from './reviewsCopy';
 import { happyReviewThreadIds } from './reviewRecipients';
-import { cartChargeSummary, isE2eLabel, moneyExact, planCharge, posIntentItems, validateSignup, type ChargeInput } from './money';
+import { quoteCheckout, cartChargeSummary, isE2eLabel, moneyExact, planCharge, posIntentItems, validateSignup, type ChargeInput } from './money';
 import type { PosPaymentIntent } from '@/screens/Owner/PosPaymentSheet';
 import { liveValidatePromo, PORTAL_ENROLL_TIMEOUT_MS, portalPost, portalSend } from './moneyLive';
 import { holdFreshOnLoad, publishQaBridge } from './qa';
@@ -109,6 +109,8 @@ export interface OwnerApi {
   chargeCheckout: (input: ChargeInput) => void;
   posPayment: PosPaymentIntent | null;
   posPaymentLinkUrl: string | null;
+  /** True while a sale is being sent, so it cannot be sent twice. */
+  posBusy: boolean;
   startPosCardPayment: () => void;
   finishPosCardPayment: () => void;
   cancelPosCardPayment: () => void;
@@ -215,6 +217,12 @@ async function enrollNewMember(current: OwnerState): Promise<{ ok: true; linkSen
   };
 }
 
+function membershipNote(desk: OwnerState['money']): string {
+  return quoteCheckout(desk, 0).lines.some((line) => line.item.category === 'membership')
+    ? ' Recurring membership billing is not started from this phone.'
+    : '';
+}
+
 export function OwnerWorkspace({ preview, children }: { preview: boolean; children: ReactNode }) {
   const auth = useAuth();
   const [state, setState] = useState<OwnerState>(() => (preview ? createOwnerState() : createEmptyOwnerState()));
@@ -224,6 +232,8 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
   const [signupPayment, setSignupPayment] = useState<SignupPaymentIntent | null>(null);
   const [posPayment, setPosPayment] = useState<PosPaymentIntent | null>(null);
   const [posPaymentLinkUrl, setPosPaymentLinkUrl] = useState<string | null>(null);
+  const [posBusy, setPosBusy] = useState(false);
+  const posInFlight = useRef(false);
   const failNext = useRef(false);
   const failCharge = useRef(false);
   const releaseFresh = useRef<(() => void) | null>(null);
@@ -893,6 +903,9 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             : { type: 'complete-charge', status: planned.status, receipt: planned.receipt, last4: planned.last4, totalCents: planned.totalCents });
           return;
         }
+        if (posInFlight.current) return;
+        posInFlight.current = true;
+        setPosBusy(true);
         void (async () => {
           const items = posIntentItems(current.money);
           const intentItems = items.length > 0
@@ -996,7 +1009,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
               dispatch({ type: 'fail-charge', message: result.message });
               return;
             }
-            dispatch({ type: 'complete-charge', status: 'paid', receipt: `${result.message} Recurring membership billing is not started from this phone.`, last4: planned.last4, totalCents: planned.totalCents });
+            dispatch({ type: 'complete-charge', status: 'paid', receipt: `${result.message}${membershipNote(current.money)}`, last4: planned.last4, totalCents: planned.totalCents });
             return;
           }
           if (planned.method === 'cash') {
@@ -1044,13 +1057,17 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             return;
           }
           dispatch({ type: 'complete-charge', status: planned.status, receipt: planned.receipt, last4: planned.last4, totalCents: planned.totalCents });
-        })();
+        })().finally(() => {
+          posInFlight.current = false;
+          setPosBusy(false);
+        });
       },
       posPayment,
       posPaymentLinkUrl,
+      posBusy,
       startPosCardPayment: () => {
         const current = stateRef.current;
-        if (preview) return;
+        if (preview || posInFlight.current) return;
         const member = current.money.checkout.memberId === 'walk-in'
           ? null
           : current.members.find((row) => row.id === current.money.checkout.memberId) ?? null;
@@ -1061,6 +1078,8 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           return;
         }
         dispatch({ type: 'checkout-patch', patch: { error: null } });
+        posInFlight.current = true;
+        setPosBusy(true);
         void (async () => {
           const result = await portalSend('POST', '/api/owner/pos/create-intent', {
             location_id: isUuid(current.locationId) ? current.locationId : null,
@@ -1091,12 +1110,17 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             payment_intent_id: paymentIntentId,
             total_cents: totalCents,
           });
-        })();
+        })().finally(() => {
+          posInFlight.current = false;
+          setPosBusy(false);
+        });
       },
       finishPosCardPayment: () => {
         const active = posPayment;
         setPosPayment(null);
         if (!active) return;
+        posInFlight.current = true;
+        setPosBusy(true);
         void (async () => {
           const confirmed = await portalSend('POST', '/api/owner/pos/confirm', {
             order_id: active.order_id,
@@ -1110,11 +1134,14 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           dispatch({
             type: 'complete-charge',
             status: 'paid',
-            receipt: `Card charged ${moneyExact(active.total_cents)}.${last4 ? ` •• ${last4}.` : ''} Recurring membership billing is not started from this phone.`,
+            receipt: `Card charged ${moneyExact(active.total_cents)}.${last4 ? ` •• ${last4}.` : ''}${membershipNote(stateRef.current.money)}`,
             last4,
             totalCents: active.total_cents,
           });
-        })();
+        })().finally(() => {
+          posInFlight.current = false;
+          setPosBusy(false);
+        });
       },
       cancelPosCardPayment: () => {
         setPosPayment(null);
@@ -1660,7 +1687,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         setNotice(loaded.notices.find((item) => item.startsWith('People:')) ?? loaded.notices[0] ?? null);
       },
     };
-  }, [auth.rawAppRole, auth.tenantId, auth.user, dispatch, hydration, loading, notice, posPayment, posPaymentLinkUrl, preview, run, signupPayment, state]);
+  }, [auth.rawAppRole, auth.tenantId, auth.user, dispatch, hydration, loading, notice, posBusy, posPayment, posPaymentLinkUrl, preview, run, signupPayment, state]);
 
   return <OwnerContext.Provider value={api}>{children}</OwnerContext.Provider>;
 }

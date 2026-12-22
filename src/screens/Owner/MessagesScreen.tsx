@@ -1,9 +1,10 @@
 import { useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
-import { Phone, Send, SquarePen, Star } from 'lucide-react-native';
+import { Phone, Search, Send, SquarePen, Star, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { SkeletonCards, SkeletonList } from '@/components/ui/Skeleton';
 import type { OwnerTabParamList } from '@/navigation/types';
 import { filterThreads, newLeadThread, unrepliedSections, unrepliedThreads, type MessageFilter, type MessageSort } from '@/owner/logic';
 import { resolveThreadChannel } from '@/owner/snapshot';
@@ -100,6 +101,7 @@ export default function MessagesScreen() {
   const [callThread, setCallThread] = useState<MessageThread | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [search, setSearch] = useState('');
   const [suggesting, setSuggesting] = useState(false);
   const [suggestError, setSuggestError] = useState<string | null>(null);
   const lead = newLeadThread(owner.state);
@@ -113,6 +115,9 @@ export default function MessagesScreen() {
     filter === 'recent' ? 'all' : filter,
     sort,
   );
+  const searching = search.trim().length > 0;
+  // A search looks at every conversation, whatever tab or filter is selected.
+  const matches = searching ? filterThreads(starredThreads, search, 'all', sort) : [];
   const active = starredThreads.find((thread) => thread.id === activeId) ?? queue[0] ?? null;
   const activeIsApp = active ? resolveThreadChannel(active) === 'app' : false;
   const sections = unrepliedSections(queue);
@@ -177,6 +182,48 @@ export default function MessagesScreen() {
               <AccountButton />
             </View>
           </View>
+          <View style={styles.searchBar}>
+            <Search color={ownerBright.muted} size={18} strokeWidth={2.2} />
+            <TextInput
+              testID="messages-search"
+              accessibilityLabel="Search conversations"
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search name, phone, or message"
+              placeholderTextColor={ownerBright.muted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              style={styles.searchInput}
+            />
+            {search ? (
+              <Pressable testID="messages-search-clear" accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')} style={styles.searchClear}>
+                <X color={ownerBright.secondary} size={16} strokeWidth={2.4} />
+              </Pressable>
+            ) : null}
+          </View>
+          {searching ? (
+            <View testID="messages-search-results">
+              <Text style={styles.nextLabel}>Results · {matches.length}</Text>
+              {matches.length ? (
+                <View style={styles.nextCard}>
+                  {matches.map((thread) => (
+                    <ThreadRow
+                      key={thread.id}
+                      thread={thread}
+                      starred={!!stars[thread.id]}
+                      onOpen={() => { setActiveId(thread.id); setMode('all'); setSearch(''); }}
+                      onStar={() => setStars((current) => ({ ...current, [thread.id]: !current[thread.id] }))}
+                      onCall={() => { setCallIntent('in-app-call'); setCallThread(thread); }}
+                    />
+                  ))}
+                </View>
+              ) : (
+                <Text testID="messages-search-empty" style={styles.empty}>No conversations match “{search.trim()}”.</Text>
+              )}
+            </View>
+          ) : (
+          <>
           <View style={styles.switcher}>
             {([
               ['recent', 'Recent'],
@@ -203,7 +250,12 @@ export default function MessagesScreen() {
             </Pressable>
           </View>
 
-          {mode === 'announce' ? (
+          {owner.loading && !owner.preview && !owner.state.threads.length ? (
+            <View testID="messages-loading" style={{ gap: 12, paddingHorizontal: 16 }}>
+              <SkeletonCards count={1} media={120} lines={1} tone={{ bone: ownerBright.hairline, surface: ownerBright.card }} />
+              <SkeletonList rows={5} trailing tone={{ bone: ownerBright.hairline, surface: ownerBright.card }} />
+            </View>
+          ) : mode === 'announce' ? (
             <View testID="announce-panel" style={styles.thread}>
               <Text style={styles.announceHelp}>Send a note to families at {owner.today?.locationName}. It shows on their home screen.</Text>
               <TextInput testID="announce-title" value={announceTitle} onChangeText={setAnnounceTitle} style={styles.input} />
@@ -405,6 +457,9 @@ export default function MessagesScreen() {
             </View>
           ) : null}
 
+          </>
+          )}
+
           <NewMessageSheet
             visible={newOpen}
             onClose={() => setNewOpen(false)}
@@ -431,6 +486,9 @@ export default function MessagesScreen() {
 function makeStyles(ownerBright: OwnerPalette) {
   return StyleSheet.create({
   scroll: { paddingBottom: 28 },
+  searchBar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginTop: 10, marginBottom: 6, paddingHorizontal: 14, minHeight: ownerHit.row, borderRadius: 18, backgroundColor: ownerBright.card },
+  searchInput: { flex: 1, minHeight: ownerHit.min, fontFamily: fontFamilies.interRegular, fontSize: 15, color: ownerBright.ink },
+  searchClear: { width: ownerHit.min, height: ownerHit.min, alignItems: 'center', justifyContent: 'center' },
   banner: {
     marginHorizontal: 16,
     marginTop: 8,

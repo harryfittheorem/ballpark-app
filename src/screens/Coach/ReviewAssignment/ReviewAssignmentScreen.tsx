@@ -20,6 +20,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonDetail } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui';
 import { useAssignment } from '@/hooks/useAssignment';
 import { useReviewAssignment } from '@/hooks/useReviewAssignment';
@@ -66,9 +67,7 @@ export default function ReviewAssignmentScreen() {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <CoachBackBar label="Back" title="Review" onBack={() => navigation.goBack()} />
-        <View style={styles.centered}>
-          <ActivityIndicator color={palette.gold} size="large" />
-        </View>
+        <SkeletonDetail media={200} rows={3} tone={{ bone: palette.hairline, surface: palette.card }} />
       </SafeAreaView>
     );
   }

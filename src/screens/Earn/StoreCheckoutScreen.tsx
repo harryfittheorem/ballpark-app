@@ -38,6 +38,7 @@ import {
 import QRCode from 'react-native-qrcode-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonDetail } from '@/components/ui/Skeleton';
 import { createCardPaymentIntent } from '@/api/stripe';
 import { Button } from '@/components/ui/Button';
 import { useFamily } from '@/hooks/useFamily';
@@ -215,9 +216,7 @@ export default function StoreCheckoutScreen({ route, navigation }: Props) {
   if (isPending || (locationStatus === 'loading' && family === null)) {
     return (
       <SafeAreaView style={styles.safe}>
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.gold} size="large" />
-        </View>
+        <SkeletonDetail media={200} rows={3} />
       </SafeAreaView>
     );
   }

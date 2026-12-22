@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 
+import { SkeletonBubbles } from '@/components/ui/Skeleton';
 import { createMuxUpload } from '@/api/mux';
 import type { ThreadMessage } from '@/api/parentMessages';
 import { useToast } from '@/components/ui';
@@ -183,9 +184,7 @@ export default function MessagesBody() {
 
       <View style={styles.flex}>
         {gmPending || (threadPending && !!gmUserId) ? (
-          <View style={styles.centered}>
-            <ActivityIndicator color={colors.gold} />
-          </View>
+          <View style={{ padding: spacing['2xl'] }}><SkeletonBubbles /></View>
         ) : gmError ? (
           <View style={styles.centered}>
             <Text style={styles.errorText}>{errorMessage(gmErrorObj)}</Text>

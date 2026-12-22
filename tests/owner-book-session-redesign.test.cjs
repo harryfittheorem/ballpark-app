@@ -257,6 +257,7 @@ test('contact search filters real members by athlete name, parent name, phone, a
     '@/theme/ownerTheme': { useOwnerPalette: () => ({}) },
     '@/theme': { fontFamilies: {} },
     './chrome': { Avatar: 'Avatar', Sheet: 'Sheet' },
+    '@/components/ui/Skeleton': {},
   });
 
   const members = [
@@ -270,7 +271,8 @@ test('contact search filters real members by athlete name, parent name, phone, a
   assert.deepEqual(filterSource.filterBookingContacts(members, 'loc-1', 'maya').map((m) => m.id), ['1']);
   assert.deepEqual(filterSource.filterBookingContacts(members, 'loc-1', 'Elena').map((m) => m.id), ['2']);
   assert.deepEqual(filterSource.filterBookingContacts(members, 'loc-1', '555-0148').map((m) => m.id), ['1']);
-  assert.deepEqual(filterSource.filterBookingContacts(members, 'loc-1', 'mendez.org').map((m) => m.id), ['2']);
+  assert.deepEqual(filterSource.filterBookingContacts(members, 'loc-1', '@mendez.org').map((m) => m.id), ['2']);
+  assert.deepEqual(filterSource.filterBookingContacts(members, 'loc-1', 'mendez.org').map((m) => m.id), []);
   assert.deepEqual(filterSource.filterBookingContacts(members, 'loc-1', 'North').map((m) => m.id), []);
   assert.deepEqual(filterSource.filterBookingContacts(members, 'loc-1', 'Jordan').map((m) => m.id), []);
 });
@@ -291,6 +293,7 @@ test('buildBookingConfirmationDetails formats member, calendar, day, start-end t
     '@/theme/ownerTheme': { useOwnerPalette: () => ({}) },
     '@/theme': { fontFamilies: {} },
     '@/utils/error': { errorMessage: (e) => String(e) },
+    '@/components/ui/Skeleton': {},
     './chrome': { Pill: 'Pill', Sheet: 'Sheet' },
     './SuccessConfirmationModal': { SuccessConfirmationModal: 'SuccessConfirmationModal' },
   });

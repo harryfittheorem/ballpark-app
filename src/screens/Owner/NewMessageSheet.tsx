@@ -87,9 +87,11 @@ export function NewMessageSheet({
         filtered.map((person) => {
           const existing = findThreadForMember(owner.state.threads, person);
           const isLead = person.contactKind === 'lead';
+          // An "@" search matched on email (or a name), so show the email.
+          const emailHit = query.includes('@') ? person.email : null;
           const subtitle = [
             !isLead && person.parentName && person.parentName !== person.name ? `Parent: ${person.parentName}` : null,
-            person.phone || (!isLead ? 'In-app chat' : 'No phone'),
+            emailHit || person.phone || (!isLead ? 'In-app chat' : 'No phone'),
           ].filter(Boolean).join(' · ');
           const channelLabel = existing?.channel || (person.phone ? 'SMS' : 'App');
           const busy = busyId === person.id;
@@ -110,7 +112,7 @@ export function NewMessageSheet({
                     {isLead ? 'Lead' : 'Member'}
                   </Text>
                 </View>
-                <Text style={styles.meta} numberOfLines={1}>{subtitle}</Text>
+                <Text style={styles.meta} numberOfLines={emailHit ? 2 : 1}>{subtitle}</Text>
               </View>
               <Text style={[styles.channelBadge, channelLabel === 'App' ? styles.channelApp : styles.channelSms]}>
                 {busy ? 'Opening…' : channelLabel}

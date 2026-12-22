@@ -1,3 +1,4 @@
+import { matchesPerson } from './peopleMatch';
 import { locationDayKey, zonedWallTimeToUtc } from './dayBounds';
 import type {
   FollowUpChip,
@@ -62,16 +63,8 @@ export function needsOutcomeSessions(sessions: OwnerSession[]): OwnerSession[] {
 }
 
 export function memberMatches(member: MemberProfile, query: string, chip: FollowUpChip | null): boolean {
-  const needle = query.trim().toLowerCase();
-  if (needle) {
-    const haystack = [member.name, member.parentName, member.phone ?? '', member.email ?? '']
-      .join(' ')
-      .toLowerCase();
-    const digits = needle.replace(/\D/g, '');
-    const phoneDigits = (member.phone ?? '').replace(/\D/g, '');
-    const phoneHit = digits.length >= 3 && phoneDigits.includes(digits);
-    if (!haystack.includes(needle) && !phoneHit) return false;
-  }
+  const person = { names: [member.name, member.parentName], phone: member.phone, email: member.email };
+  if (!matchesPerson(person, query)) return false;
   if (chip === 'at-risk') return member.atRisk;
   if (chip === 'cancellations') return member.cancelling;
   if (chip === 'expiring-packs') return member.expiringPack;
@@ -131,8 +124,8 @@ export function filterThreads(
     if (filter === 'unread' && !thread.unreplied) return false;
     if (filter === 'starred' && !thread.starred) return false;
     if (!needle) return true;
-    const last = thread.messages[thread.messages.length - 1]?.text ?? '';
-    const haystack = `${thread.name} ${thread.phone} ${thread.stage} ${last}`.toLowerCase();
+    const said = thread.messages.map((message) => message.text).join(' ');
+    const haystack = `${thread.name} ${thread.phone} ${thread.stage} ${said}`.toLowerCase();
     const parts = thread.name.toLowerCase().split(/\s+/).filter(Boolean);
     const lastName = parts.slice(1).join(' ');
     return haystack.includes(needle) || lastName.includes(needle);

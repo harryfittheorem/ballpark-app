@@ -345,6 +345,6 @@ test('calendarDate helpers build valid month grids and CreateAssignmentScreen us
     path.join(repo, 'src/screens/Owner/MessagesScreen.tsx'),
     'utf8',
   );
-  assert.doesNotMatch(messagesScreen, /testID="messages-search"/);
+  assert.match(messagesScreen, /testID="messages-search"/);
 });
 

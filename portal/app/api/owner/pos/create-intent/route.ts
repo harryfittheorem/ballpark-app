@@ -10,6 +10,7 @@ import {
   normalizeProductCategory,
   type PromoSpec,
 } from '@/lib/pos/calculations';
+import { findSavedCard, platformCustomerId, type SavedCard, type StripeGet } from '@/lib/pos/savedCard';
 import { paidOrderResult, finalizePaidPosOrder, type PosOrderItemRecord, type PosOrderRecord } from '@/lib/pos/finalizeOrder';
 import {
   buildStatementDescriptorSuffix,
@@ -168,6 +169,7 @@ async function onPOST(req: NextRequest) {
   let customerName = (body.customer_name ?? '').trim() || null;
   let customerEmail = (body.customer_email ?? '').trim() || null;
   let stripePlatformCustomerId: string | null = null;
+  let stripeConnectedCustomerId: string | null = null;
 
   if (customerType === 'family') {
     const familyUuid = asUuid(body.family_id);
@@ -197,9 +199,10 @@ async function onPOST(req: NextRequest) {
     familyId = f.id;
     customerName = customerName || [f.parent_first_name, f.parent_last_name].filter(Boolean).join(' ').trim() || 'Family';
     customerEmail = paymentMode === 'saved_card' ? f.parent_email?.trim() || null : customerEmail || f.parent_email || null;
-    stripePlatformCustomerId = f.stripe_customer_id || f.stripe_connected_customer_id;
+    stripePlatformCustomerId = f.stripe_customer_id;
+    stripeConnectedCustomerId = f.stripe_connected_customer_id;
 
-    if (paymentMode === 'saved_card' && !stripePlatformCustomerId) {
+    if (paymentMode === 'saved_card' && !stripePlatformCustomerId && !stripeConnectedCustomerId) {
       return err(422, 'This family does not have a saved card on file. Use "New Card" instead.');
     }
   } else {
@@ -455,10 +458,10 @@ async function onPOST(req: NextRequest) {
     }
 
     if (ex.status === 'pending' && ex.stripe_payment_intent_id) {
-      const piLookup = await stripeRequest(
-        `payment_intents/${ex.stripe_payment_intent_id}`,
-        stripeKey,
-      );
+      let piLookup = await stripeRequest(`payment_intents/${ex.stripe_payment_intent_id}`, stripeKey);
+      if (piLookup.status === 404) {
+        piLookup = await stripeRequest(`payment_intents/${ex.stripe_payment_intent_id}`, stripeKey, { stripeAccount: connectedAccountId });
+      }
       if (piLookup.ok && piLookup.data.status === 'succeeded') {
         // A previous request stopped between the charge and local recording.
         const { POST: confirm } = await import('../confirm/route');
@@ -481,6 +484,22 @@ async function onPOST(req: NextRequest) {
       }
     }
   }
+
+  // Find which Stripe account holds the customer before writing an order.
+  const stripeGet: StripeGet = (path, stripeAccount) => stripeRequest(path, stripeKey, { stripeAccount });
+  const candidates = [stripePlatformCustomerId, stripeConnectedCustomerId];
+  let savedCard: SavedCard | null = null;
+  let attachCustomerId: string | null = null;
+  try {
+    if (paymentMode === 'saved_card') savedCard = await findSavedCard(stripeGet, candidates, connectedAccountId);
+    else attachCustomerId = await platformCustomerId(stripeGet, candidates);
+  } catch (e) {
+    return err(502, e instanceof Error ? e.message : 'Could not check the saved card. Nothing was charged.');
+  }
+  if (paymentMode === 'saved_card' && !savedCard) {
+    return err(422, 'The saved card could not be found for this location. Use Enter Card instead. Nothing was charged.');
+  }
+  const directCharge = savedCard?.scope === 'connected';
 
   // ── 7. Insert pending pos_orders + pos_order_items ─────────────────────────
   const receiptEmail = paymentMode === 'saved_card' ? customerEmail : (body.receipt_email ?? '').trim() || null;
@@ -564,51 +583,29 @@ async function onPOST(req: NextRequest) {
   if (customerName) piParams.set('metadata[customer_name]', customerName);
   // Only the branded POS sender delivers receipts.
 
-  if (paymentMode === 'saved_card' && stripePlatformCustomerId) {
-    // Look up the platform customer's default saved card
-    const custRes = await stripeRequest(
-      `customers/${stripePlatformCustomerId}`,
-      stripeKey,
-    );
-    let defaultPmId = (
-      (custRes.data.invoice_settings as { default_payment_method?: string } | undefined)
-        ?.default_payment_method ??
-      (custRes.data.default_source as string | undefined) ??
-      null
-    );
-
-    if (!defaultPmId) {
-      const pmList = await stripeRequest(
-        `payment_methods?customer=${encodeURIComponent(stripePlatformCustomerId)}&type=card&limit=1`,
-        stripeKey,
-      );
-      const firstPm = ((pmList.data.data as Array<{ id?: string }> | undefined) ?? [])[0];
-      defaultPmId = firstPm?.id ?? null;
-    }
-
-    if (!defaultPmId) {
-      await supabase
-        .from('pos_orders')
-        .update({ status: 'failed', failure_reason: 'No saved card found on Stripe customer' })
-        .eq('id', order.id);
-      return err(422, 'No saved card was found for this family on Stripe. Switch to "New Card".');
-    }
-
-    piParams.set('customer', stripePlatformCustomerId);
-    piParams.set('payment_method', defaultPmId);
+  if (savedCard) {
+    piParams.set('customer', savedCard.customerId);
+    piParams.set('payment_method', savedCard.paymentMethodId);
     piParams.set('confirm', 'true');
     piParams.set('off_session', 'true');
     piParams.append('expand[]', 'latest_charge');
     piParams.append('expand[]', 'payment_method');
-  } else if (stripePlatformCustomerId) {
+  } else if (attachCustomerId) {
     // Platform customers work across every location under Destination Charges
-    piParams.set('customer', stripePlatformCustomerId);
+    piParams.set('customer', attachCustomerId);
+  }
+  if (directCharge) {
+    // The card only exists on the location's account, so charge it there.
+    piParams.delete('on_behalf_of');
+    piParams.delete('transfer_data[destination]');
+    if (applicationFeeCents <= 0) piParams.delete('application_fee_amount');
   }
 
   const piRes = await stripeRequest('payment_intents', stripeKey, {
     method: 'POST',
     params: piParams,
     idempotencyKey: `pos-pi-${idempotencyKey}`,
+    stripeAccount: directCharge ? connectedAccountId : undefined,
   });
 
   if (!piRes.ok || !piRes.data.id) {
@@ -680,6 +677,19 @@ async function onPOST(req: NextRequest) {
       total_cents: chargeCents,
       ...(isPartialSplit ? { cart_total_cents: totals.totalCents } : {}),
     });
+  }
+
+  // A saved card is charged without the cardholder present. Anything short of
+  // success (for example a bank verification step) is not a sale.
+  if (savedCard) {
+    await stripeRequest(`payment_intents/${paymentIntentId}/cancel`, stripeKey, {
+      method: 'POST',
+      params: new URLSearchParams(),
+      stripeAccount: directCharge ? connectedAccountId : undefined,
+    });
+    const message = 'The saved card needs the cardholder to verify it. Use Enter Card instead. Nothing was charged.';
+    await supabase.from('pos_orders').update({ status: 'failed', failure_reason: message }).eq('id', order.id);
+    return err(402, message, { order_id: order.id });
   }
 
   return NextResponse.json({

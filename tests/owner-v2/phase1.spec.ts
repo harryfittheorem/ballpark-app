@@ -312,7 +312,13 @@ test.describe('messages', () => {
     await expect(page.getByTestId('thread-card').getByText('Couldn’t send')).toHaveCount(0);
     await expect(page.getByText('See you Saturday')).toBeVisible();
 
-    await expect(page.getByTestId('messages-search')).toHaveCount(0);
+    await page.getByTestId('messages-search').fill('kendra');
+    await expect(page.getByTestId('messages-search-results')).toContainText('Kendra Patel');
+    await expect(page.getByTestId('messages-search-results')).not.toContainText('Ryan Gallagher');
+    await page.getByTestId('messages-search').fill('zzzz');
+    await expect(page.getByTestId('messages-search-empty')).toBeVisible();
+    await page.getByTestId('messages-search-clear').click();
+    await page.getByTestId('mode-unreplied').click();
     await expect(page.getByTestId('next-sam')).toBeVisible();
     await page.getByTestId('call-sam').click();
     await expect(page.getByTestId('call-sheet')).toBeVisible();

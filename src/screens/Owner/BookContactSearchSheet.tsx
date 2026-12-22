@@ -2,6 +2,7 @@ import { Search, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { SkeletonList } from '@/components/ui/Skeleton';
 import { searchOwnerBookingMembers } from '@/api/ownerCalendars';
 import { isUuid } from '@/owner/ids';
 import { memberMatches } from '@/owner/logic';
@@ -26,6 +27,24 @@ export function filterBookingContacts(
   );
 }
 
+/**
+ * Server results only count for the exact location and query that produced them;
+ * until the matching response arrives, show the loaded members that match.
+ */
+export function bookingResults(
+  remote: { key: string; members: MemberProfile[] } | null,
+  members: MemberProfile[],
+  locationId: string,
+  query: string,
+): MemberProfile[] {
+  if (remote && remote.key === searchKey(locationId, query)) return remote.members;
+  return filterBookingContacts(members, locationId, query);
+}
+
+function searchKey(locationId: string, query: string): string {
+  return `${locationId}|${query.trim()}`;
+}
+
 export function BookContactSearchSheet({
   visible,
   onClose,
@@ -39,7 +58,7 @@ export function BookContactSearchSheet({
   const palette = useOwnerPalette();
   const styles = useMemo(() => makeStyles(palette), [palette]);
   const [query, setQuery] = useState('');
-  const [remoteMembers, setRemoteMembers] = useState<MemberProfile[] | null>(null);
+  const [remote, setRemote] = useState<{ key: string; members: MemberProfile[] } | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const seqRef = useRef(0);
@@ -56,23 +75,24 @@ export function BookContactSearchSheet({
   useEffect(() => {
     if (!visible) {
       setQuery('');
-      setRemoteMembers(null);
+      setRemote(null);
       setSearching(false);
       setSearchError(null);
     }
   }, [visible]);
 
   useEffect(() => {
+    // Any change retires the request in flight, including clearing the query.
+    const requestId = ++seqRef.current;
     if (!visible) return;
     const trimmed = query.trim();
     if (owner.preview || !trimmed || !isUuid(locationId)) {
-      setRemoteMembers(null);
+      setRemote(null);
       setSearching(false);
       setSearchError(null);
       return;
     }
 
-    const requestId = ++seqRef.current;
     setSearching(true);
     setSearchError(null);
 
@@ -82,16 +102,16 @@ export function BookContactSearchSheet({
           if (seqRef.current !== requestId) return;
           if (!res.ok) {
             setSearchError(res.message);
-            setRemoteMembers(null);
+            setRemote(null);
           } else {
-            setRemoteMembers(res.members);
+            setRemote({ key: searchKey(locationId, trimmed), members: res.members });
             setSearchError(null);
           }
         })
         .catch(() => {
           if (seqRef.current !== requestId) return;
           setSearchError('Could not reach contact search. Showing loaded members.');
-          setRemoteMembers(null);
+          setRemote(null);
         })
         .finally(() => {
           if (seqRef.current === requestId) setSearching(false);
@@ -103,12 +123,10 @@ export function BookContactSearchSheet({
     };
   }, [visible, query, locationId, owner.preview, localMembers]);
 
-  const displayedMembers = useMemo(() => {
-    if (remoteMembers !== null && query.trim().length > 0) {
-      return remoteMembers;
-    }
-    return filterBookingContacts(owner.state.members, locationId, query);
-  }, [remoteMembers, owner.state.members, locationId, query]);
+  const displayedMembers = useMemo(
+    () => bookingResults(remote, owner.state.members, locationId, query),
+    [remote, owner.state.members, locationId, query],
+  );
 
   const initialLoading = !localMembers.length && !owner.preview && owner.loading;
 
@@ -159,9 +177,7 @@ export function BookContactSearchSheet({
       }
     >
       {initialLoading ? (
-        <Text testID="book-pick-loading" style={styles.empty}>
-          Loading members…
-        </Text>
+        <SkeletonList testID="book-pick-loading" rows={5} tone={{ bone: palette.hairline, surface: palette.card }} />
       ) : displayedMembers.length === 0 ? (
         <Text testID="book-pick-empty" style={styles.empty}>
           {query.trim()
@@ -170,7 +186,9 @@ export function BookContactSearchSheet({
         </Text>
       ) : (
         displayedMembers.map((member) => {
-          const contactDetail = member.phone || member.email || null;
+          // An "@" search matched on email (or a name), so show the email.
+          const emailSearch = query.includes('@');
+          const contactDetail = (emailSearch && member.email) || member.phone || member.email || null;
           const isPastDue = member.status === 'payment_overdue';
           return (
             <Pressable
@@ -192,7 +210,7 @@ export function BookContactSearchSheet({
                     </View>
                   ) : null}
                 </View>
-                <Text style={styles.rowSub} numberOfLines={1}>
+                <Text style={styles.rowSub} numberOfLines={emailSearch ? 2 : 1}>
                   {[member.parentName, contactDetail].filter(Boolean).join(' · ') || 'Member'}
                 </Text>
               </View>

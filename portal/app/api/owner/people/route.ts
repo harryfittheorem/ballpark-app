@@ -2,6 +2,7 @@ import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
+import { matchesPerson } from '@/lib/owner/peopleMatch';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 
 export const runtime = 'nodejs';
@@ -11,14 +12,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 function digits(value: string | null | undefined): string {
   return (value ?? '').replace(/\D/g, '');
-}
-
-function matches(haystack: string, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return true;
-  if (haystack.toLowerCase().includes(needle)) return true;
-  const phone = digits(needle);
-  return phone.length >= 3 && digits(haystack).includes(phone);
 }
 
 /**
@@ -92,7 +85,7 @@ async function onGET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
         membership_status: membership?.status ?? null,
         contact_kind: 'member' as const,
       };
-    }).filter((row) => matches([row.name, row.parent_name, row.phone ?? '', row.email ?? ''].join(' '), query));
+    }).filter((row) => matchesPerson({ names: [row.name, row.parent_name], phone: row.phone, email: row.email }, query));
   });
 
   const memberPhones = new Set(families.map((family) => digits(family.parent_phone)).filter(Boolean));
@@ -104,7 +97,7 @@ async function onGET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
     const email = typeof data.email === 'string' ? data.email : '';
     if (memberPhones.has(digits(thread.phone))) return [];
     if (memberParents.has(name.toLowerCase())) return [];
-    if (!matches([name, thread.phone, email].join(' '), query)) return [];
+    if (!matchesPerson({ names: [name], phone: thread.phone, email }, query)) return [];
     return [{
       id: `lead:${thread.id}`,
       thread_id: thread.id,

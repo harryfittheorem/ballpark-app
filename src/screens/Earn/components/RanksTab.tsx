@@ -1,6 +1,5 @@
 import { useCallback, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   ScrollView,
   StyleSheet,
@@ -9,6 +8,7 @@ import {
   View,
 } from 'react-native';
 
+import { SkeletonList } from '@/components/ui/Skeleton';
 import { AGE_GROUPS, type AgeGroup } from '@/constants/kid';
 import { useFamily } from '@/hooks/useFamily';
 import {
@@ -42,9 +42,7 @@ const SPORT_CHIP_OPTIONS: { key: SportChip; label: string }[] = [
 
 function LoadingState() {
   return (
-    <View style={styles.centered}>
-      <ActivityIndicator color={colors.gold} />
-    </View>
+    <View style={{ padding: spacing['2xl'] }}><SkeletonList rows={6} trailing /></View>
   );
 }
 

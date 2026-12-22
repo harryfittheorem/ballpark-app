@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonDetail } from '@/components/ui/Skeleton';
 import { useWaitlistEntries, useClaimWaitlistSpot } from '@/hooks/useWaitlistEntries';
 import type { MeStackParamList, MeStackScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
@@ -100,9 +101,7 @@ export default function WaitlistClaimScreen() {
   if (isPending) {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}>
-        <View style={styles.centered}>
-          <ActivityIndicator size="large" color={colors.gold} />
-        </View>
+        <SkeletonDetail rows={3} />
       </SafeAreaView>
     );
   }

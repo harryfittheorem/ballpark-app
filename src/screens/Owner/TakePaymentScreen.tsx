@@ -4,6 +4,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMemo, useEffect, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Search } from 'lucide-react-native';
 
 import type { OwnerMoneyStackParamList } from '@/navigation/types';
 import {
@@ -46,6 +47,7 @@ export default function TakePaymentScreen() {
   const desk = owner.state.money;
   const checkout = desk.checkout;
   const [peopleOpen, setPeopleOpen] = useState(false);
+  const [payerQuery, setPayerQuery] = useState('');
   const [promoOpen, setPromoOpen] = useState(false);
   const [promoCode, setPromoCode] = useState(checkout.promoCode ?? '');
   const [splitOpen, setSplitOpen] = useState(shot === 'split-pay');
@@ -61,6 +63,10 @@ export default function TakePaymentScreen() {
   const quote = quoteCheckout(desk, member?.points ?? 0);
   const items = desk.catalog.filter((item) => item.category === checkout.category);
   const hasSavedCard = Boolean(member?.cardLabel);
+  const saleLocked = owner.posBusy || Boolean(owner.posPayment);
+  const payerNeedle = payerQuery.trim().toLowerCase();
+  const payers = owner.state.members.filter((person) => person.locationId === owner.state.locationId
+    && (!payerNeedle || `${person.name} ${person.parentName}`.toLowerCase().includes(payerNeedle)));
 
   const parsedSplitFirstCents = Math.round(Number(splitAmount || '0') * 100);
   const activeSplitFirstCents = Number.isFinite(checkout.splitFirstCents ?? NaN) && (checkout.splitFirstCents ?? 0) > 0
@@ -212,6 +218,7 @@ export default function TakePaymentScreen() {
               </Pressable>
             </Field>
             {checkout.promoError ? <Text testID="promo-error" style={styles.error}>{checkout.promoError}</Text> : null}
+            {owner.preview ? (
             <Field label={`Redeem Rewards (${member?.points ?? 0} pts)`}>
               <SwitchToggle
                 testID="rewards-toggle"
@@ -220,6 +227,7 @@ export default function TakePaymentScreen() {
                 onPress={() => owner.patchCheckout({ redeemRewards: !checkout.redeemRewards })}
               />
             </Field>
+            ) : null}
             <Field label="Auto-email & SMS receipt">
               <View style={styles.receiptRow}>
                 <Text style={styles.receiptState}>{checkout.receiptOn ? 'On' : 'Off'}</Text>
@@ -257,7 +265,7 @@ export default function TakePaymentScreen() {
               <Text style={styles.sub}>Tax ({taxPercentLabel(quote.taxRateBps)})</Text>
               <Text testID="checkout-tax" style={styles.price}>{moneyExact(quote.taxCents)}</Text>
             </View>
-            <View style={styles.totalRow}>
+            <View style={styles.totalPanel}>
               <Text style={styles.totalLabel}>Total due today</Text>
               <Text testID="checkout-total" style={styles.total}>{moneyExact(quote.totalCents)}</Text>
             </View>
@@ -323,7 +331,8 @@ export default function TakePaymentScreen() {
             <TapToPayControl totalCents={quote.totalCents} />
             <PrimaryButton
               testID="pay-primary"
-              label={chosen
+              disabled={saleLocked}
+              label={owner.posBusy ? 'Processing…' : chosen
                 ? primaryPayLabel(checkout.method, member?.cardLabel ?? null, quote.totalCents, checkout.splitOn)
                 : 'Select a customer'}
               onPress={() => {
@@ -357,7 +366,7 @@ export default function TakePaymentScreen() {
               />
             ) : null}
             {checkout.status === 'failed' ? (
-              <QuietButton testID="charge-retry" label="Retry" onPress={() => charge(checkout.method ?? 'saved-card', checkout.method === 'card' ? { pan, exp, cvc } : undefined)} />
+              <QuietButton testID="charge-retry" label="Retry" disabled={saleLocked} onPress={() => charge(checkout.method ?? 'saved-card', checkout.method === 'card' ? { pan, exp, cvc } : undefined)} />
             ) : null}
             <View style={styles.methods}>
               <QuietButton testID="method-saved" style={styles.methodWide} label={member?.cardLabel ?? 'Saved card'} disabled={!member?.cardLabel} onPress={() => owner.patchCheckout({ method: 'saved-card', splitOn: false, error: null })} />
@@ -370,13 +379,21 @@ export default function TakePaymentScreen() {
       </ScrollView>
 
       {peopleOpen ? (
-        <View testID="member-sheet" style={[styles.picker, { paddingBottom: insets.bottom, backgroundColor: ownerBright.canvas }]}>
+        <View testID="member-sheet" style={[styles.picker, { paddingTop: insets.top, backgroundColor: ownerBright.canvas }]}>
           <BackHeader backLabel="Back" title="Who is paying?" onBack={() => setPeopleOpen(false)} />
-          <ScrollView contentContainerStyle={styles.pickerList} keyboardShouldPersistTaps="handled">
+          <View style={styles.payerSearch}>
+            <Search color={ownerBright.muted} size={18} />
+            <TextInput testID="payer-search" value={payerQuery} onChangeText={setPayerQuery} placeholder="Search athlete or parent" placeholderTextColor={ownerBright.muted} autoCorrect={false} style={styles.payerInput} />
+          </View>
+          <ScrollView contentContainerStyle={[styles.pickerList, { paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled">
             <Pressable testID="member-option-walk-in" style={styles.personCard} onPress={() => { owner.patchCheckout({ memberId: 'walk-in', method: 'cash', error: null }); setPeopleOpen(false); }}>
-              <Text style={styles.itemName}>Walk-in</Text>
+              <Avatar initials="WI" gold />
+              <View style={styles.flex}>
+                <Text style={styles.itemName}>Walk-in</Text>
+                <Text style={styles.sub}>No saved card</Text>
+              </View>
             </Pressable>
-            {owner.state.members.filter((person) => person.locationId === owner.state.locationId).map((person) => (
+            {payers.map((person) => (
               <Pressable
                 key={person.id}
                 testID={`member-option-${person.id}`}
@@ -386,8 +403,11 @@ export default function TakePaymentScreen() {
                   setPeopleOpen(false);
                 }}
               >
-                <Text style={styles.itemName}>{person.name}</Text>
-                <Text style={styles.sub}>{person.cardLabel ?? 'No card on file'}</Text>
+                <Avatar initials={person.initials} />
+                <View style={styles.flex}>
+                  <Text style={styles.itemName}>{person.name}</Text>
+                  <Text style={styles.sub}>{person.cardLabel ?? 'No card on file'}</Text>
+                </View>
               </Pressable>
             ))}
           </ScrollView>
@@ -556,7 +576,7 @@ export default function TakePaymentScreen() {
             <PrimaryButton
               testID="card-collect"
               label={`Collect card · ${moneyExact(quote.totalCents)}`}
-              disabled={Boolean(owner.posPayment)}
+              disabled={saleLocked}
               onPress={() => owner.startPosCardPayment()}
             />
             <View style={styles.gap} />
@@ -574,6 +594,7 @@ export default function TakePaymentScreen() {
             />
             <QuietButton
               testID="card-link-send"
+              disabled={saleLocked}
               label={`Send payment link · ${moneyExact(quote.totalCents)}`}
               onPress={() => charge('link')}
             />
@@ -619,8 +640,9 @@ function makeStyles(ownerBright: OwnerPalette) {
   receiptRow: { flexDirection: 'row', alignItems: 'center' },
   receiptState: { fontFamily: fontFamilies.interSemiBold, color: ownerBright.success, marginRight: 4 },
   totalRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', paddingVertical: 14 },
-  totalLabel: { fontFamily: fontFamilies.interBold, fontSize: 16, color: ownerBright.ink },
-  total: { fontFamily: fontFamilies.interBold, fontSize: 28, color: ownerBright.ink, letterSpacing: -0.6 },
+  totalPanel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginVertical: 8, paddingHorizontal: 16, paddingVertical: 14, borderRadius: 18, backgroundColor: ownerBright.ink },
+  totalLabel: { fontFamily: fontFamilies.interSemiBold, fontSize: 14, color: ownerBright.onInk },
+  total: { fontFamily: fontFamilies.interBold, fontSize: 30, color: ownerBright.onInk, letterSpacing: -0.6 },
   splitRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
   splitInline: {
     flexDirection: 'row',
@@ -644,7 +666,9 @@ function makeStyles(ownerBright: OwnerPalette) {
   person: { minHeight: ownerHit.row, justifyContent: 'center' },
   picker: { ...StyleSheet.absoluteFillObject, zIndex: 20 },
   pickerList: { paddingHorizontal: 16, paddingBottom: 24, gap: 8 },
-  personCard: { minHeight: ownerHit.row, justifyContent: 'center', backgroundColor: ownerBright.card, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
+  payerSearch: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginBottom: 10, paddingHorizontal: 14, minHeight: ownerHit.row, borderRadius: 16, backgroundColor: ownerBright.card },
+  payerInput: { flex: 1, minHeight: ownerHit.min, fontFamily: fontFamilies.interMedium, fontSize: 15, color: ownerBright.ink },
+  personCard: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: ownerBright.card, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
   input: {
     minHeight: ownerHit.row,
     borderRadius: 14,

@@ -298,6 +298,7 @@ test('BookSessionSheet guards non-UUID locationId, filters past slots on today, 
     '@/theme': { fontFamilies: {} },
     '@/utils/error': { errorMessage: (e) => String(e) },
     './chrome': { Pill: 'Pill', Sheet: 'Sheet' },
+    '@/components/ui/Skeleton': {},
     './SuccessConfirmationModal': { SuccessConfirmationModal: 'SuccessConfirmationModal' },
   });
 

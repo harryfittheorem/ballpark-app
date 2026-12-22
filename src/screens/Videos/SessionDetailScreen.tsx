@@ -10,7 +10,6 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { ZapOff } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   StyleSheet,
@@ -19,6 +18,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonList, SkeletonTiles } from '@/components/ui/Skeleton';
 import type { Swing } from '@/api/swings';
 import {
   useFavoriteSwingIds,
@@ -100,9 +100,7 @@ export default function SessionDetailScreen() {
   if (sessionPending || swingsPending) {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.gold} />
-        </View>
+        <View style={{ flex: 1, padding: 16 }}><View style={{ gap: 12 }}><SkeletonTiles /><SkeletonList rows={5} /></View></View>
       </SafeAreaView>
     );
   }

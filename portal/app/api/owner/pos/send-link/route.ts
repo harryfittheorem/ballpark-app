@@ -15,6 +15,7 @@ import {
   calculateOneOffApplicationFeeCents,
   loadTenantProcessingFeeConfig,
 } from '@/lib/stripe/processingFees';
+import { platformCustomerId } from '@/lib/pos/savedCard';
 import { buildEmailSender, renderEmailLayout, resolveEmailBranding, sendResendEmail } from '@/lib/email';
 
 export const runtime = 'nodejs';
@@ -148,7 +149,7 @@ async function onPOST(req: NextRequest) {
   let familyId: string | null = null;
   let customerName = (body.customer_name ?? '').trim() || null;
   let recipientEmail = (body.customer_email ?? '').trim() || null;
-  let stripePlatformCustomerId: string | null = null;
+  let customerCandidates: Array<string | null> = [];
 
   if (customerType === 'family') {
     const familyUuid = asUuid(body.family_id);
@@ -176,7 +177,7 @@ async function onPOST(req: NextRequest) {
     familyId = f.id;
     customerName = customerName || [f.parent_first_name, f.parent_last_name].filter(Boolean).join(' ').trim() || 'Member';
     recipientEmail = recipientEmail || f.parent_email?.trim() || null;
-    stripePlatformCustomerId = f.stripe_customer_id || f.stripe_connected_customer_id;
+    customerCandidates = [f.stripe_customer_id, f.stripe_connected_customer_id];
   } else {
     customerName = customerName || 'Walk-in Customer';
   }
@@ -335,6 +336,18 @@ async function onPOST(req: NextRequest) {
   if (statementSuffix) sessionParams.set('payment_intent_data[statement_descriptor_suffix]', statementSuffix);
   if (familyId) sessionParams.set('payment_intent_data[metadata][family_id]', familyId);
   if (customerName) sessionParams.set('payment_intent_data[metadata][customer_name]', customerName);
+  let stripePlatformCustomerId: string | null = null;
+  try {
+    // Checkout runs on the platform account, so a location-account customer cannot be attached.
+    stripePlatformCustomerId = await platformCustomerId(async (path) => {
+      const res = await fetch(`https://api.stripe.com/v1/${path}`, {
+        headers: { Authorization: `Bearer ${stripeKey}`, 'Stripe-Version': STRIPE_VERSION },
+      });
+      return { ok: res.ok, status: res.status, data: (await res.json()) as Record<string, unknown> };
+    }, customerCandidates);
+  } catch {
+    return err(502, 'Could not reach Stripe. No payment link was created.');
+  }
   if (stripePlatformCustomerId) {
     sessionParams.set('customer', stripePlatformCustomerId);
   } else if (recipientEmail) {

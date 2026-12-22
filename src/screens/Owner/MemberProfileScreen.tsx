@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { SkeletonCards } from '@/components/ui/Skeleton';
 import type { OwnerPeopleStackParamList, OwnerTabParamList } from '@/navigation/types';
 import { summarizePerson } from '@/owner/askAssistant';
 import { findThreadForMember } from '@/owner/comms';
@@ -646,7 +647,11 @@ export default function MemberProfileScreen() {
 
               {!lead && !owner.preview && !record ? (
                 <View testID="profile-loading" style={styles.summary}>
-                  <Text style={styles.meta}>{loadError ?? 'Loading member record…'}</Text>
+                  {loadError ? (
+                    <Text style={styles.meta}>{loadError}</Text>
+                  ) : (
+                    <SkeletonCards count={2} lines={3} tone={{ bone: ownerBright.hairline, surface: ownerBright.card }} />
+                  )}
                   {loadError ? <Pill testID="profile-reload" label="Try Again" tone="quiet" onPress={() => { setLoadError(null); void loadDetail(); }} /> : null}
                 </View>
               ) : null}

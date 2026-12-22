@@ -31,6 +31,7 @@ import {
   type BookingCalendarOption,
   type DayBookingRow,
 } from '@/owner/bookingAvailability';
+import { SkeletonCards } from '@/components/ui/Skeleton';
 import { zonedWallTimeToUtc } from '@/owner/dayBounds';
 import { formatClock } from '@/owner/format';
 import { isUuid } from '@/owner/ids';
@@ -629,7 +630,7 @@ export function BookSessionSheet({
       ) : null}
 
       {showingLoading ? (
-        <Text testID="book-loading" style={styles.meta}>Loading calendars…</Text>
+        <SkeletonCards testID="book-loading" count={3} lines={1} tone={{ bone: palette.hairline, surface: palette.card }} />
       ) : (
         <>
           {calendarWarning ? (

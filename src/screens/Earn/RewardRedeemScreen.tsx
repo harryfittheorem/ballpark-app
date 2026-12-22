@@ -12,7 +12,6 @@ import * as Clipboard from 'expo-clipboard';
 import { CheckCircle2, Coins, Copy, X } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   ScrollView,
   StyleSheet,
   Text,
@@ -22,6 +21,7 @@ import {
 import QRCode from 'react-native-qrcode-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonDetail } from '@/components/ui/Skeleton';
 import { Button } from '@/components/ui/Button';
 import { useFamily } from '@/hooks/useFamily';
 import { useOrders } from '@/hooks/useOrders';
@@ -84,9 +84,7 @@ export default function RewardRedeemScreen({ route, navigation }: Props) {
   if (isPending) {
     return (
       <SafeAreaView style={styles.safe}>
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.gold} size="large" />
-        </View>
+        <SkeletonDetail media={220} rows={2} />
       </SafeAreaView>
     );
   }

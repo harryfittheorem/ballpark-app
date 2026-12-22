@@ -14,6 +14,7 @@ import {
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { SkeletonCards, SkeletonList, SkeletonTiles } from '@/components/ui/Skeleton';
 import type { OwnerTabParamList, OwnerTodayStackParamList } from '@/navigation/types';
 import type { CallDueItem } from '@/owner/comms';
 import { countLabel, formatClock } from '@/owner/format';
@@ -95,8 +96,11 @@ export default function TodayScreen() {
           <Text style={styles.greeting}>{today?.greeting ?? 'Good morning'}</Text>
           <Text style={styles.summary}>{waitingForLive ? 'Loading today’s floor…' : today?.summary}</Text>
           {waitingForLive ? (
-            <View testID="today-loading" style={styles.checklistBody}>
-              <Text style={styles.empty}>Loading today’s floor…</Text>
+            <View testID="today-loading" style={{ gap: 12, paddingHorizontal: 16, marginTop: 12 }}>
+              <SkeletonTiles count={2} height={88} tone={{ bone: ownerBright.hairline, surface: ownerBright.card }} />
+              <SkeletonCards count={1} media={150} lines={0} tone={{ bone: ownerBright.hairline, surface: ownerBright.card }} />
+              <SkeletonList rows={1} tone={{ bone: ownerBright.hairline, surface: ownerBright.card }} />
+              <SkeletonList rows={3} tone={{ bone: ownerBright.hairline, surface: ownerBright.card }} />
             </View>
           ) : (
           <>
