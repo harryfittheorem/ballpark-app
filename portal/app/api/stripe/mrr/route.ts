@@ -1,3 +1,5 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { stripeAccountsSharedOutsideScope } from '@/lib/owner/sharedAccounts';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * GET /api/stripe/mrr
@@ -25,7 +27,7 @@ function clientErr(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
 }
 
-export async function GET(req: NextRequest) {
+async function onGET(req: NextRequest) {
   void req;
 
   const supabase = await createClient();
@@ -55,6 +57,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ mrr_cents: 0, active_subscription_count: 0, source: 'no_connected_account' });
   }
 
+  // Subscriptions carry no location, so an account shared with a location
+  // outside this owner's access has no figure they may see.
+  if ((await stripeAccountsSharedOutsideScope(locations.map(l => l.stripe_account_id as string | null))).size) {
+    return NextResponse.json({ mrr_cents: null, active_subscription_count: null, source: 'not_available_for_location' });
+  }
+
   let totalMrrCents = 0;
   let totalActiveCount = 0;
 
@@ -81,3 +89,5 @@ export async function GET(req: NextRequest) {
     source: 'stripe_live',
   });
 }
+
+export const GET = ownerRoute(onGET);

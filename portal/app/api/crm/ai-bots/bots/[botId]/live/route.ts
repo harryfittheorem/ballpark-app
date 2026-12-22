@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { z } from 'zod';
 import { goLiveRefusal } from '@/lib/crm/ai-bots/go-live';
 import { canEdit, EDIT_DENIED, json, loadBot, staffContext, type BotParams } from '@/lib/crm/ai-bots/manager';
@@ -23,7 +24,7 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('move_open_conversations') }).strict(),
 ]);
 
-export async function POST(request: Request, { params }: BotParams) {
+async function onPOST(request: Request, { params }: BotParams) {
   const ctx = await staffContext(request);
   if (ctx instanceof Response) return ctx;
   if (!canEdit(ctx)) return json({ error: EDIT_DENIED }, 403);
@@ -53,3 +54,5 @@ export async function POST(request: Request, { params }: BotParams) {
     return json({ error: 'The live version was not changed. Try again shortly.' }, 503);
   }
 }
+
+export const POST = ownerRoute(onPOST, { crm: true });

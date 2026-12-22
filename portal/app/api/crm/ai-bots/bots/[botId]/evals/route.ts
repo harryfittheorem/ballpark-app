@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { after } from 'next/server';
 import { z } from 'zod';
 import { EFFORTS } from '@/lib/crm/ai-bots/catalog';
@@ -40,7 +41,7 @@ const postSchema = z.object({
 
 const RUN_COLUMNS = 'id, bot_version_id, content_hash, status, arms, scenario_keys, estimate_usd, cap_usd, spent_usd, gate_passed, results, error, created_at, started_at, finished_at, updated_at';
 
-export async function GET(request: Request, { params }: BotParams) {
+async function onGET(request: Request, { params }: BotParams) {
   const ctx = await staffContext(request);
   if (ctx instanceof Response) return ctx;
   const botId = uuid.safeParse((await params).botId);
@@ -69,7 +70,7 @@ export async function GET(request: Request, { params }: BotParams) {
   }
 }
 
-export async function POST(request: Request, { params }: BotParams) {
+async function onPOST(request: Request, { params }: BotParams) {
   const parsedEarly = postSchema.safeParse(await request.json().catch(() => null));
   const ctx = await staffContext(request, { needsModel: !(parsedEarly.success && parsedEarly.data.estimate_only) });
   if (ctx instanceof Response) return ctx;
@@ -123,3 +124,6 @@ export async function POST(request: Request, { params }: BotParams) {
     return json({ error: 'The check could not start. Try again shortly.' }, 503);
   }
 }
+
+export const GET = ownerRoute(onGET, { crm: true });
+export const POST = ownerRoute(onPOST, { crm: true });

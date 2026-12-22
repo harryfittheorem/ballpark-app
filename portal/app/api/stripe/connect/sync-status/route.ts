@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/stripe/connect/sync-status
@@ -41,7 +42,7 @@ function deriveOnboardingStatus(account: {
   return 'pending';
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
 
@@ -208,3 +209,5 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ ok: true, status: newStatus, controller_mode: controllerMode });
 }
+
+export const POST = ownerRoute(onPOST);

@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import {
   getOwnerMembers,
@@ -13,7 +14,7 @@ import { cookies } from 'next/headers';
 import { PORTAL_LOCATION_COOKIE } from '@/lib/portalLocation';
 import { buildStripeBanner } from '@/lib/stripeLocationBanner';
 
-export default async function OwnerDashboardPage() {
+async function OwnerDashboardPage() {
   const { tenantId } = await requireOwnerContext();
   const supabase = createServiceClient();
 
@@ -43,3 +44,5 @@ export default async function OwnerDashboardPage() {
     />
   );
 }
+
+export default ownerPage(OwnerDashboardPage);

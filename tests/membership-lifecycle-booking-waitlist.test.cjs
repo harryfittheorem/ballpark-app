@@ -1,4 +1,5 @@
 const { test } = require('node:test');
+const ownerScope = require('../portal/tests/helpers/owner-scope-passthrough.cjs');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -21,6 +22,7 @@ function loadTsModule(relPath, mocks = {}) {
   const mod = { exports: {} };
   const customRequire = (spec) => {
     if (spec in mocks) return mocks[spec];
+    if (ownerScope[spec]) return ownerScope[spec];
     return require(spec);
   };
   const fn = new Function('require', 'module', 'exports', transpiled);

@@ -1,4 +1,5 @@
 const test = require('node:test');
+const ownerScope = require('../portal/tests/helpers/owner-scope-passthrough.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -21,6 +22,7 @@ function loadTsModule(relPath, mocks = {}) {
   const mod = { exports: {} };
   const localRequire = (specifier) => {
     if (mocks[specifier]) return mocks[specifier];
+    if (ownerScope[specifier]) return ownerScope[specifier];
     if (specifier.startsWith('@/')) {
       return loadTsModule(path.join('portal', specifier.slice(2) + '.ts'), mocks);
     }

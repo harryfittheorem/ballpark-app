@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireStaffPosAuth } from '@/lib/pos/staffAuth';
@@ -10,7 +11,7 @@ export const dynamic = 'force-dynamic';
  * PATCH /api/owner/products/[id]
  * Updates a product's name, SKU, category, cash price, points cost, stock, or active toggle.
  */
-export async function PATCH(
+async function onPATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -149,3 +150,5 @@ export async function PATCH(
 
   return NextResponse.json({ product: updated });
 }
+
+export const PATCH = ownerRoute(onPATCH, { tenantWide: 'write' });

@@ -1,11 +1,12 @@
 "use server";
 
+import { ownerAction } from '@/lib/owner/scope';
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCoachCapabilities, isStaffPreset, readAppRole, readTenantId } from "@/lib/auth";
 import { instructorMessagingApproved, instructorMessagingGate } from "@/lib/coachingMessaging";
 
-export async function replyToThread(
+export const replyToThread = ownerAction({ soft: true }, async function replyToThread(
   formData: FormData,
 ): Promise<{ error: string } | undefined> {
   const kidId = String(formData.get("kid_id") ?? "").trim();
@@ -110,4 +111,4 @@ export async function replyToThread(
   revalidatePath(`/coach/inbox/${kidId}`);
   revalidatePath("/admin/messages");
   revalidatePath(`/admin/messages/${kidId}`);
-}
+});

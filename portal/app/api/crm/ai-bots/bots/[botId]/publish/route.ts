@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { z } from 'zod';
 import { goLiveRefusal } from '@/lib/crm/ai-bots/go-live';
 import { canEdit, EDIT_DENIED, json, loadBot, staffContext, type BotParams } from '@/lib/crm/ai-bots/manager';
@@ -30,7 +31,7 @@ const REASONS: Record<string, [number, string]> = {
   gate_required: [409, 'Publishing needs a passing check, or a reason for skipping it.'],
 };
 
-export async function POST(request: Request, { params }: BotParams) {
+async function onPOST(request: Request, { params }: BotParams) {
   const ctx = await staffContext(request);
   if (ctx instanceof Response) return ctx;
   if (!canEdit(ctx)) return json({ error: EDIT_DENIED }, 403);
@@ -68,3 +69,5 @@ export async function POST(request: Request, { params }: BotParams) {
     return json({ error: 'The version was not published. Try again shortly.' }, 503);
   }
 }
+
+export const POST = ownerRoute(onPOST, { crm: true });

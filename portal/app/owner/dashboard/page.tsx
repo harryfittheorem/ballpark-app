@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { getTodayAtAGlanceData, getOwnerNotifications } from '@/lib/supabase/ownerQueries';
 import { TodayDashboardContent } from './TodayDashboardContent';
@@ -8,7 +9,7 @@ export const metadata = {
   title: 'Today — Clubhouse by Infinite Hitting',
 };
 
-export default async function TodayDashboardPage() {
+async function TodayDashboardPage() {
   const { tenantId } = await requireOwnerContext();
   const supabase = createServiceClient();
 
@@ -20,3 +21,5 @@ export default async function TodayDashboardPage() {
 
   return <TodayDashboardContent data={data} tenantName={tenantName} notifications={notifications} />;
 }
+
+export default ownerPage(TodayDashboardPage);

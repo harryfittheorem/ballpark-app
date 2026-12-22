@@ -1,6 +1,7 @@
 'use strict';
 
 const test = require('node:test');
+const ownerScope = require('./helpers/owner-scope-passthrough.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -26,6 +27,7 @@ function loadTsWithMocks(relPath, mocks = {}) {
 
   function resolveAlias(specifier, fromFile) {
     if (mocks[specifier]) return { mocked: true, value: mocks[specifier] };
+    if (ownerScope[specifier]) return { mocked: true, value: ownerScope[specifier] };
     if (specifier.startsWith('@/')) {
       const base = path.join(PORTAL_DIR, specifier.slice(2));
       for (const ext of ['.ts', '.tsx', '.js', '.cjs', '']) {

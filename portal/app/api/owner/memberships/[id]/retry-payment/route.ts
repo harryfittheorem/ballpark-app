@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * POST /api/owner/memberships/[id]/retry-payment
  *
@@ -60,7 +61,7 @@ async function stripePost(
   return { ok: res.ok, data };
 }
 
-export async function POST(
+async function onPOST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
   lookup?: UserLookup,
@@ -261,3 +262,5 @@ export async function POST(
         : `Retry initiated. Invoice ${invoiceId} status: ${payData.status}`,
   });
 }
+
+export const POST = ownerRoute(onPOST, { ids: { id: 'membership' } });

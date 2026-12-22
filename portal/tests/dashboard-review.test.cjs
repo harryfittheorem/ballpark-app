@@ -1,4 +1,5 @@
 const { test } = require('node:test');
+const ownerScope = require('./helpers/owner-scope-passthrough.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const ts = require('typescript');
@@ -10,7 +11,7 @@ function load(file, dependencies, globals = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const out = {};
-  Function('exports', 'require', ...Object.keys(globals), code)(out, id => dependencies[id], ...Object.values(globals));
+  Function('exports', 'require', ...Object.keys(globals), code)(out, id => dependencies[id] ?? ownerScope[id], ...Object.values(globals));
   return out;
 }
 const env = { SESSION_SECRET: 'test-only' };

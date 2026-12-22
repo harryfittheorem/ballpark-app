@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { contactGate, gateLabel, parseContactFacts } from '@/lib/crm/ai-bots/contact-gate';
@@ -70,7 +71,7 @@ async function state(s: Scope) {
   };
 }
 
-export async function GET(request: Request, { params }: Params) {
+async function onGET(request: Request, { params }: Params) {
   try {
     const s = await scope(request, params);
     if (s instanceof Response) return s;
@@ -80,7 +81,7 @@ export async function GET(request: Request, { params }: Params) {
   }
 }
 
-export async function POST(request: Request, { params }: Params) {
+async function onPOST(request: Request, { params }: Params) {
   try {
     const s = await scope(request, params);
     if (s instanceof Response) return s;
@@ -99,3 +100,6 @@ export async function POST(request: Request, { params }: Params) {
     return json({ error: 'The AI bot could not be changed. Try again shortly.' }, 503);
   }
 }
+
+export const GET = ownerRoute(onGET, { crm: true });
+export const POST = ownerRoute(onPOST, { crm: true });

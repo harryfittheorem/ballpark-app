@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/bookings/cancel
@@ -26,7 +27,7 @@ function clientErr(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
 
@@ -64,3 +65,5 @@ export async function POST(req: NextRequest) {
     sessionsRemaining: result.credit_restored ? result.sessions_remaining ?? null : null,
     ...(result.credit_restored === undefined ? { warning: 'Credit outcome unavailable; check the original pack.' } : {}) });
 }
+
+export const POST = ownerRoute(onPOST);

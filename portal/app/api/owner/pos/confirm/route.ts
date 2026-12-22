@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireStaffPosAuth } from '@/lib/pos/staffAuth';
@@ -17,7 +18,7 @@ const STRIPE_VERSION = '2024-06-20';
  *
  * Body: { order_id: string, payment_intent_id?: string }
  */
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const auth = await requireStaffPosAuth(req);
   if (!auth.ok) return auth.response;
 
@@ -168,3 +169,5 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const POST = ownerRoute(onPOST);

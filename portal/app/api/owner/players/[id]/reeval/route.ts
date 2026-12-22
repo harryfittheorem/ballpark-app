@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * POST /api/owner/players/[id]/reeval
  *
@@ -20,7 +21,7 @@ function clientErr(status: number, message: string, field?: string) {
   return NextResponse.json(field ? { error: message, field } : { error: message }, { status });
 }
 
-export async function POST(
+async function onPOST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -155,3 +156,5 @@ export async function POST(
     },
   });
 }
+
+export const POST = ownerRoute(onPOST, { ids: { id: 'kid' } });

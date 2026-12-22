@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * POST /api/stripe/connect/account-session
  *
@@ -27,7 +28,7 @@ function err(status: number, message: string, extra?: Record<string, unknown>) {
   return NextResponse.json({ error: message, ...extra }, { status });
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return err(401, 'Unauthorized');
@@ -123,3 +124,5 @@ export async function POST(req: NextRequest) {
     legacy_fallback: Boolean(accountSession.legacyFallback),
   });
 }
+
+export const POST = ownerRoute(onPOST);

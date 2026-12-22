@@ -1,10 +1,11 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { getFranchisorPerformance } from '@/lib/supabase/hqQueries';
 import { FranchisorContent } from './FranchisorContent';
 
-export default async function FranchisorDashboard() {
+async function FranchisorDashboard() {
   const client = await createClient();
   const { data: { user } } = await client.auth.getUser();
   if (!user) redirect('/login');
@@ -15,3 +16,5 @@ export default async function FranchisorDashboard() {
   const networkData = await getFranchisorPerformance(serviceClient);
   return <FranchisorContent data={networkData} />;
 }
+
+export default ownerPage(FranchisorDashboard);

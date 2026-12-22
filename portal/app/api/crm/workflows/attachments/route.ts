@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { randomUUID } from "node:crypto";
 import { crmContext } from "@/lib/crm/context";
 import { applicationOrigin } from "@/lib/crm/connections";
@@ -41,7 +42,7 @@ function matchesMagicBytes(mime: string, buf: Buffer): boolean {
   return false;
 }
 
-export async function POST(request: Request) {
+async function onPOST(request: Request) {
   try {
     if (request.headers.get("origin") !== applicationOrigin(request)) {
       return Response.json(
@@ -143,3 +144,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = ownerRoute(onPOST, { crm: true });

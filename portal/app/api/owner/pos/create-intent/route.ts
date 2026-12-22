@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -89,7 +90,7 @@ async function stripeRequest(
  *  - Existing family saved card (off_session immediate confirmation)
  *  - New card via Stripe Elements (for walk-ins or families using a different card)
  */
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const auth = await requireStaffPosAuth(req);
   if (!auth.ok) return auth.response;
 
@@ -696,3 +697,5 @@ export async function POST(req: NextRequest) {
     ...(isPartialSplit ? { cart_total_cents: totals.totalCents } : {}),
   });
 }
+
+export const POST = ownerRoute(onPOST);

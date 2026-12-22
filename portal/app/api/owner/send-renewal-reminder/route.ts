@@ -1,3 +1,4 @@
+import { ownerRoute, parentEmailRefs } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -165,6 +166,8 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   return NextResponse.json(payload);
 }
 
-export async function POST(req: Request) {
+async function onPOST(req: Request) {
   return withIdempotencyHold((hold) => handlePost(req, hold));
 }
+
+export const POST = ownerRoute(onPOST, { refs: parentEmailRefs });

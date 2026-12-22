@@ -7,6 +7,7 @@
  * sanitisation, and fail-loud error paths consistent with other admin actions.
  */
 
+import { ownerAction } from '@/lib/owner/scope';
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -28,7 +29,7 @@ async function requireAdmin() {
   return { supabase, tenantId, role, userId: session.user.id };
 }
 
-export async function saveFacilityId(formData: FormData) {
+export const saveFacilityId = ownerAction({ tenantWide: true, redirectTo: '/admin/settings' }, async function saveFacilityId(formData: FormData) {
   const { supabase, tenantId } = await requireAdmin();
 
   const raw = formData.get("hittrax_facility_id");
@@ -47,9 +48,9 @@ export async function saveFacilityId(formData: FormData) {
 
   revalidatePath("/admin/settings");
   redirect("/admin/settings?saved=1");
-}
+});
 
-export async function toggleCageRental(formData: FormData) {
+export const toggleCageRental = ownerAction({ redirectTo: '/admin/settings' }, async function toggleCageRental(formData: FormData) {
   const { supabase, tenantId, role, userId } = await requireAdmin();
 
   const locationId = formData.get("location_id");
@@ -101,4 +102,4 @@ export async function toggleCageRental(formData: FormData) {
 
   revalidatePath("/admin/settings");
   redirect("/admin/settings?saved=1");
-}
+});

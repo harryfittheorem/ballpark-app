@@ -1,10 +1,11 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { crmContext } from '@/lib/crm/context';
 import CRMWorkspace from '@/components/crm/CRMWorkspace';
 import { redirect } from 'next/navigation';
 import { ShieldAlert } from 'lucide-react';
 import { GlassPublicFrame } from '@/components/glass/GlassPublicFrame';
 export const dynamic='force-dynamic';
-export default async function StaffCRM({searchParams}:{searchParams:Promise<{location_id?:string}>}) {
+async function StaffCRM({searchParams}:{searchParams:Promise<{location_id?:string}>}) {
   let ctx;
   try{ctx=await crmContext(new Request('http://portal.internal/staff/crm'));}
   catch{redirect('/login?reason=staff-crm');}
@@ -13,3 +14,5 @@ export default async function StaffCRM({searchParams}:{searchParams:Promise<{loc
   const location=ctx.locations.find(item=>item.id===requested) || ctx.locations[0];
   return <CRMWorkspace initialLocation={location.id} initialActor={ctx.userId}/>;
 }
+
+export default ownerPage(StaffCRM);

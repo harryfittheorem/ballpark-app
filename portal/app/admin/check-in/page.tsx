@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { schedulingActor } from '@/lib/scheduling';
 import { StaffPage, StaffPageHeader } from '@/components/staff/StaffUI';
 import { CheckInBoard } from './CheckInBoard';
@@ -5,7 +6,7 @@ import { fetchCheckInRoster, fetchCheckInWaitlistCounts } from './actions';
 
 export const dynamic = 'force-dynamic';
 
-export default async function CheckInPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+async function CheckInPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { tenantId, role } = await schedulingActor();
   const { redirectLegacyCalendar } = await import('@/lib/calendar/go');
   redirectLegacyCalendar('/admin/check-in', await searchParams, role === 'admin' ? 'admin' : 'owner');
@@ -26,3 +27,5 @@ export default async function CheckInPage({ searchParams }: { searchParams: Prom
     </StaffPage>
   );
 }
+
+export default ownerPage(CheckInPage);

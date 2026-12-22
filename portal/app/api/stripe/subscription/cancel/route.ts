@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/stripe/subscription/cancel
@@ -27,7 +28,7 @@ function clientErr(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   let supabase;
   let session;
   if (req.headers.get('authorization') != null) {
@@ -113,3 +114,5 @@ export async function POST(req: NextRequest) {
     return clientErr(500, msg);
   }
 }
+
+export const POST = ownerRoute(onPOST);

@@ -1,5 +1,6 @@
 'use server';
 
+import { ownerAction } from '@/lib/owner/scope';
 import { schedulingActor } from '@/lib/scheduling';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { getOwnerMembers } from '@/lib/supabase/ownerQueries';
@@ -16,7 +17,7 @@ export interface FollowUpRow {
 }
 
 /** Owner-only, same list the Evaluations page already shows. Admins are not granted it. */
-export async function fetchFollowUps(): Promise<{ allowed: boolean; rows: FollowUpRow[] }> {
+export const fetchFollowUps = ownerAction({}, async function fetchFollowUps(): Promise<{ allowed: boolean; rows: FollowUpRow[] }> {
   const actor = await schedulingActor();
   if (actor.role !== 'owner' && actor.role !== 'super_admin') return { allowed: false, rows: [] };
   const { tenantId } = await requireOwnerContext();
@@ -33,4 +34,4 @@ export async function fetchFollowUps(): Promise<{ allowed: boolean; rows: Follow
       days: member.daysSinceReeval ?? null,
     })),
   };
-}
+});

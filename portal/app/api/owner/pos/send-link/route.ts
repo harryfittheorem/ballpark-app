@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -71,7 +72,7 @@ function resolveBaseUrl(req: NextRequest): string {
  * Emails the link when a recipient email is available and always returns the
  * shareable `payment_url`.
  */
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const auth = await requireStaffPosAuth(req);
   if (!auth.ok) return auth.response;
 
@@ -416,3 +417,5 @@ export async function POST(req: NextRequest) {
     message,
   });
 }
+
+export const POST = ownerRoute(onPOST);

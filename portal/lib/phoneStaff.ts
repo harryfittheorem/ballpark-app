@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
+import { scopedTransport } from '@/lib/agent/scopedFetch';
 import { authenticateStaffRequest } from '@/lib/mobileStaffAuth';
 
 /**
@@ -14,7 +15,7 @@ export async function phoneStaff(req: Request): Promise<{
   const session = await authenticateStaffRequest(req);
   const client = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false },
-    global: { headers: session ? { Authorization: `Bearer ${session.access_token}` } : {} },
+    global: { ...scopedTransport().global, headers: session ? { Authorization: `Bearer ${session.access_token}` } : {} },
   });
   return { session, client };
 }

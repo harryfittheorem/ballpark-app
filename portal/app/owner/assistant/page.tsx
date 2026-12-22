@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { redirect } from 'next/navigation';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { assistantContextFromCookies } from '@/lib/assistant/context';
@@ -8,7 +9,7 @@ import { AssistantLearning } from '@/components/assistant/AssistantLearning';
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Assistant Learning — Clubhouse by Infinite Hitting' };
 
-export default async function OwnerAssistantLearningPage() {
+async function OwnerAssistantLearningPage() {
   await requireOwnerContext();
   const ctx = await assistantContextFromCookies().catch(() => null);
   if (!ctx) redirect('/login?reason=unauthenticated');
@@ -20,3 +21,5 @@ export default async function OwnerAssistantLearningPage() {
     </StaffPage>
   );
 }
+
+export default ownerPage(OwnerAssistantLearningPage);

@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createAdminAuthClient } from '@supabase/supabase-js';
 import { requireOwnerContext } from '@/lib/ownerAccess';
@@ -12,7 +13,7 @@ type AddCoachBody = {
   primaryLocationId: string;
 };
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   try {
     const { tenantId } = await requireOwnerContext();
 
@@ -149,3 +150,5 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const POST = ownerRoute(onPOST);

@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/owner/transactions/resend-receipt
@@ -229,6 +230,8 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   return NextResponse.json(responseBody);
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   return withIdempotencyHold((hold) => handlePost(req, hold));
 }
+
+export const POST = ownerRoute(onPOST);

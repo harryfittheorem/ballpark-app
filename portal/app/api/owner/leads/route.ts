@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
@@ -18,7 +19,7 @@ function digits(value: string): string {
  * Saves a walk-in lead onto crm_threads for this location so staff can follow up.
  * Does not create a family or charge a card.
  */
-export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup) {
+async function onPOST(req: Request, _ctx?: unknown, lookup?: UserLookup) {
   const auth = await requireOwnerAdmin(req, lookup);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
@@ -105,3 +106,5 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup) {
     lead: { id: inserted.data.id, name, phone, email },
   });
 }
+
+export const POST = ownerRoute(onPOST);

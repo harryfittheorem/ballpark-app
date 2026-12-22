@@ -1,4 +1,5 @@
 const { test } = require('node:test');
+const ownerScope = require('./helpers/owner-scope-passthrough.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -18,6 +19,7 @@ function load(file, mocks = {}) {
   const mod = { exports: {} };
   function scopedRequire(id) {
     if (Object.hasOwn(mocks, id)) return mocks[id];
+    if (ownerScope[id]) return ownerScope[id];
     if (id.endsWith('.css')) return {};
     if (id.startsWith('@/') || id.startsWith('.')) {
       const target = id.startsWith('@/') ? path.join(root, id.slice(2)) : path.resolve(path.dirname(filename), id);

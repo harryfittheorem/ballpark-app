@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * GET /api/owner/membership-plans
@@ -23,7 +24,7 @@ export type MembershipPlan = {
   sort_order: number;
 };
 
-export async function GET(req: NextRequest) {
+async function onGET(req: NextRequest) {
   const bearer = hasAuthorizationHeader(req);
   const cookieClient = bearer ? null : await createClient();
   const session = cookieClient
@@ -54,3 +55,5 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json(data ?? [], { headers: { 'Cache-Control': 'no-store' } });
 }
+
+export const GET = ownerRoute(onGET);

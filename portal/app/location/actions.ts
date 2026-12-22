@@ -1,11 +1,12 @@
 'use server';
 
+import { ownerAction } from '@/lib/owner/scope';
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import { PORTAL_LOCATION_COOKIE, PORTAL_LOCATION_MAX_AGE } from '@/lib/portalLocation';
 import { listPortalLocations } from '@/lib/portalLocations';
 
-export async function setPortalLocation(locationId: string) {
+export const setPortalLocation = ownerAction({ args: ['location_id'] }, async function setPortalLocation(locationId: string) {
   const locations = await listPortalLocations();
   if (!locations.some(location => location.id === locationId)) {
     throw new Error('Location not authorized.');
@@ -18,4 +19,4 @@ export async function setPortalLocation(locationId: string) {
     httpOnly: true,
   });
   revalidatePath('/', 'layout');
-}
+});

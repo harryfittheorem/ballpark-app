@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { jsonError, noStore, requireOwnerVideoApi } from '@/lib/playerVideos/access';
 import { getPlayerVideoById } from '@/lib/playerVideos/queries';
 import { parseUuid, PlayerVideoError } from '@/lib/playerVideos/validation';
@@ -5,7 +6,7 @@ import { parseUuid, PlayerVideoError } from '@/lib/playerVideos/validation';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function DELETE(
+async function onDELETE(
   _req: Request,
   ctx: { params: Promise<{ playerVideoId: string; annotationId: string }> },
 ) {
@@ -32,3 +33,5 @@ export async function DELETE(
     return jsonError(err);
   }
 }
+
+export const DELETE = ownerRoute(onDELETE);

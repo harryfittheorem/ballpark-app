@@ -644,7 +644,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
 
 // ─── Coaches ────────────────────────────────────────────────────────────────
 
-export async function getOwnerCoaches(supabase: SupabaseClient, tenantId: string): Promise<OwnerCoach[]> {
+export async function getOwnerCoaches(supabase: SupabaseClient, tenantId: string, limit?: LimitCoachHours): Promise<OwnerCoach[]> {
   const { data: coaches, error } = await supabase
     .from('coaches')
     .select('id, user_id, first_name, last_name, specialty, is_active, created_at, capabilities')
@@ -663,7 +663,7 @@ export async function getOwnerCoaches(supabase: SupabaseClient, tenantId: string
       .eq('tenant_id', tenantId)
       .in('actual_coach_id', coachIds)
       .gte('scheduled_start', ninetyDaysAgo),
-    getCoachHours(supabase, tenantId, ninetyDaysAgo.slice(0,10), new Date().toISOString().slice(0,10)),
+    getCoachHours(supabase, tenantId, ninetyDaysAgo.slice(0,10), new Date().toISOString().slice(0,10), limit),
   ]);
   if (bookingsRes.error || lessonReport === null) throw new Error('Coach lesson performance is unavailable. Please retry.');
 
@@ -2864,6 +2864,8 @@ export type CoachHoursRow = {
   lessons: CoachLessonDetail[];
 };
 
+export type LimitCoachHours = (rows: CoachHoursRow[]) => Promise<CoachHoursRow[] | null>;
+
 export type CoachLessonDetail = {
   id: string; kid_name: string; scheduled_start: string; scheduled_end: string;
   actual_coach_name: string | null; scheduled_coach_name?: string | null;
@@ -2912,6 +2914,8 @@ export async function getCoachHours(
   tenantId: string,
   startDate: string,
   endDate: string,
+  /** Limits the report to the caller's locations. See lib/owner/scopedCoaching. */
+  limit?: LimitCoachHours,
 ): Promise<CoachHoursRow[] | null> {
   const { data, error } = await supabase
     .rpc('get_coaching_report', {
@@ -2924,7 +2928,7 @@ export async function getCoachHours(
     return null;
   }
 
-  return (data ?? []).map((r: Record<string, unknown>) => ({
+  const rows: CoachHoursRow[] = (data ?? []).map((r: Record<string, unknown>) => ({
     coach_id:        r.coach_id as string,
     coach_name:      r.coach_name as string,
     completed_count: Number(r.completed_count ?? 0),
@@ -2938,6 +2942,7 @@ export async function getCoachHours(
     first_anniversary: r.first_anniversary as string | null,
     lessons: (r.lessons ?? []) as CoachLessonDetail[],
   }));
+  return limit ? limit(rows) : rows;
 }
 
 // ─── Revenue Transactions (real payment_events for the report page) ───────────

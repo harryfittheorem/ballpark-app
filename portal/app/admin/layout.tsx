@@ -1,3 +1,4 @@
+import { requireOwnerPageScope } from '@/lib/owner/scope';
 import { redirect } from "next/navigation";
 import { getRequestAuth } from "@/lib/supabase/requestAuth";
 import { readAppRole, type AppRole } from "@/lib/auth";
@@ -32,6 +33,7 @@ export default async function AdminLayout({
     redirect("/logout?reason=parent");
   }
 
+  if (role === "owner") await requireOwnerPageScope();
   const locations = await listPortalLocations().catch(() => []);
   const selectedLocation = pickPortalLocation(locations, (await cookies()).get(PORTAL_LOCATION_COOKIE)?.value);
 

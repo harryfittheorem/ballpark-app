@@ -1,5 +1,6 @@
 // Unit checks for the delegated-agent building blocks (no network, no database).
 const { test } = require('node:test');
+const ownerScope = require('./helpers/owner-scope-passthrough.cjs');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -526,7 +527,7 @@ function fixtureModule(file, mocks, fetch=()=>{throw Error('unexpected network')
   const src = fs.readFileSync(path.join(root,file),'utf8');
   const js = ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   const exports={};
-  new Function('exports','require','fetch','process',js)(exports,id=>mocks[id]??require(id),fetch,{env:{STRIPE_SECRET_KEY:'fixture',NEXT_PUBLIC_SUPABASE_URL:'https://fixture.invalid',RESEND_API_KEY:'fixture'}});
+  new Function('exports','require','fetch','process',js)(exports,id=>mocks[id]??ownerScope[id]??require(id),fetch,{env:{STRIPE_SECRET_KEY:'fixture',NEXT_PUBLIC_SUPABASE_URL:'https://fixture.invalid',RESEND_API_KEY:'fixture'}});
   return exports;
 }
 function fixtureApi(db) {

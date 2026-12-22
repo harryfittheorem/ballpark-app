@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 /**
  * /admin/memberships/plans/[id]/edit — Edit an existing membership plan.
  *
@@ -28,7 +29,7 @@ type PlanRow = {
   sessions_per_week: number | null;
 };
 
-export default async function EditMembershipPlanPage({
+async function EditMembershipPlanPage({
   params,
   searchParams,
 }: {
@@ -166,3 +167,5 @@ export default async function EditMembershipPlanPage({
     </StaffPage>
   );
 }
+
+export default ownerPage(EditMembershipPlanPage);

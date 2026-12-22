@@ -4,6 +4,7 @@
 // to the real pause/resume route handlers with sign-in stubbed, against an
 // in-memory database.
 const { test, beforeEach } = require('node:test');
+const ownerScope = require('./helpers/owner-scope-passthrough.cjs');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -36,6 +37,7 @@ function stub(request, exports) {
   const file = Module._resolveFilename(request, module);
   require.cache[file] = { id: file, filename: file, loaded: true, exports };
 }
+for (const [id, exports] of Object.entries(ownerScope)) stub(id, exports);
 stub('@/lib/ownerAccess', { requireOwnerContext: async () => ({ tenantId: TENANT, user: session.user, session, client: null }) });
 stub('@/lib/supabase/requestAuth', { getRequestAuth: async () => auth });
 let auth = { user: session.user, session, client: null };

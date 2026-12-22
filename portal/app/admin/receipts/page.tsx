@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import Link from 'next/link';
 
 import { Card } from '@/components/ui/Card';
@@ -14,7 +15,7 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-export default async function AdminReceiptsPage({ searchParams }: {
+async function AdminReceiptsPage({ searchParams }: {
   searchParams?: Promise<{ q?: string; family?: string }>;
 }) {
   const [sp, scope] = await Promise.all([searchParams, requireReceiptsAdmin()]);
@@ -97,3 +98,5 @@ export default async function AdminReceiptsPage({ searchParams }: {
     </StaffPage>
   );
 }
+
+export default ownerPage(AdminReceiptsPage);

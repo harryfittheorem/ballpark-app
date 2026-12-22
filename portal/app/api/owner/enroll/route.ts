@@ -1,3 +1,6 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { activeOwnerScope, outsideOwnerScope } from '@/lib/owner/scopeStore';
+import { emailUsedOutsideOwnerScope } from '@/lib/memberEmailValidation';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/owner/enroll
@@ -55,7 +58,7 @@ function isMissingColumnError(error: { code?: string; message?: string } | null)
   return /Could not find the '.*' column|column .* does not exist/i.test(msg);
 }
 
-export async function POST(req: NextRequest, _ctx?: unknown, deps?: { session?: Session | null }) {
+async function onPOST(req: NextRequest, _ctx?: unknown, deps?: { session?: Session | null }) {
   const { session } = deps && 'session' in deps ? { session: deps.session ?? null } : await enrollmentAuth(req);
 
   if (!session) return err(401, 'Unauthorized');
@@ -227,6 +230,8 @@ export async function POST(req: NextRequest, _ctx?: unknown, deps?: { session?: 
     primaryLocationId = (connectedLocations as Array<{ id: string }> | null)?.[0]?.id ?? null;
   }
 
+  if (!primaryLocationId && activeOwnerScope()) return err(422, 'Choose one of your locations for this enrollment.');
+
   const tenantSlug = (tenant as { slug: string } | null)?.slug;
   if (!tenantSlug) return err(500, 'Could not load tenant configuration');
 
@@ -361,6 +366,10 @@ export async function POST(req: NextRequest, _ctx?: unknown, deps?: { session?: 
     }
   }
 
+  if (!reusedFamilyId && await emailUsedOutsideOwnerScope(tenantId, normalizedEmail)) {
+    return err(409, `An account with email ${parent_email} already exists. Use the invite flow to add them.`);
+  }
+
   let createdAuthUserId: string | null = null;
   let userId: string | null = null;
 
@@ -451,11 +460,13 @@ export async function POST(req: NextRequest, _ctx?: unknown, deps?: { session?: 
     } else {
       for (let i = 0; i < 10; i++) {
         await new Promise(r => setTimeout(r, 200));
-        const { data: fam } = await serviceClient
+        // The sign-up trigger creates this row before it has a location, so a
+        // location-scoped owner could not see their own new family yet.
+        const { data: fam } = await outsideOwnerScope(async () => serviceClient
           .from('families')
           .select('id')
           .eq('parent_user_id', userId!)
-          .maybeSingle();
+          .maybeSingle());
         if (fam?.id) { familyId = fam.id; break; }
       }
 
@@ -742,3 +753,5 @@ export async function POST(req: NextRequest, _ctx?: unknown, deps?: { session?: 
     return err(500, msg);
   }
 }
+
+export const POST = ownerRoute(onPOST);

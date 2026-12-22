@@ -1,6 +1,7 @@
 // Offline integration tests: run the real portal/mobile handlers and billing
 // function, replacing only Supabase/Stripe/Resend I/O. No live data or payments.
 const { test, beforeEach } = require('node:test');
+const ownerScope = require('../portal/tests/helpers/owner-scope-passthrough.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -133,6 +134,7 @@ function load(relative) {
   const exports = {};
   modules.set(file, exports);
   const mockedRequire = name => {
+    if (ownerScope[name]) return ownerScope[name];
     if (name === 'next/server') return { NextRequest, NextResponse };
     if (name === '@supabase/supabase-js' || name === 'npm:@supabase/supabase-js@2') return { createClient: callerClient };
     if (name === '@/lib/supabase/serviceClient') return { createServiceClient: () => service };

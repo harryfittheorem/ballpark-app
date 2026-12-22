@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { z } from 'zod';
 import { json, loadBot, staffContext } from '@/lib/crm/ai-bots/manager';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -6,7 +7,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /** GET one version's full settings (any staff who can see the bot), for Compare. */
-export async function GET(request: Request, { params }: { params: Promise<{ botId: string; versionId: string }> }) {
+async function onGET(request: Request, { params }: { params: Promise<{ botId: string; versionId: string }> }) {
   const ctx = await staffContext(request);
   if (ctx instanceof Response) return ctx;
   const ids = z.object({ botId: z.string().uuid(), versionId: z.string().uuid() }).safeParse(await params);
@@ -25,3 +26,5 @@ export async function GET(request: Request, { params }: { params: Promise<{ botI
     return json({ error: 'The version could not be loaded. Try again shortly.' }, 503);
   }
 }
+
+export const GET = ownerRoute(onGET, { crm: true });

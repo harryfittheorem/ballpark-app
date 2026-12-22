@@ -1,3 +1,4 @@
+import { scopedTransport } from '@/lib/agent/scopedFetch';
 import { createClient as createSupabaseClient, type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
 
 import { readAppRole, readTenantId } from '@/lib/auth';
@@ -21,7 +22,7 @@ export async function getStaffRequestAuth(request?: Request): Promise<StaffReque
     if (!url || !anon) return null;
     const client = createSupabaseClient(url, anon, {
       auth: { persistSession: false, autoRefreshToken: false },
-      global: { headers: { Authorization: `Bearer ${session.access_token}` } },
+      global: { ...scopedTransport().global, headers: { Authorization: `Bearer ${session.access_token}` } },
     });
     return { client, user: session.user, session };
   }

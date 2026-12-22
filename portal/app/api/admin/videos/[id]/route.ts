@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * Admin-only "is my upload ready yet?" lookup. Returns the videos row's
  * mux_playback_id + status so the new-training-video form can poll
@@ -13,7 +14,7 @@ import { readAppRole } from "@/lib/auth";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(
+async function onGET(
   _req: Request,
   ctx: { params: Promise<{ id: string }> },
 ) {
@@ -46,3 +47,5 @@ export async function GET(
     headers: { "Cache-Control": "no-store" },
   });
 }
+
+export const GET = ownerRoute(onGET);

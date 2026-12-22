@@ -1,12 +1,13 @@
 'use server';
 
+import { ownerAction } from '@/lib/owner/scope';
 import { requireSchedulingLocation, schedulingActor } from '@/lib/scheduling';
 
 function one<T>(value: T | T[] | null | undefined): T | null {
   return Array.isArray(value) ? value[0] ?? null : value ?? null;
 }
 
-export async function fetchCampEvents(locationId: string) {
+export const fetchCampEvents = ownerAction({ args: ['location_id'] }, async function fetchCampEvents(locationId: string) {
   const { client, tenantId } = await requireSchedulingLocation(locationId, true);
   const { data, error } = await client
     .from('camp_events')
@@ -23,9 +24,9 @@ export async function fetchCampEvents(locationId: string) {
     camp_event_days: (event.camp_event_days ?? []).sort((a, b) => a.day_number - b.day_number),
     enrolled: one(event.camp_enrollments)?.count ?? 0,
   }));
-}
+});
 
-export async function fetchCampRoster(eventId: string) {
+export const fetchCampRoster = ownerAction({ args: ['event_id'] }, async function fetchCampRoster(eventId: string) {
   const { client, tenantId } = await schedulingActor();
   const { data: event, error: eventError } = await client
     .from('camp_events')
@@ -61,7 +62,7 @@ export async function fetchCampRoster(eventId: string) {
       };
     })
     .sort((a, b) => a.day - b.day || a.name.localeCompare(b.name));
-}
+});
 
 export type CampDraftInput = {
   eventId: string | null;
@@ -100,7 +101,7 @@ function campError(message: string) {
   return 'The camp could not be updated.';
 }
 
-export async function saveCampDraft(input: CampDraftInput): Promise<Result> {
+export const saveCampDraft = ownerAction({ soft: true }, async function saveCampDraft(input: CampDraftInput): Promise<Result> {
   try {
     const { client } = await requireSchedulingLocation(input.locationId);
     if (
@@ -150,9 +151,9 @@ export async function saveCampDraft(input: CampDraftInput): Promise<Result> {
   } catch {
     return { ok: false, error: 'Not authorized, or the draft could not be saved.' };
   }
-}
+});
 
-export async function enableCampSales(input: {
+export const enableCampSales = ownerAction({ soft: true }, async function enableCampSales(input: {
   eventId: string;
   priceCents: number;
   description: string | null;
@@ -173,9 +174,9 @@ export async function enableCampSales(input: {
   } catch {
     return { ok: false, error: 'Paid sales could not be enabled for this camp.' };
   }
-}
+});
 
-export async function disableCampSales(eventId: string): Promise<Result> {
+export const disableCampSales = ownerAction({ args: ['event_id'], soft: true }, async function disableCampSales(eventId: string): Promise<Result> {
   try {
     const { client } = await schedulingActor();
     const { error } = await client.rpc('disable_camp_sales', { p_event_id: eventId });
@@ -183,9 +184,9 @@ export async function disableCampSales(eventId: string): Promise<Result> {
   } catch {
     return { ok: false, error: 'Paid sales could not be paused for this camp.' };
   }
-}
+});
 
-export async function archiveCampDraft(eventId: string): Promise<Result> {
+export const archiveCampDraft = ownerAction({ args: ['event_id'], soft: true }, async function archiveCampDraft(eventId: string): Promise<Result> {
   try {
     const { client } = await schedulingActor();
     const { error } = await client.rpc('archive_camp_draft', { p_event_id: eventId });
@@ -193,4 +194,4 @@ export async function archiveCampDraft(eventId: string): Promise<Result> {
   } catch {
     return { ok: false, error: 'The draft could not be archived.' };
   }
-}
+});

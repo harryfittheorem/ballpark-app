@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * PATCH /api/memberships/sessions
@@ -25,7 +26,7 @@ import { authenticateStaffRequest, type UserLookup } from '@/lib/mobileStaffAuth
 
 const ALLOWED_ROLES = new Set(['owner', 'admin', 'super_admin']);
 
-export async function PATCH(req: Request, _ctx?: unknown, lookup?: UserLookup) {
+async function onPATCH(req: Request, _ctx?: unknown, lookup?: UserLookup) {
   try {
     const session = await authenticateStaffRequest(req, lookup);
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -105,3 +106,5 @@ export async function PATCH(req: Request, _ctx?: unknown, lookup?: UserLookup) {
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
+
+export const PATCH = ownerRoute(onPATCH);

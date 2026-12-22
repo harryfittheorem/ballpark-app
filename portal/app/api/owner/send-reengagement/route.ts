@@ -1,3 +1,4 @@
+import { ownerRoute, parentEmailRefs } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -21,7 +22,7 @@ const TEN_MINUTES_MS = 10 * 60_000;
 const CAMPAIGN_MAX_RUNS = 3;
 const INDIVIDUAL_MAX_SENDS = 20;
 
-export async function GET() {
+async function onGET() {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return NextResponse.json({ error: 'Unauthenticated' }, { status: 401 });
@@ -180,6 +181,9 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   return NextResponse.json(payload);
 }
 
-export async function POST(req: Request) {
+async function onPOST(req: Request) {
   return withIdempotencyHold((hold) => handlePost(req, hold));
 }
+
+export const GET = ownerRoute(onGET, { refs: parentEmailRefs });
+export const POST = ownerRoute(onPOST, { refs: parentEmailRefs });

@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * GET / POST / DELETE /api/owner/royalties/ach-setup
  *
@@ -28,7 +29,7 @@ function getPublishableKey(): string | null {
   );
 }
 
-export async function GET() {
+async function onGET() {
   const auth = await assertOwnerApiAuth({ allowAdmin: false });
   if (!auth) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
@@ -37,7 +38,7 @@ export async function GET() {
   return NextResponse.json({ ok: true, ...overview });
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const auth = await assertOwnerApiAuth({ allowAdmin: false });
   if (!auth) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
@@ -290,7 +291,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
 }
 
-export async function DELETE(req: NextRequest) {
+async function onDELETE(req: NextRequest) {
   const auth = await assertOwnerApiAuth({ allowAdmin: false });
   if (!auth) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
@@ -354,3 +355,7 @@ export async function DELETE(req: NextRequest) {
 
   return NextResponse.json({ ok: true });
 }
+
+export const GET = ownerRoute(onGET);
+export const POST = ownerRoute(onPOST);
+export const DELETE = ownerRoute(onDELETE);

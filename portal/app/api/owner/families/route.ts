@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * Owner portal — list families + kids in this tenant for the coach message
@@ -17,7 +18,7 @@ export type FamilyRecipient = {
   kids: { kidId: string; kidName: string }[];
 };
 
-export async function GET() {
+async function onGET() {
   const supabase = await createClient();
   const {
     data: { session },
@@ -77,3 +78,5 @@ export async function GET() {
 
   return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
 }
+
+export const GET = ownerRoute(onGET);

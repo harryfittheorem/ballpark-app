@@ -11,6 +11,7 @@
  * family this request created are removed again (only when they hold no
  * other athletes or memberships), so a failure leaves nothing behind.
  */
+import { emailUsedOutsideOwnerScope } from '@/lib/memberEmailValidation';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   claimIdempotencyKey,
@@ -159,6 +160,7 @@ export async function assignPack(
 
   try {
     if (!familyId) {
+      if (await emailUsedOutsideOwnerScope(tenantId, email)) return fail(409, `A family with email ${email} already exists.`);
       // Same default as account signup (handle_new_user): the tenant's first
       // location by name. Without a home location the athlete cannot be booked.
       const { data: home } = await supabase

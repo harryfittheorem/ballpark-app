@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
@@ -24,7 +25,7 @@ function matches(haystack: string, query: string): boolean {
  * GET /api/owner/people?location_id=&q=
  * Searches every family and unconverted lead at the location. No 80-family cap.
  */
-export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
+async function onGET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
   const auth = await requireOwnerAdmin(req, lookup);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
@@ -108,3 +109,5 @@ export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
 
   return NextResponse.json({ ok: true, members, leads, family_count: families.length });
 }
+
+export const GET = ownerRoute(onGET);

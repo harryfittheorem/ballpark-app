@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireOwnerContext } from '@/lib/ownerAccess';
@@ -15,7 +16,7 @@ const VALID_FIELDS: Record<'review' | 'referral', ReadonlySet<string>> = {
   referral: new Set(['asked', 'given']),
 };
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   try {
     let tenantId: string;
     let user: { id: string; email?: string };
@@ -109,3 +110,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Unknown error' }, { status: 500 });
   }
 }
+
+export const POST = ownerRoute(onPOST);

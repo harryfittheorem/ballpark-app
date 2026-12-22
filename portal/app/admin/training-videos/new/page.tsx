@@ -1,7 +1,8 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { Notice, StaffPage, StaffPageHeader } from "@/components/staff/StaffUI";
 import { TrainingVideoForm } from "./TrainingVideoForm";
 
-export default async function NewTrainingVideoPage({
+async function NewTrainingVideoPage({
   searchParams,
 }: {
   searchParams: Promise<{ error?: string }>;
@@ -22,3 +23,5 @@ export default async function NewTrainingVideoPage({
     </StaffPage>
   );
 }
+
+export default ownerPage(NewTrainingVideoPage);

@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireStaffPosAuth } from '@/lib/pos/staffAuth';
@@ -15,7 +16,7 @@ export const dynamic = 'force-dynamic';
  *  - Stripe publishable key for Stripe Elements
  *  - Billing summary so the phone can show tax and charge timing
  */
-export async function GET(req: Request) {
+async function onGET(req: Request) {
   const auth = await requireStaffPosAuth(req);
   if (!auth.ok) return auth.response;
 
@@ -148,3 +149,5 @@ export async function GET(req: Request) {
     },
   });
 }
+
+export const GET = ownerRoute(onGET);

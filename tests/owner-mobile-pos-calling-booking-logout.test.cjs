@@ -1,4 +1,5 @@
 const { test } = require('node:test');
+const ownerScope = require('../portal/tests/helpers/owner-scope-passthrough.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -21,6 +22,7 @@ function loadTs(relPath, requireMap = {}) {
   vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(
     (id) => {
       if (requireMap[id]) return requireMap[id];
+      if (ownerScope[id]) return ownerScope[id];
       if (id.startsWith('@/')) {
         const portalCandidate = path.join(repo, 'portal', `${id.slice(2)}.ts`);
         if (fs.existsSync(portalCandidate)) return loadTs(path.relative(repo, portalCandidate), requireMap);

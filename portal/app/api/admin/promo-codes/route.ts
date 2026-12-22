@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * GET  /api/admin/promo-codes  — list all codes for the caller's tenant
@@ -80,7 +81,7 @@ async function requireAdmin() {
 }
 
 // ── GET — list codes ───────────────────────────────────────────────────────
-export async function GET() {
+async function onGET() {
   const auth = await requireAdmin();
   if ('error' in auth) return auth.error;
   const { supabase, tenantId } = auth;
@@ -96,7 +97,7 @@ export async function GET() {
 }
 
 // ── POST — create code ─────────────────────────────────────────────────────
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const auth = await requireAdmin();
   if ('error' in auth) return auth.error;
   const { supabase, tenantId } = auth;
@@ -210,3 +211,6 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ code: inserted }, { status: 201 });
 }
+
+export const GET = ownerRoute(onGET, { tenantWide: 'write' });
+export const POST = ownerRoute(onPOST, { tenantWide: 'write' });

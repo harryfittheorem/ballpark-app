@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 /**
  * Admin tenant settings page.
  *
@@ -26,7 +27,7 @@ type Location = {
   cage_rental_enabled: boolean;
 };
 
-export default async function AdminSettingsPage({
+async function AdminSettingsPage({
   searchParams,
 }: {
   searchParams: Promise<{ error?: string; saved?: string }>;
@@ -179,3 +180,5 @@ export default async function AdminSettingsPage({
     </StaffPage>
   );
 }
+
+export default ownerPage(AdminSettingsPage);

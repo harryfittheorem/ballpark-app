@@ -6,6 +6,7 @@ import 'server-only';
  * and super admin. The map is table first, then env, and only for locations
  * this caller may see. Another tenant's ad account is never included.
  */
+import { adAccountSharedOutsideScope } from '@/lib/owner/sharedAccounts';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -13,6 +14,7 @@ import { marketingRole } from '@/lib/marketing/access';
 import {
   accountForLocation,
   listAuthorizedLocations,
+  parseAdAccountMap,
   listNetworkLocations,
   listTenantLocations,
   type AuthorizedLocation,
@@ -60,6 +62,12 @@ export async function requireMarketingReporting(requestedLocation: string | null
 
   const parsedMap = await loadScopedReportingMap(locations.map((location) => location.id));
   const accountId = selected.location ? accountForLocation(selected.location.id, parsedMap.map) : null;
+  if (await adAccountSharedOutsideScope(accountId, parseAdAccountMap(process.env.META_AD_ACCOUNT_MAP).map)) {
+    return {
+      locations, location: selected.location, map: parsedMap.map, accountId: null,
+      configError: 'This ad account is shared with a location outside your access, so its figures are not available for your location alone.',
+    };
+  }
   return {
     locations,
     location: selected.location,

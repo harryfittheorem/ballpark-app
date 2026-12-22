@@ -1,10 +1,11 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { getFranchisorPerformance } from '@/lib/supabase/hqQueries';
 import { LocationProfileContent } from './LocationProfileContent';
 
-export default async function LocationDetailPage({ params }: { params: Promise<{ id: string }> }) {
+async function LocationDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
   const client = await createClient();
@@ -29,3 +30,5 @@ export default async function LocationDetailPage({ params }: { params: Promise<{
     />
   );
 }
+
+export default ownerPage(LocationDetailPage);

@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * GET /api/owner/enroll/catalog
  *
@@ -32,7 +33,7 @@ type RawCampEvent = {
   camp_event_days?: Array<{ starts_at: string; ends_at: string; day_number: number }> | null;
 };
 
-export async function GET(req: NextRequest) {
+async function onGET(req: NextRequest) {
   const { session } = await enrollmentAuth(req);
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
@@ -90,3 +91,5 @@ export async function GET(req: NextRequest) {
     { headers: { 'Cache-Control': 'no-store' } },
   );
 }
+
+export const GET = ownerRoute(onGET);

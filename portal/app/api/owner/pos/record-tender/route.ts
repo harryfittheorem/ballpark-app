@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
@@ -26,7 +27,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * Records cash and split legs on payment_events. Does not call Stripe.
  * POS orders cannot store cash: payment_mode is only saved_card or new_card.
  */
-export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, db?: InsertDb) {
+async function onPOST(req: Request, _ctx?: unknown, lookup?: UserLookup, db?: InsertDb) {
   const auth = await requireOwnerAdmin(req, lookup);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
@@ -87,3 +88,5 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, db
     message: 'Recorded on the desk ledger. Cash is not a Stripe charge.',
   });
 }
+
+export const POST = ownerRoute(onPOST);

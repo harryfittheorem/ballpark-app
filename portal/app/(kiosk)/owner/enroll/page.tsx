@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { createClient } from '@/lib/supabase/server';
@@ -45,7 +46,7 @@ type ResumeRow = {
   };
 };
 
-export default async function EnrollPage({
+async function EnrollPage({
   searchParams,
 }: {
   searchParams?: Promise<{ resume?: string; contact_id?: string; location_id?: string }>;
@@ -240,3 +241,5 @@ export default async function EnrollPage({
     />
   );
 }
+
+export default ownerPage(EnrollPage);

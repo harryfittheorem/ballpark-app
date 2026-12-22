@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 /**
  * /admin/waivers — family waiver status dashboard.
  *
@@ -19,7 +20,7 @@ import { StaffPage, StaffPageHeader } from "@/components/staff/StaffUI";
 
 import { WaiversClient, type WaiverRow } from "./WaiversClient";
 
-export default async function WaiversPage() {
+async function WaiversPage() {
   const supabase = await createClient();
 
   const {
@@ -135,3 +136,5 @@ export default async function WaiversPage() {
     </StaffPage>
   );
 }
+
+export default ownerPage(WaiversPage);

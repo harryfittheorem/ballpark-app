@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 
 import { deriveMemberStatus } from '@/lib/memberDirectoryUtils';
@@ -65,7 +66,7 @@ function computeReEvalSummary(measurements: MemberDetail['measurements']) {
  * full web-parity detail (status, subscription lifecycle, payment history,
  * KPIs, and re-evaluations).
  */
-export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
+async function onGET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
   const auth = await requireOwnerAdmin(req, lookup);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
@@ -298,3 +299,5 @@ export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
     },
   });
 }
+
+export const GET = ownerRoute(onGET, { refs: ({ query }) => (query.has('id') ? query.getAll('id') : ['']).map((id) => id.startsWith('lead:') ? { kind: 'thread', id: id.slice(5) } : { kind: 'kid', id }) });

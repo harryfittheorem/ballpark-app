@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/owner/memberships/[id]/reset-failure-count
@@ -23,7 +24,7 @@ function err(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
 }
 
-export async function POST(
+async function onPOST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -91,3 +92,5 @@ export async function POST(
 
   return NextResponse.json({ ok: true, previous_count: mem.payment_failure_count });
 }
+
+export const POST = ownerRoute(onPOST, { ids: { id: 'membership' } });

@@ -1,5 +1,6 @@
 'use server';
 
+import { ownerAction } from '@/lib/owner/scope';
 import { bookingDayRange } from '@/lib/calendar/bookingDay';
 import { schedulingActor, requireSchedulingLocation } from '@/lib/scheduling';
 import type { ScheduleBooking } from '@/lib/supabase/ownerQueries';
@@ -31,7 +32,7 @@ const BOOKING_SELECT = `
   camp_roster_entries(enrollment_id, camp_event_days(cage_number, camp_events(name)))
 `;
 
-export async function fetchScheduleRange(
+export const fetchScheduleRange = ownerAction({ args: [null, null, 'location_id'] }, async function fetchScheduleRange(
   rangeStart: string,
   rangeEnd: string,
   locationId?: string,
@@ -225,9 +226,9 @@ export async function fetchScheduleRange(
   }
 
   return { bookings, waitlistByHour };
-}
+});
 
-export async function assignCageAction(
+export const assignCageAction = ownerAction({ args: ['booking_id'], soft: true }, async function assignCageAction(
   bookingId: string,
   cageNumber: string | null,
 ): Promise<{ error?: string }> {
@@ -245,7 +246,7 @@ export async function assignCageAction(
     if (code === 'resource_policy_required') return { error: 'That cage is not an active cage for this kind of session at this location. Use the exact cage name from the location\'s cage list.' };
     return { error: typeof code === 'string' ? code : 'Cage assignment failed.' };
   }
-}
+});
 
 async function loadAthleteMembershipMap(
   client: Awaited<ReturnType<typeof schedulingActor>>['client'],
@@ -288,7 +289,7 @@ async function loadAthleteMembershipMap(
   return map;
 }
 
-export async function getSchedulingOptions(initialAthleteId?: string) {
+export const getSchedulingOptions = ownerAction({ args: ['kid_id'] }, async function getSchedulingOptions(initialAthleteId?: string) {
   const { client, tenantId, role } = await schedulingActor();
   const [locations, types, resources, capacities] = await Promise.all([
     client.from('locations').select('id, name').eq('tenant_id', tenantId).order('name'),
@@ -328,9 +329,9 @@ export async function getSchedulingOptions(initialAthleteId?: string) {
     canConfigureCapacity: role === 'owner' || role === 'super_admin',
     canConfigureOverrides: ['owner', 'admin', 'super_admin'].includes(role),
   };
-}
+});
 
-export async function saveManualLocationCapacity(locationId: string, lessonCapacity: number, rentalCapacity: number) {
+export const saveManualLocationCapacity = ownerAction({ args: ['location_id'] }, async function saveManualLocationCapacity(locationId: string, lessonCapacity: number, rentalCapacity: number) {
   const { client, role } = await requireSchedulingLocation(locationId);
   if (!['owner', 'super_admin'].includes(role)) throw new Error('Only a tenant owner can configure capacity.');
   if (![lessonCapacity, rentalCapacity].every(n => Number.isSafeInteger(n) && n > 0 && n <= 2147483647)) {
@@ -343,9 +344,9 @@ export async function saveManualLocationCapacity(locationId: string, lessonCapac
     throw new Error('These limits are below existing reservations. No bookings were changed. Review the schedule before reducing capacity.');
   }
   if (error) throw new Error(error.message);
-}
+});
 
-export async function searchSchedulingAthletes(
+export const searchSchedulingAthletes = ownerAction({ args: ['location_id'] }, async function searchSchedulingAthletes(
   locationId: string,
   search: string,
 ): Promise<SchedulingAthlete[]> {
@@ -370,10 +371,10 @@ export async function searchSchedulingAthletes(
     name: [k.first_name, k.last_name].filter(Boolean).join(' '),
     membership: memberships.get(k.id),
   }));
-}
+});
 
 /** The URL identifies a destination, not a grant. Never switch locations on a GET. */
-export async function fetchBookedDay(locationId: string, day: string, bookingId: string) {
+export const fetchBookedDay = ownerAction({ args: ['location_id', null, 'booking_id'] }, async function fetchBookedDay(locationId: string, day: string, bookingId: string) {
   const { client, tenantId } = await requireSchedulingLocation(locationId);
   const { listPortalLocations, readPortalLocation } = await import('@/lib/portalLocations');
   const location = (await listPortalLocations()).find(item => item.id === locationId);
@@ -387,4 +388,4 @@ export async function fetchBookedDay(locationId: string, day: string, bookingId:
   const target = bookings.find(row => row.id === bookingId && row.locationId === locationId && !row.isLead);
   if (!target) return { kind: 'missing' } as const;
   return { kind: 'ready', location, zone, bookings, target } as const;
-}
+});

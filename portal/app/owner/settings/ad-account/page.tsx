@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { AdAccountSettings } from '@/components/marketing/AdAccountSettings';
 import { OwnerFacebookLeadFormsPanel } from '@/components/marketing/OwnerFacebookLeadFormsPanel';
 import { OCard, PageHeader } from '@/components/owner/ui';
@@ -6,7 +7,7 @@ import { requireOwnerContext } from '@/lib/ownerAccess';
 export const metadata = { title: 'Ad account & Lead Forms — Clubhouse' };
 
 /** Owners. The API limits the list to locations this login belongs to. */
-export default async function OwnerAdAccountPage() {
+async function OwnerAdAccountPage() {
   await requireOwnerContext();
   return (
     <div>
@@ -35,3 +36,5 @@ export default async function OwnerAdAccountPage() {
     </div>
   );
 }
+
+export default ownerPage(OwnerAdAccountPage);

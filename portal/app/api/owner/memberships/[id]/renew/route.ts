@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * POST /api/owner/memberships/[id]/renew
  *
@@ -49,7 +50,7 @@ function clientErr(status: number, message: string) {
   return NextResponse.json({ ok: false, error: message }, { status });
 }
 
-export async function POST(
+async function onPOST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -317,3 +318,5 @@ export async function POST(
     stripe_skipped: true,
   });
 }
+
+export const POST = ownerRoute(onPOST, { ids: { id: 'membership' } });

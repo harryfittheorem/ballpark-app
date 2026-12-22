@@ -1,4 +1,5 @@
 const {test}=require('node:test');
+const ownerScope = require('../portal/tests/helpers/owner-scope-passthrough.cjs');
 const assert=require('node:assert/strict');
 const {createHmac,randomUUID}=require('node:crypto');
 const {load,fixture}=require('./fixtures/billing-runtime.cjs');
@@ -130,6 +131,7 @@ test('invoice write-off and waiver endpoint cannot change ledger or provider',as
   let authorized=true;let dbCalls=0;
   const handler=load('portal/app/api/owner/payments/waive/route.ts',{
     'next/server':{NextResponse:{json:(body,opts)=>Response.json(body,opts)}},
+    ...ownerScope,
     '@/lib/ownerAccess':{requireOwnerContext:async()=>{if(!authorized)throw Error('Forbidden');return{tenantId:randomUUID(),user:{id:randomUUID()}};}},
     '@/lib/supabase/serviceClient':{createServiceClient:()=>{dbCalls++;throw Error('Must not write');}},
   });

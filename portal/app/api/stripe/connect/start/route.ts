@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/stripe/connect/start
@@ -45,7 +46,7 @@ function clientErr(status: number, message: string) {
   return NextResponse.json({ error: { message } }, { status });
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return clientErr(401, 'Unauthorized');
@@ -160,3 +161,5 @@ export async function POST(req: NextRequest) {
     url: linkData.url,
   });
 }
+
+export const POST = ownerRoute(onPOST);

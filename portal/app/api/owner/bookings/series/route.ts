@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 import { requireSchedulingLocation } from '@/lib/scheduling';
 import { formatPortalBookingError } from '@/lib/bookingEntitlement';
@@ -6,7 +7,7 @@ import { checkPausedMembershipBookingBlock } from '@/lib/bookingEntitlementServe
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function POST(req: Request) {
+async function onPOST(req: Request) {
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Invalid request.' }, { status: 400 });
   const { kid_id, location_id, session_type_id, scheduled_starts } = body;
@@ -35,3 +36,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Not authorized.' }, { status: 403 });
   }
 }
+
+export const POST = ownerRoute(onPOST);

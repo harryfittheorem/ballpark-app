@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * POST /api/owner/memberships/[id]/reinstate
  *
@@ -61,7 +62,7 @@ async function stripeRequest(
   return { ok: res.ok, status: res.status, data };
 }
 
-export async function POST(
+async function onPOST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -441,3 +442,5 @@ export async function POST(
     reattached,
   });
 }
+
+export const POST = ownerRoute(onPOST, { ids: { id: 'membership' } });

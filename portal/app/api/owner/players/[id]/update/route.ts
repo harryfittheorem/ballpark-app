@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * PATCH /api/owner/players/[id]/update
  *
@@ -24,7 +25,7 @@ function clientErr(status: number, message: string, field?: string) {
   return NextResponse.json(field ? { error: message, field } : { error: message }, { status });
 }
 
-export async function PATCH(
+async function onPATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -201,3 +202,5 @@ export async function PATCH(
     ...(kidUpdate.age_group !== undefined ? { age_group: kidUpdate.age_group } : {}),
   });
 }
+
+export const PATCH = ownerRoute(onPATCH, { ids: { id: 'kid' } });

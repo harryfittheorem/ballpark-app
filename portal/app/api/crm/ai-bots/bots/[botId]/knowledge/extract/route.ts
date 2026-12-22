@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { z } from 'zod';
 import { importKnowledgeFile, KnowledgeImportError, MAX_FILE_BYTES } from '@/lib/crm/ai-bots/knowledge-import';
 import { canEdit, EDIT_DENIED, json, loadBot, staffContext, type BotParams } from '@/lib/crm/ai-bots/manager';
@@ -13,7 +14,7 @@ export const dynamic = 'force-dynamic';
  * through the publish check and rollback like any other setting. The file
  * itself is not kept. Owners and location admins only.
  */
-export async function POST(request: Request, { params }: BotParams) {
+async function onPOST(request: Request, { params }: BotParams) {
   const ctx = await staffContext(request);
   if (ctx instanceof Response) return ctx;
   if (!canEdit(ctx)) return json({ error: EDIT_DENIED }, 403);
@@ -36,3 +37,5 @@ export async function POST(request: Request, { params }: BotParams) {
     return json({ error: 'That file could not be read. Try again, or copy the text in instead.' }, 503);
   }
 }
+
+export const POST = ownerRoute(onPOST, { crm: true });

@@ -1,3 +1,5 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { activeOwnerScope } from '@/lib/owner/scopeStore';
 import {forgetActorSessions} from '@/lib/agent/delegatedSession';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as _createClient } from '@supabase/supabase-js';
@@ -25,7 +27,10 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   try {
     const { tenantId } = await requireOwnerContext();
     const body = (await req.json()) as InviteBody;
-    const { email, role, locationId, name } = body;
+    const { email, role, name } = body;
+    const scope = activeOwnerScope();
+    const locationId = body.locationId || (scope?.ids.length === 1 ? scope.ids[0] : undefined);
+    if (scope && !locationId) return NextResponse.json({ error: 'Choose one of your locations for this person.', notPerformed: true }, { status: 400 });
     if (!email?.trim()) return NextResponse.json({ error: 'email required' }, { status: 400 });
 
     const normalizedEmail = email.trim().toLowerCase();
@@ -145,6 +150,8 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   return withIdempotencyHold((hold) => handlePost(req, hold));
 }
+
+export const POST = ownerRoute(onPOST);

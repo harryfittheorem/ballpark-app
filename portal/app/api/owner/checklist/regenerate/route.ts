@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 import { checklistDb, requireChecklistUser, resolveLocation } from '@/lib/checklist/access';
 import { generateLocation } from '@/lib/checklist/generate';
@@ -7,7 +8,7 @@ import { checklistError } from '@/lib/checklist/http';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function POST(request: Request) {
+async function onPOST(request: Request) {
   try {
     const actor = await requireChecklistUser('edit');
     const body = await request.json().catch(() => ({})) as { locationId?: unknown };
@@ -19,3 +20,5 @@ export async function POST(request: Request) {
     return checklistError(error);
   }
 }
+
+export const POST = ownerRoute(onPOST);

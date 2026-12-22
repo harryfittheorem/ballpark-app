@@ -1,5 +1,7 @@
 'use server';
 
+import { activeOwnerScope } from '@/lib/owner/scopeStore';
+import { ownerAction } from '@/lib/owner/scope';
 import { requireSchedulingLocation, schedulingActor } from '@/lib/scheduling';
 import { ANNOUNCEMENT_CATEGORIES } from '@/lib/announcementCategories';
 
@@ -53,7 +55,7 @@ type ActionResult<T = undefined> =
   | { ok: true; data?: T }
   | { ok: false; error: string };
 
-export async function getAnnouncementOptions(): Promise<AnnouncementOptions> {
+export const getAnnouncementOptions = ownerAction({}, async function getAnnouncementOptions(): Promise<AnnouncementOptions> {
   const { client, tenantId, role } = await schedulingActor();
   const canManage = ['owner', 'admin', 'super_admin'].includes(role);
 
@@ -80,9 +82,9 @@ export async function getAnnouncementOptions(): Promise<AnnouncementOptions> {
     camps: (camps ?? []) as AnnouncementCampOption[],
     canManage,
   };
-}
+});
 
-export async function fetchAnnouncements(locationFilter: string = 'all'): Promise<AnnouncementRow[]> {
+export const fetchAnnouncements = ownerAction({ args: ['location_id'] }, async function fetchAnnouncements(locationFilter: string = 'all'): Promise<AnnouncementRow[]> {
   const { client, tenantId } = await schedulingActor();
   let query = client
     .from('announcements')
@@ -104,9 +106,9 @@ export async function fetchAnnouncements(locationFilter: string = 'all'): Promis
   const { data, error } = await query;
   if (error) throw new Error('Announcements could not be loaded.');
   return (data ?? []) as AnnouncementRow[];
-}
+});
 
-export async function saveAnnouncement(input: SaveAnnouncementInput): Promise<ActionResult<{ id: string }>> {
+export const saveAnnouncement = ownerAction({ ids: { id: 'announcement' }, soft: true }, async function saveAnnouncement(input: SaveAnnouncementInput): Promise<ActionResult<{ id: string }>> {
   try {
     const actor = input.locationId
       ? await requireSchedulingLocation(input.locationId)
@@ -114,6 +116,10 @@ export async function saveAnnouncement(input: SaveAnnouncementInput): Promise<Ac
 
     if (!['owner', 'admin', 'super_admin'].includes(actor.role)) {
       return { ok: false, error: 'Only owners and location admins can publish announcements.' };
+    }
+
+    if (!input.locationId && activeOwnerScope()) {
+      return { ok: false, error: 'Choose one of your locations. Only an owner with access to all locations can publish everywhere.' };
     }
 
     const title = input.title.trim();
@@ -194,9 +200,9 @@ export async function saveAnnouncement(input: SaveAnnouncementInput): Promise<Ac
       error: err instanceof Error ? err.message : 'Not authorized or could not save announcement.',
     };
   }
-}
+});
 
-export async function toggleAnnouncementPublished(
+export const toggleAnnouncementPublished = ownerAction({ args: ['announcement_id'], soft: true }, async function toggleAnnouncementPublished(
   id: string,
   isPublished: boolean,
 ): Promise<ActionResult> {
@@ -220,9 +226,9 @@ export async function toggleAnnouncementPublished(
   } catch {
     return { ok: false, error: 'Could not update publication status.' };
   }
-}
+});
 
-export async function deleteAnnouncement(id: string): Promise<ActionResult> {
+export const deleteAnnouncement = ownerAction({ args: ['announcement_id'], soft: true }, async function deleteAnnouncement(id: string): Promise<ActionResult> {
   try {
     const actor = await schedulingActor();
     if (!['owner', 'admin', 'super_admin'].includes(actor.role)) {
@@ -239,4 +245,4 @@ export async function deleteAnnouncement(id: string): Promise<ActionResult> {
   } catch {
     return { ok: false, error: 'Could not delete announcement.' };
   }
-}
+});

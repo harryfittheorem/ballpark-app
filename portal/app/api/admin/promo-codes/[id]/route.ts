@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * PATCH /api/admin/promo-codes/[id]
@@ -42,7 +43,7 @@ async function stripeRequest(
   // Best-effort — don't throw on Stripe errors for toggle
 }
 
-export async function PATCH(
+async function onPATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -101,3 +102,5 @@ export async function PATCH(
 
   return NextResponse.json({ code: updated });
 }
+
+export const PATCH = ownerRoute(onPATCH, { tenantWide: 'write' });

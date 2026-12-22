@@ -1,5 +1,6 @@
 "use server";
 
+import { ownerAction } from '@/lib/owner/scope';
 import {forgetCoachSessions} from '@/lib/agent/delegatedSession';
 import {agentTarget} from '@/lib/agent/requestScope';
 import { redirect } from "next/navigation";
@@ -32,7 +33,7 @@ async function requireOwnerOrAdmin() {
  * Update the `capabilities.preset` for a coach row. Only owner/admin may call
  * this. The preset must be "instructor" or "staff" — anything else is rejected.
  */
-export async function updateCoachPreset(formData: FormData) {
+export const updateCoachPreset = ownerAction({ tenantWide: true }, async function updateCoachPreset(formData: FormData) {
   const coachId = (formData.get("coachId") as string | null) ?? "";
   const preset = (formData.get("preset") as string | null) ?? "";
 
@@ -53,7 +54,7 @@ export async function updateCoachPreset(formData: FormData) {
 
   await forgetCoachSessions(coachId);
   revalidatePath("/owner/coaches");
-}
+});
 
 export type CoachAvailabilityLocation = {
   id: string;
@@ -71,7 +72,7 @@ export type CoachAvailabilityData = {
   error: string;
 };
 
-export async function getCoachAvailability(coachId: string): Promise<CoachAvailabilityData> {
+export const getCoachAvailability = ownerAction({ args: ['coach_id'], soft: true }, async function getCoachAvailability(coachId: string): Promise<CoachAvailabilityData> {
   if (!UUID_RE.test(coachId)) return { ok: false, error: "Invalid coach ID." };
   const { tenantId } = await requireOwnerOrAdmin();
   const service = createServiceClient();
@@ -126,9 +127,9 @@ export async function getCoachAvailability(coachId: string): Promise<CoachAvaila
     locations: filteredLocs,
     rowsByLocation,
   };
-}
+});
 
-export async function saveCoachAvailability(input: {
+export const saveCoachAvailability = ownerAction({ soft: true }, async function saveCoachAvailability(input: {
   coachId: string;
   locationId: string;
   windows: AvailabilityWindow[];
@@ -179,4 +180,4 @@ export async function saveCoachAvailability(input: {
   revalidatePath("/owner/calendar");
   revalidatePath("/admin/calendar");
   return { ok: true };
-}
+});

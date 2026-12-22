@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * Owner portal — mint a Mux Direct Upload URL for a coach→family video message.
  *
@@ -27,7 +28,7 @@ function clientErr(status: number, code: string, message: string) {
   );
 }
 
-export async function POST() {
+async function onPOST() {
   const supabase = await createClient();
   const {
     data: { session },
@@ -92,3 +93,5 @@ export async function POST() {
     { headers: { "Cache-Control": "no-store" } },
   );
 }
+
+export const POST = ownerRoute(onPOST);

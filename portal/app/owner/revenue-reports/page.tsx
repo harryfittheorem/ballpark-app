@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { getRevenueReportsData, getRevenueTransactions } from '@/lib/supabase/ownerQueries';
 import { getPaymentAdjustments } from '@/lib/billing/adjustments';
@@ -6,7 +7,7 @@ import { requireOwnerContext } from '@/lib/ownerAccess';
 import { REPORT_TIME_ZONE, parseRevenueRange } from '@/lib/reports/dateRange';
 import { formatDateInTimeZone } from '@/lib/marketing/metrics';
 
-export default async function RevenueReportsPage({
+async function RevenueReportsPage({
   searchParams,
 }: {
   searchParams: Promise<{ range?: string; start?: string; end?: string }>;
@@ -47,3 +48,5 @@ export default async function RevenueReportsPage({
     />
   );
 }
+
+export default ownerPage(RevenueReportsPage);

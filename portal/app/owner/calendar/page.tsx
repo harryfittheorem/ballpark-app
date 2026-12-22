@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { schedulingActor } from '@/lib/scheduling';
 import { fetchScheduleRange } from '@/app/owner/schedule/actions';
 import { CalendarHub } from '@/components/calendar/CalendarHub';
@@ -5,7 +6,7 @@ import { readPortalLocation } from '@/lib/portalLocations';
 
 export const dynamic = 'force-dynamic';
 
-export default async function OwnerCalendarPage() {
+async function OwnerCalendarPage() {
   const [{ client, tenantId }, locationId] = await Promise.all([
     schedulingActor(),
     readPortalLocation().catch(() => ''),
@@ -30,3 +31,5 @@ export default async function OwnerCalendarPage() {
     />
   );
 }
+
+export default ownerPage(OwnerCalendarPage);

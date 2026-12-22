@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * PATCH /api/owner/scheduled-charges/[id]
@@ -132,7 +133,7 @@ async function sendScheduledChargeUpdateEmail(opts: {
   });
 }
 
-export async function PATCH(
+async function onPATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -319,3 +320,5 @@ export async function PATCH(
     },
   });
 }
+
+export const PATCH = ownerRoute(onPATCH, { ids: { id: 'charge' } });

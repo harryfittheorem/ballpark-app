@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/owner/memberships/[id]/price
@@ -81,7 +82,7 @@ type StripeSubItem = {
   };
 };
 
-export async function POST(
+async function onPOST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -296,3 +297,5 @@ export async function POST(
     stripe_updated: stripeUpdated,
   });
 }
+
+export const POST = ownerRoute(onPOST, { ids: { id: 'membership' } });

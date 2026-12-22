@@ -18,6 +18,7 @@
  *   a coach UUID from another tenant to a valid location.
  */
 
+import { ownerAction } from '@/lib/owner/scope';
 import {forgetCoachSessions} from '@/lib/agent/delegatedSession';
 import {agentTarget} from '@/lib/agent/requestScope';
 import { revalidatePath } from "next/cache";
@@ -117,7 +118,7 @@ async function authorizeLocation(
   }
 }
 
-export async function assignCoachToLocation(formData: FormData) {
+export const assignCoachToLocation = ownerAction({}, async function assignCoachToLocation(formData: FormData) {
   const { supabase, tenantId, role, userId } = await requireAdmin();
 
   const coachId = String(formData.get("coach_id") ?? "").trim();
@@ -147,9 +148,9 @@ export async function assignCoachToLocation(formData: FormData) {
   await forgetCoachSessions(coachId);
   revalidatePath(`/admin/coaches/${coachId}/locations`);
   redirect(`/admin/coaches/${coachId}/locations?saved=1`);
-}
+});
 
-export async function removeCoachFromLocation(formData: FormData) {
+export const removeCoachFromLocation = ownerAction({}, async function removeCoachFromLocation(formData: FormData) {
   const { supabase, tenantId, role, userId } = await requireAdmin();
 
   const coachId = String(formData.get("coach_id") ?? "").trim();
@@ -180,4 +181,4 @@ export async function removeCoachFromLocation(formData: FormData) {
   await forgetCoachSessions(coachId);
   revalidatePath(`/admin/coaches/${coachId}/locations`);
   redirect(`/admin/coaches/${coachId}/locations?removed=1`);
-}
+});

@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/owner/memberships/[id]/billing-date
@@ -179,7 +180,7 @@ async function sendBillingDateEmail(opts: {
   });
 }
 
-export async function POST(
+async function onPOST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -372,3 +373,5 @@ export async function POST(
     next_billing_at: effectiveDate.toISOString(),
   });
 }
+
+export const POST = ownerRoute(onPOST, { ids: { id: 'membership' } });

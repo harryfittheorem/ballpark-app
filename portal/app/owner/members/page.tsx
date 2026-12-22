@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { directoryPauses } from '@/lib/owner/directoryPauses';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { getOwnerMembers } from '@/lib/supabase/ownerQueries';
@@ -6,7 +7,7 @@ import { requireOwnerContext } from '@/lib/ownerAccess';
 
 export const dynamic = 'force-dynamic';
 
-export default async function MembersPage() {
+async function MembersPage() {
   const { tenantId } = await requireOwnerContext();
   const supabase = createServiceClient();
 
@@ -23,3 +24,5 @@ export default async function MembersPage() {
 
   return <MembersContent pauses={pauses} members={members} initialError={loadError} />;
 }
+
+export default ownerPage(MembersPage);

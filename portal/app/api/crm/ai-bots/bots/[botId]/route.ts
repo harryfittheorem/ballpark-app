@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { z } from 'zod';
 import { SCENARIOS } from '@/lib/crm/ai-bots/evals/scenarios';
 import { EVAL_CAP_USD } from '@/lib/crm/ai-bots/evals/estimate';
@@ -27,7 +28,7 @@ const patchSchema = z.object({
   real_texts: z.boolean().optional(),
 }).strict().refine((v) => Object.keys(v).length > 0, 'Nothing to change');
 
-export async function GET(request: Request, { params }: BotParams) {
+async function onGET(request: Request, { params }: BotParams) {
   const ctx = await staffContext(request);
   if (ctx instanceof Response) return ctx;
   const botId = z.string().uuid().safeParse((await params).botId);
@@ -76,7 +77,7 @@ export async function GET(request: Request, { params }: BotParams) {
   }
 }
 
-export async function PATCH(request: Request, { params }: BotParams) {
+async function onPATCH(request: Request, { params }: BotParams) {
   const ctx = await staffContext(request);
   if (ctx instanceof Response) return ctx;
   if (!canEdit(ctx)) return json({ error: EDIT_DENIED }, 403);
@@ -130,3 +131,6 @@ export async function PATCH(request: Request, { params }: BotParams) {
     return json({ error: 'The change was not saved. Try again shortly.' }, 503);
   }
 }
+
+export const GET = ownerRoute(onGET, { crm: true });
+export const PATCH = ownerRoute(onPATCH, { crm: true });

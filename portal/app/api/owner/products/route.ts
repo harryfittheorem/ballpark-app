@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireStaffPosAuth } from '@/lib/pos/staffAuth';
@@ -28,7 +29,7 @@ export type CatalogProductRow = {
  * Lists all products (retail, points rewards, or dual) for the caller's tenant.
  * Accessible to owner and admin roles.
  */
-export async function GET(req: NextRequest) {
+async function onGET(req: NextRequest) {
   const auth = await requireStaffPosAuth();
   if (!auth.ok) return auth.response;
 
@@ -61,7 +62,7 @@ export async function GET(req: NextRequest) {
  * POST /api/owner/products
  * Creates a sellable retail item, points reward, or dual product.
  */
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const auth = await requireStaffPosAuth();
   if (!auth.ok) return auth.response;
 
@@ -161,3 +162,6 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ product: data }, { status: 201 });
 }
+
+export const GET = ownerRoute(onGET, { tenantWide: 'write' });
+export const POST = ownerRoute(onPOST, { tenantWide: 'write' });

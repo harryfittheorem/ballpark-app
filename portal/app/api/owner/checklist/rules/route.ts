@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 import { requireChecklistUser, resolveLocation } from '@/lib/checklist/access';
 import { effectiveRules } from '@/lib/checklist/logic';
@@ -9,7 +10,7 @@ import { checklistError } from '@/lib/checklist/http';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+async function onGET() {
   try {
     await requireChecklistUser('hq');
     const rules = effectiveRules(await loadHqRules(checklistDb()), '00000000-0000-0000-0000-000000000000');
@@ -22,7 +23,7 @@ export async function GET() {
   }
 }
 
-export async function POST(request: Request) {
+async function onPOST(request: Request) {
   try {
     const body = await request.json().catch(() => null) as Partial<RuleInput> & { scope?: unknown; locationId?: unknown; action?: unknown } | null;
     if (!body || typeof body.sourceKey !== 'string') return NextResponse.json({ error: 'sourceKey is required.' }, { status: 400 });
@@ -49,3 +50,6 @@ export async function POST(request: Request) {
     return checklistError(error);
   }
 }
+
+export const GET = ownerRoute(onGET);
+export const POST = ownerRoute(onPOST);

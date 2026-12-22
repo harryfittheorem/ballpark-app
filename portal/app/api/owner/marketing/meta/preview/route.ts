@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 import { accountForLocation, normalizeAdAccountId, reportingMode } from '@/lib/marketing/accounts';
 import { MarketingAuthError } from '@/lib/marketing/meta/access';
@@ -22,7 +23,7 @@ function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE });
 }
 
-export async function GET(request: Request) {
+async function onGET(request: Request) {
   try {
     const url = new URL(request.url);
     const scope = await requireMarketingReporting(url.searchParams.get('location'));
@@ -82,3 +83,5 @@ export async function GET(request: Request) {
     return json({ error: 'Meta ad preview could not be loaded' }, 502);
   }
 }
+
+export const GET = ownerRoute(onGET);

@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from "next/server";
 import { accountIsShared, reportingMode } from "@/lib/marketing/accounts";
 import { coverageWindow, parseIsoDate } from "@/lib/marketing/metrics";
@@ -39,7 +40,7 @@ async function pagedSelect<T>(
   return rows;
 }
 
-export async function GET(request: Request) {
+async function onGET(request: Request) {
   const url = new URL(request.url);
   let scope;
   try {
@@ -330,3 +331,5 @@ export async function GET(request: Request) {
     );
   }
 }
+
+export const GET = ownerRoute(onGET);

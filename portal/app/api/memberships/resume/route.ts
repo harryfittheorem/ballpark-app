@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/memberships/resume
@@ -27,7 +28,7 @@ function clientErr(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   // Both paths verify the access token with Supabase Auth, so the role and
   // tenant claims read from that same token below are trustworthy.
   let user;
@@ -114,3 +115,5 @@ export async function POST(req: NextRequest) {
     return clientErr(500, msg);
   }
 }
+
+export const POST = ownerRoute(onPOST);

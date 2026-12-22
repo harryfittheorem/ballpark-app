@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { crmContext } from '@/lib/crm/context';
 import { pilotRPC } from '@/lib/crm/pilot';
 import { assertUUID } from '@/lib/crm/local';
@@ -59,5 +60,5 @@ async function handle(req: Request, write: boolean) {
       { status: denied ? 403 : 503, headers:{'Cache-Control':'no-store'} });
   }
 }
-export const GET = (req: Request) => handle(req, false);
-export const POST = (req: Request) => handle(req, true);
+export const GET = ownerRoute((req: Request) => handle(req, false), { crm: true });
+export const POST = ownerRoute((req: Request) => handle(req, true), { crm: true });

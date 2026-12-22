@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { getRequestAuth, getRequestCoachCapabilities } from "@/lib/supabase/requestAuth";
 import { isStaffPreset } from "@/lib/auth";
 import { Badge } from "@/components/ui/Badge";
@@ -28,7 +29,7 @@ function kidNameFromRow(row: RawRow): string {
   return [item.first_name, item.last_name].filter(Boolean).join(" ");
 }
 
-export default async function CoachInboxPage() {
+async function CoachInboxPage() {
   // Shared with the layout for this request: one verified getUser() call.
   const { client: supabase, user } = await getRequestAuth();
   const caps = await getRequestCoachCapabilities(user!.id);
@@ -100,3 +101,5 @@ export default async function CoachInboxPage() {
     </StaffPage>
   );
 }
+
+export default ownerPage(CoachInboxPage);

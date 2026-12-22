@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/admin/promo-codes/validate
@@ -27,7 +28,7 @@ function err(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const phone = req.headers.get('authorization') != null
     ? await (await import('@/lib/phoneStaff')).phoneStaff(req)
     : null;
@@ -61,3 +62,5 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json(data as Record<string, unknown>);
 }
+
+export const POST = ownerRoute(onPOST);

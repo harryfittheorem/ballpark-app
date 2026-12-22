@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { redirect } from 'next/navigation';
 import { getRequestAuth } from '@/lib/supabase/requestAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
@@ -5,7 +6,7 @@ import { PosCheckoutContent } from '@/components/pos/PosCheckoutContent';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AdminPosPage() {
+async function AdminPosPage() {
   const { user, session } = await getRequestAuth();
   if (!user) redirect('/login?reason=unauthenticated');
   let role = readAppRole(session);
@@ -20,3 +21,5 @@ export default async function AdminPosPage() {
 
   return <PosCheckoutContent role={role === 'owner' ? 'owner' : 'admin'} />;
 }
+
+export default ownerPage(AdminPosPage);

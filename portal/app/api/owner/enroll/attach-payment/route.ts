@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * POST /api/owner/enroll/attach-payment
  *
@@ -236,7 +237,7 @@ async function sendWelcomeEmail(opts: {
   if (!result.ok) console.warn('[attach-payment] welcome email failed:', result.error);
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const { session } = await enrollmentAuth(req);
 
   if (!session) return err(401, 'Unauthorized');
@@ -1278,3 +1279,5 @@ export async function POST(req: NextRequest) {
   });
   return NextResponse.json({ ok: true, activated: true, receipt });
 }
+
+export const POST = ownerRoute(onPOST);

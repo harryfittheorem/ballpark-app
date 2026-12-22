@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { type NextRequest, NextResponse } from 'next/server';
 
 import { POST as setupIntent } from '@/app/api/mobile/enroll/setup-intent/route';
@@ -30,7 +31,7 @@ function monthYear(exp: string): { month: number; year: number } | null {
  * are refused. The PAN is never sent to Stripe; the matching test PaymentMethod
  * is attached instead.
  */
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const staff = await mobileStaff(req);
   if (staff instanceof NextResponse) return staff;
 
@@ -130,3 +131,5 @@ export async function POST(req: NextRequest) {
     stripe_intent_id: intentId,
   }) as NextRequest);
 }
+
+export const POST = ownerRoute(onPOST);

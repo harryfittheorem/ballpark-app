@@ -1,4 +1,6 @@
 'use server';
+import { activeOwnerScope } from '@/lib/owner/scopeStore';
+import { ownerAction } from '@/lib/owner/scope';
 import { execution } from '@/lib/agent/requestScope';
 
 import { schedulingActor } from '@/lib/scheduling';
@@ -39,16 +41,19 @@ async function callAttendance(bookingId: string, action: string, actualCoachId?:
   }
 }
 
-export async function fetchCheckInRoster(start: string, end: string): Promise<CheckInBooking[]> {
+export const fetchCheckInRoster = ownerAction({}, async function fetchCheckInRoster(start: string, end: string): Promise<CheckInBooking[]> {
   const { client } = await schedulingActor();
   const { data, error } = await client.rpc('get_staff_checkin_roster', { p_start: start, p_end: end });
   if (error) throw error;
   const scope=execution.getStore();
   if(scope)return (data??[]).filter((row:{location_id:string})=>scope.ctx.effectiveLocationIds.includes(row.location_id));
+  // The roster function answers for the whole business.
+  const owner=activeOwnerScope();
+  if(owner)return (data??[]).filter((row:{location_id:string})=>owner.ids.includes(row.location_id));
   return data ?? [];
-}
+});
 
-export async function fetchCheckInWaitlistCounts(start: string, end: string) {
+export const fetchCheckInWaitlistCounts = ownerAction({}, async function fetchCheckInWaitlistCounts(start: string, end: string) {
   const { client, tenantId } = await schedulingActor();
   const { data, error } = await client.from('booking_waitlist').select('scheduled_start')
     .eq('tenant_id', tenantId).in('status', ['waiting', 'notified'])
@@ -62,20 +67,20 @@ export async function fetchCheckInWaitlistCounts(start: string, end: string) {
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   return [...counts].map(([hour_label, count]) => ({ hour_label, count }));
-}
+});
 
-export async function fetchCheckInInstructors(locationId: string): Promise<{id: string; first_name: string; last_name: string | null}[]> {
+export const fetchCheckInInstructors = ownerAction({ args: ['location_id'] }, async function fetchCheckInInstructors(locationId: string): Promise<{id: string; first_name: string; last_name: string | null}[]> {
   const { client } = await schedulingActor();
   const { data, error } = await client.rpc('get_checkin_instructors', { p_location_id: locationId });
   if (error) throw error;
   return data ?? [];
-}
+});
 
-export async function checkInBookingAction(bookingId: string, actualCoachId?: string) {
+export const checkInBookingAction = ownerAction({ args: ['booking_id', 'coach_id'], soft: true }, async function checkInBookingAction(bookingId: string, actualCoachId?: string) {
   return callAttendance(bookingId, 'checkin', actualCoachId);
-}
-export async function correctInstructorAction(bookingId: string, actualCoachId: string, reason: string) {
+});
+export const correctInstructorAction = ownerAction({ args: ['booking_id', 'coach_id'], soft: true }, async function correctInstructorAction(bookingId: string, actualCoachId: string, reason: string) {
   return callAttendance(bookingId, 'correct', actualCoachId, reason);
-}
-export async function markNoShowAction(bookingId: string) { return callAttendance(bookingId, 'noshow'); }
-export async function undoCheckInAction(bookingId: string) { return callAttendance(bookingId, 'undo'); }
+});
+export const markNoShowAction = ownerAction({ args: ['booking_id'], soft: true }, async function markNoShowAction(bookingId: string) { return callAttendance(bookingId, 'noshow'); });
+export const undoCheckInAction = ownerAction({ args: ['booking_id'], soft: true }, async function undoCheckInAction(bookingId: string) { return callAttendance(bookingId, 'undo'); });

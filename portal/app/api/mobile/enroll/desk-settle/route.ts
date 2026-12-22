@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { type NextRequest, NextResponse } from 'next/server';
 
 import { enrollmentError, membershipRequest, mobileStaff } from '@/lib/mobileEnrollment';
@@ -10,7 +11,7 @@ export const dynamic = 'force-dynamic';
  * cash activates the membership and writes a cash payment_events row.
  * later leaves the membership pending and writes nothing to the ledger.
  */
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const staff = await mobileStaff(req);
   if (staff instanceof NextResponse) return staff;
   const body = await req.json().catch(() => null) as {
@@ -64,3 +65,5 @@ export async function POST(req: NextRequest) {
     message: 'Cash recorded. Membership is active.',
   });
 }
+
+export const POST = ownerRoute(onPOST);

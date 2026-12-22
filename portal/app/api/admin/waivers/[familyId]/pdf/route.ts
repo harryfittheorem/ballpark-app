@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * GET /api/admin/waivers/[familyId]/pdf
  *
@@ -20,7 +21,7 @@ import { formatAthleteBirthday, formatAthleteSport } from "@/lib/athleteProfile"
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(
+async function onGET(
   req: Request,
   { params }: { params: Promise<{ familyId: string }> },
 ) {
@@ -159,3 +160,5 @@ export async function GET(
     },
   });
 }
+
+export const GET = ownerRoute(onGET);

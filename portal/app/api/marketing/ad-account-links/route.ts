@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 import {
   listAdAccountLinks,
@@ -16,7 +17,7 @@ function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE });
 }
 
-export async function GET(request: Request) {
+async function onGET(request: Request) {
   const actor = await requireMarketingActor();
   if (!actor.ok) return json({ error: actor.error }, actor.status);
   const locationId = new URL(request.url).searchParams.get('location_id');
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
   });
 }
 
-export async function PUT(request: Request) {
+async function onPUT(request: Request) {
   const actor = await requireMarketingActor();
   if (!actor.ok) return json({ error: actor.error }, actor.status);
   let body: unknown;
@@ -57,7 +58,7 @@ export async function PUT(request: Request) {
   return json({ link: saved.link });
 }
 
-export async function DELETE(request: Request) {
+async function onDELETE(request: Request) {
   const actor = await requireMarketingActor();
   if (!actor.ok) return json({ error: actor.error }, actor.status);
   const locationId = new URL(request.url).searchParams.get('location_id') ?? '';
@@ -69,3 +70,7 @@ export async function DELETE(request: Request) {
   if (!removed.ok) return json({ error: removed.error }, removed.status);
   return json({ ok: true });
 }
+
+export const GET = ownerRoute(onGET);
+export const PUT = ownerRoute(onPUT);
+export const DELETE = ownerRoute(onDELETE);

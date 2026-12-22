@@ -1,9 +1,11 @@
+import { ownerPage } from '@/lib/owner/scope';
+import { limitCoachHours } from '@/lib/owner/scopedCoaching';
 import { createClient } from '@/lib/supabase/server';
 import { readTenantId } from '@/lib/auth';
 import { getCoachHours } from '@/lib/supabase/ownerQueries';
 import { CoachHoursContent } from './CoachHoursContent';
 
-export default async function CoachHoursPage({
+async function CoachHoursPage({
   searchParams,
 }: {
   searchParams: Promise<{ start?: string; end?: string }>;
@@ -22,7 +24,7 @@ export default async function CoachHoursPage({
   const startDate = params.start ?? defaultStart;
   const endDate   = params.end   ?? defaultEnd;
 
-  const rows = await getCoachHours(supabase, tenantId, startDate, endDate);
+  const rows = await getCoachHours(supabase, tenantId, startDate, endDate, limitCoachHours);
 
   return (
     <CoachHoursContent
@@ -34,3 +36,5 @@ export default async function CoachHoursPage({
     />
   );
 }
+
+export default ownerPage(CoachHoursPage);

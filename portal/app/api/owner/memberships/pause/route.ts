@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireOwnerContext } from '@/lib/ownerAccess';
@@ -13,7 +14,7 @@ type PauseBody = {
   reason?: string;
 };
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   try {
     let tenantId: string;
     let user: { id: string; email?: string };
@@ -161,3 +162,5 @@ async function connectedAccountFor(supabase: ReturnType<typeof createServiceClie
   if (locErr) throw new Error(`Could not load the location: ${locErr.message}`);
   return (loc as { stripe_account_id?: string | null } | null)?.stripe_account_id ?? null;
 }
+
+export const POST = ownerRoute(onPOST);

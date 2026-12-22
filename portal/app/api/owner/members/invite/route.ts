@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { createHash } from 'node:crypto';
 import { getRequestAuth } from '@/lib/supabase/requestAuth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -17,7 +18,7 @@ function field(value: unknown) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-export async function POST(req: Request) {
+async function onPOST(req: Request) {
   const { user, session, client } = await getRequestAuth();
   if (!user || !session || session.user.id !== user.id) return fail(401, 'Please sign in again.');
   const role = readAppRole(session);
@@ -103,3 +104,5 @@ export async function POST(req: Request) {
     return Response.json(payload);
   });
 }
+
+export const POST = ownerRoute(onPOST);

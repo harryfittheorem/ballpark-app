@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 /**
  * /admin/messages — read-only inbox for the owner to see all coach↔family
  * messages across the tenant (both directions, newest first, max 200).
@@ -76,7 +77,7 @@ function buildHref(dir: Direction): string {
   return `/admin/messages?direction=${dir}`;
 }
 
-export default async function AdminMessagesPage({
+async function AdminMessagesPage({
   searchParams,
 }: {
   searchParams: Promise<{ direction?: string }>;
@@ -309,3 +310,5 @@ export default async function AdminMessagesPage({
     </StaffPage>
   );
 }
+
+export default ownerPage(AdminMessagesPage);

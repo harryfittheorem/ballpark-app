@@ -1,7 +1,8 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { issueReview } from '@/lib/dashboardReview';
 
-export async function POST() {
+async function onPOST() {
   await requireOwnerContext();
   const headers = { 'Cache-Control': 'private, no-store' };
   try {
@@ -10,3 +11,5 @@ export async function POST() {
     return Response.json({ error: 'Review sharing unavailable' }, { headers, status: 503 });
   }
 }
+
+export const POST = ownerRoute(onPOST, { tenantWide: true });
