@@ -1,3 +1,5 @@
+import type { EnrollmentReceipt } from './enrollReceipt';
+
 export type RootFlow = 'owner' | 'coach' | 'member';
 
 export type RawRole = 'coach' | 'admin' | 'owner' | 'super_admin' | 'parent' | null;
@@ -137,6 +139,7 @@ export interface MemberPurchase {
   title: string;
   when: string;
   amount: string;
+  reference?: string | null;
 }
 
 export interface MemberProfile {
@@ -144,7 +147,7 @@ export interface MemberProfile {
   kidId: string;
   name: string;
   initials: string;
-  status: 'active' | 'paused' | 'cancelled' | 'payment_overdue';
+  status: 'active' | 'paused' | 'cancelled' | 'payment_overdue' | 'pending';
   waiverSigned: boolean;
   parentName: string;
   phone: string | null;
@@ -372,6 +375,8 @@ export interface SignupForm {
   enrollmentMembershipId?: string | null;
   enrollmentFamilyId?: string | null;
   enrollmentKidId?: string | null;
+  /** Set after a card enrollment is charged, until staff close the confirmation. */
+  confirmation?: (EnrollmentReceipt & { memberName: string }) | null;
 }
 
 export interface MoneyDesk {

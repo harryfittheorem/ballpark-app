@@ -4523,6 +4523,9 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                           <div>
                             <div style={{ fontSize: 12, fontWeight: 600, color: brand.text }}>${p.amount.toFixed(2)}</div>
                             <div style={{ fontSize: 12, color: brand.textMuted }}>{p.date} · {p.method}</div>
+                            {'reference' in p && p.reference ? (
+                              <div style={{ fontSize: 12, color: brand.textMuted }}>{p.plan} · {p.reference}</div>
+                            ) : null}
                           </div>
                           <Chip color={p.status === 'paid' ? 'success' : p.status === 'failed' ? 'danger' : 'warning'} size="sm">
                             {p.status}

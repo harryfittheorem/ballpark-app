@@ -542,7 +542,7 @@ test('MemberDetail query exposes expires_at and MemberDetailContent wires Renew 
   const queriesSrc = fs.readFileSync(path.join(ROOT, 'portal/lib/supabase/ownerQueries.ts'), 'utf8');
   const getDetailIdx = queriesSrc.indexOf('export async function getMemberDetail(');
   assert.ok(getDetailIdx > 0);
-  const detailFnSrc = queriesSrc.slice(getDetailIdx, getDetailIdx + 24000);
+  const detailFnSrc = queriesSrc.slice(getDetailIdx, getDetailIdx + 26000);
   assert.match(detailFnSrc, /\bexpires_at,/);
   assert.match(detailFnSrc, /expiresAt:\s*\(mem\.expires_at as string \| null\) \?\? null/);
 

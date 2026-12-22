@@ -32,7 +32,9 @@
  *   deferred_charge_date?: string,  -- OTC deferred only (YYYY-MM-DD)
  * }
  *
- * Returns: { ok: true, activated: true } or { error: string } with 4xx/5xx
+ * Returns: { ok: true, activated: true } or { error: string } with 4xx/5xx.
+ * Mobile card enrollments also record the charge in payment_events, email an
+ * itemized receipt, and return it as `receipt` (see lib/enrollmentReceipt.ts).
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { enrollmentAuth, isMobileEnrollment } from '@/lib/enrollmentAuth';
@@ -52,6 +54,8 @@ import { agreementIfSchemaReady, billingSafetyEnabled, checked, provider, ready,
 import { validateFutureChargeDate } from '@/lib/futureChargeDate';
 import { getRevenueCategoryForOfferingType } from '@/lib/enrollmentCatalog';
 import { parseCrmContactId } from '@/lib/enrollmentContacts';
+import { sendEnrollmentReceipt } from '@/lib/enrollmentReceipt';
+import { invoicePaymentEventId } from '../../../../../../supabase/functions/_shared/invoice-payment-id';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -576,7 +580,7 @@ export async function POST(req: NextRequest) {
 
   const { data: tenantRow } = await serviceClient
     .from('tenants')
-    .select('name')
+    .select('name, contact_email')
     .eq('id', tenantId)
     .single();
   const businessName = (tenantRow as { name?: string } | null)?.name ?? 'Your facility';
@@ -622,6 +626,11 @@ export async function POST(req: NextRequest) {
   }
 
   let cardDetails: CardDetail | null = null;
+  // The ledger row for money captured by this request, used for the mobile receipt.
+  let charge: {
+    paymentEventId: string; paymentIntentId: string | null; amountCents: number; taxCents: number;
+    nextBillingAt: string | null; paidAt: string;
+  } | null = null;
 
   if (expectedIntentType === 'setup') {
     // ── EFT: SetupIntent flow ─────────────────────────────────────────────
@@ -793,6 +802,11 @@ export async function POST(req: NextRequest) {
     }
 
     // ── EFT: Activate membership via activate endpoint ─────────────────────
+    // A mobile retry after billing already activated (e.g. the receipt write
+    // failed) only needs to finish recording; activate would refuse it.
+    const alreadyBilled = isMobileEnrollment(req)
+      && (membership as { status?: string }).status === 'active'
+      && Boolean(membership.stripe_subscription_id);
     // Use x-forwarded-proto (set by Replit's proxy) to determine the correct
     // scheme for this server-to-server call. Fall back to https for any
     // non-localhost host so the call works on both dev (Replit proxy, HTTPS
@@ -814,7 +828,9 @@ export async function POST(req: NextRequest) {
         ...(validatedFirstChargeDate ? { first_charge_date: validatedFirstChargeDate } : {}),
       }),
     });
-    const activateRes = await activateMembership(activateRequest);
+    const activateRes = alreadyBilled
+      ? NextResponse.json({ subscription_status: 'active' })
+      : await activateMembership(activateRequest);
 
     if (!activateRes.ok) {
       const activateData = await activateRes.json().catch(() => ({})) as { error?: string };
@@ -835,6 +851,66 @@ export async function POST(req: NextRequest) {
         }, { status: 402 });
       }
       return err(422, 'Recurring billing was not activated because the first monthly payment did not succeed. Retry confirmation or use another card; do not create another family.');
+    }
+
+    // ── Record the first invoice now; the webhook may arrive later ─────────
+    if (isMobileEnrollment(req)) {
+      const unsaved = () => err(500, 'Payment succeeded but its receipt could not be saved. Retry confirmation, not payment.');
+      const { data: billed, error: billedError } = await serviceClient.from('memberships')
+        .select('stripe_subscription_id, next_billing_at').eq('id', membership_id).eq('tenant_id', tenantId).single();
+      if (billedError || !billed?.stripe_subscription_id) return unsaved();
+      const subRes = await fetch(
+        `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(billed.stripe_subscription_id as string)}?expand[]=latest_invoice.payment_intent.payment_method`,
+        { headers: stripeHeaders },
+      );
+      const subscription = await subRes.json() as {
+        latest_invoice?: {
+          id?: string; status?: string; amount_paid?: number; tax?: number | null;
+          payment_intent?: { id?: string; status?: string; amount?: number; payment_method?: { card?: CardDetail } | string } | null;
+        } | null;
+      };
+      if (!subRes.ok) return unsaved();
+      const invoice = subscription.latest_invoice;
+      const intent = invoice?.payment_intent;
+      // A trial has no captured money yet, so there is nothing to receipt.
+      if (invoice?.id && (invoice.status === 'paid' || intent?.status === 'succeeded')) {
+        const paidCents = invoice.status === 'paid' && typeof invoice.amount_paid === 'number'
+          ? invoice.amount_paid
+          : intent?.amount ?? amountCents;
+        if (typeof intent?.payment_method === 'object') cardDetails = intent.payment_method.card ?? cardDetails;
+
+        const findPaid = () => serviceClient.from('payment_events')
+          .select('id, created_at').eq('stripe_invoice_id', invoice.id!).eq('status', 'paid').limit(1).maybeSingle();
+        let { data: row, error: rowError } = await findPaid();
+        if (!row && !rowError) {
+          const inserted = await serviceClient.from('payment_events').insert({
+            id: await invoicePaymentEventId(invoice.id),
+            tenant_id: tenantId,
+            family_id,
+            membership_id,
+            amount_cents: paidCents,
+            status: 'paid',
+            payment_method: 'card',
+            stripe_invoice_id: invoice.id,
+            stripe_payment_intent_id: intent?.id ?? null,
+            ...(boundMerchant ? { stripe_account_id: boundMerchant.stripe_account_id } : {}),
+          }).select('id, created_at').single();
+          // 23505: the webhook inserted the same invoice first.
+          ({ data: row, error: rowError } = inserted.error?.code === '23505' ? await findPaid() : inserted);
+        }
+        if (rowError || !row) {
+          console.error('[enroll/attach-payment] first invoice ledger write failed:', rowError?.message);
+          return unsaved();
+        }
+        charge = {
+          paymentEventId: row.id as string,
+          paymentIntentId: intent?.id ?? null,
+          amountCents: paidCents,
+          taxCents: invoice.tax ?? 0,
+          nextBillingAt: (billed.next_billing_at as string | null) ?? null,
+          paidAt: (row.created_at as string | null) ?? new Date().toISOString(),
+        };
+      }
     }
 
     // Audit future-dated EFT start so staff can see it in Status History
@@ -1059,8 +1135,8 @@ export async function POST(req: NextRequest) {
     // from. Only collect-scheduled-charges (the cron for later balance/deferred
     // charges) was writing payment_events; the initial in-app payment was not.
     const capturedAmountCents = isSplit ? split_deposit_cents! : amountCents;
-    const { data: recordedPayment } = await serviceClient.from('payment_events')
-      .select('id').eq('stripe_payment_intent_id', resolvedStripeIntentId).limit(1).maybeSingle();
+    let { data: recordedPayment } = await serviceClient.from('payment_events')
+      .select('id, created_at').eq('stripe_payment_intent_id', resolvedStripeIntentId).limit(1).maybeSingle();
     const basePaymentEvent = {
       tenant_id: tenantId,
       family_id,
@@ -1075,13 +1151,12 @@ export async function POST(req: NextRequest) {
       const insertPayload = offeringType
         ? { ...basePaymentEvent, revenue_category: revenueCategory }
         : basePaymentEvent;
-      const firstRes = await serviceClient.from('payment_events').insert(insertPayload);
-      if (firstRes.error && offeringType && isMissingColumnError(firstRes.error)) {
-        const retryRes = await serviceClient.from('payment_events').insert(basePaymentEvent);
-        paymentEventErr = retryRes.error;
-      } else {
-        paymentEventErr = firstRes.error;
+      let result = await serviceClient.from('payment_events').insert(insertPayload).select('id, created_at').single();
+      if (result.error && offeringType && isMissingColumnError(result.error)) {
+        result = await serviceClient.from('payment_events').insert(basePaymentEvent).select('id, created_at').single();
       }
+      paymentEventErr = result.error;
+      recordedPayment = result.data;
     }
 
     if (paymentEventErr) {
@@ -1089,6 +1164,16 @@ export async function POST(req: NextRequest) {
       // succeeded on Stripe — don't fail the enrollment over a bookkeeping row.
       console.error('[enroll/attach-payment] payment_events insert failed:', paymentEventErr.message);
       if (isMobileEnrollment(req)) return err(500, 'Payment succeeded but its receipt could not be saved. Retry confirmation, not payment.');
+    }
+    if (recordedPayment) {
+      charge = {
+        paymentEventId: recordedPayment.id as string,
+        paymentIntentId: resolvedStripeIntentId,
+        amountCents: capturedAmountCents,
+        taxCents: 0,
+        nextBillingAt: null,
+        paidAt: (recordedPayment.created_at as string | null) ?? new Date().toISOString(),
+      };
     }
   }
 
@@ -1165,5 +1250,31 @@ export async function POST(req: NextRequest) {
     locationName: welcomeBranding.locationName,
   });
 
-  return NextResponse.json({ ok: true, activated: true });
+  if (!charge || !isMobileEnrollment(req)) return NextResponse.json({ ok: true, activated: true });
+
+  const receipt = await sendEnrollmentReceipt({
+    charge: {
+      payment_event_id: charge.paymentEventId,
+      payment_intent_id: charge.paymentIntentId,
+      amount_cents: charge.amountCents,
+      tax_cents: charge.taxCents,
+      card_brand: cardDetails?.brand ?? null,
+      card_last4: cardDetails?.last4 ?? null,
+      plan_name: planName,
+      plan_type: planType,
+      next_billing_at: charge.nextBillingAt,
+      paid_at: charge.paidAt,
+    },
+    membershipId: membership_id,
+    to: (familyRow as { parent_email: string | null }).parent_email,
+    athleteName: [kidRow?.first_name, kidRow?.last_name].filter(Boolean).join(' '),
+    // Billing contact: the location's email, else the business-wide one.
+    branding: {
+      ...welcomeBranding,
+      replyToEmail: welcomeBranding.replyToEmail
+        || (tenantRow as { contact_email?: string | null } | null)?.contact_email
+        || null,
+    },
+  });
+  return NextResponse.json({ ok: true, activated: true, receipt });
 }

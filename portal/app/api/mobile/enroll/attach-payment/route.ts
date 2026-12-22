@@ -19,16 +19,21 @@ export async function POST(req: NextRequest) {
   if (!context) return enrollmentError(404, 'Enrollment not found');
   const { membership, journal } = context;
   if (membership.family_id !== body.family_id) return enrollmentError(403, 'Family does not match enrollment');
-  const intent = journal.intent as { client_secret?: string } | null;
+  const intent = journal.intent as { client_secret?: string; receipt?: unknown } | null;
   if (!intent?.client_secret || intent.client_secret.split('_secret_')[0] !== body.stripe_intent_id) {
     return enrollmentError(422, 'Payment does not match enrollment');
   }
-  if (journal.completed) return NextResponse.json({ ok: true, activated: true });
+  // A replay returns the stored confirmation; it never charges or emails again.
+  const replay = (stored: unknown) => {
+    const receipt = (stored as { receipt?: unknown } | null)?.receipt;
+    return NextResponse.json({ ok: true, activated: true, ...(receipt ? { receipt } : {}) });
+  };
+  if (journal.completed) return replay(journal.intent);
   const token = await lockEnrollment(staff, journal.id);
   if (!token) return enrollmentError(409, 'Enrollment is processing. Please retry shortly.');
   try {
     const latest = await membershipRequest(staff, body.membership_id);
-    if (latest?.journal.completed) return NextResponse.json({ ok: true, activated: true });
+    if (latest?.journal.completed) return replay(latest.journal.intent);
     const response = await attachPayment(enrollmentRequest(req, body));
     if (!response.ok) {
       if (response.status === 402) {
@@ -46,8 +51,10 @@ export async function POST(req: NextRequest) {
     if (activationError || activated?.status !== 'active') {
       return enrollmentError(500, 'Payment succeeded but membership activation could not be saved. Retry confirmation, not payment.');
     }
+    const result = await response.clone().json() as { receipt?: unknown };
     const { data: saved, error } = await staff.service.from('staff_enrollment_requests')
-      .update({ completed: true }).eq('id', journal.id).eq('operation_lock', token).select('id').maybeSingle();
+      .update({ completed: true, ...(result.receipt ? { intent: { ...intent, receipt: result.receipt } } : {}) })
+      .eq('id', journal.id).eq('operation_lock', token).select('id').maybeSingle();
     if (error || !saved) return enrollmentError(500, 'Payment succeeded but confirmation could not be saved. Retry confirmation, not payment.');
     return response;
   } finally {

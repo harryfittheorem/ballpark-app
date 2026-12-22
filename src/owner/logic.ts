@@ -197,6 +197,7 @@ export function todayArrivals(sessions: OwnerSession[]): ArrivalRow[] {
 
 export function membershipStateLabel(member: MemberProfile): string | null {
   if (member.status === 'payment_overdue') return 'Past due';
+  if (member.status === 'pending') return 'Payment pending';
   if (member.status === 'paused' && member.cancelling) return 'Paused cancellation';
   if (member.cancelling && member.expiringPack) return 'Cancellation · expiring pack';
   if (member.cancelling) return 'Cancellation';

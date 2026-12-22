@@ -10,8 +10,10 @@ import { uuidv4 } from '@/utils/uuid';
 import { errorMessage } from '@/utils/error';
 
 import { locationDayBounds } from './dayBounds';
+import { paymentReference } from './enrollReceipt';
 import { countLabel, greetingForHour, hourInZone, initials, money } from './format';
 import { isUuid, uuidList } from './ids';
+import { moneyExact } from './money';
 import { groupRoster, readAgentChecklist, type RosterSourceRow } from './logic';
 import { applyLiveAttendance, buildLiveMoney, portalSend } from './moneyLive';
 import { leadFromThread, threadIsLead } from './people';
@@ -494,6 +496,7 @@ export function mapMembershipStatus(status: string | null | undefined): MemberPr
   if (status === 'paused') return 'paused';
   if (status === 'cancelled') return 'cancelled';
   if (status === 'payment_overdue') return 'payment_overdue';
+  if (status === 'pending_enrollment') return 'pending';
   return 'active';
 }
 
@@ -528,7 +531,7 @@ async function loadMembers(locationId: string, notices: string[]): Promise<Membe
       supabase.from('kids').select('id, family_id, first_name, last_name, points_balance').in('family_id', ids),
       supabase.from('memberships').select('id, family_id, kid_id, plan_name, status, sessions_remaining, expires_at, cancel_requested_at, payment_failed_at').in('family_id', ids),
       supabase.from('family_waivers').select('family_id, signed_at').in('family_id', ids),
-      supabase.from('payment_events').select('id, family_id, amount_cents, created_at, status').in('family_id', ids).eq('status', 'paid').order('created_at', { ascending: false }).limit(400),
+      supabase.from('payment_events').select('id, family_id, membership_id, amount_cents, created_at, status, stripe_payment_intent_id').in('family_id', ids).eq('status', 'paid').order('created_at', { ascending: false }).limit(400),
     ]);
     if (kidsRes.error) throw kidsRes.error;
     const kidList = kidsRes.data ?? [];
@@ -583,9 +586,10 @@ async function loadMembers(locationId: string, notices: string[]): Promise<Membe
         })),
         purchases: (payRes.data ?? []).filter((row) => row.family_id === kid.family_id).slice(0, 6).map((row) => ({
           id: row.id,
-          title: 'Payment',
-          when: new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(new Date(row.created_at)),
-          amount: money(row.amount_cents),
+          title: (membershipRes.data ?? []).find((item) => item.id === row.membership_id)?.plan_name ?? 'Payment',
+          when: new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(row.created_at)),
+          amount: moneyExact(row.amount_cents),
+          reference: paymentReference(row.id, row.stripe_payment_intent_id),
         })),
       } satisfies MemberProfile;
     });

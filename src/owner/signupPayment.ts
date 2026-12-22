@@ -1,6 +1,7 @@
 import { uuidv4 } from '@/utils/uuid';
 
 import type { EnrollBody } from './enrollPayload';
+import { readEnrollmentReceipt, type EnrollmentReceipt } from './enrollReceipt';
 import { PORTAL_ENROLL_TIMEOUT_MS, portalSend } from './moneyLive';
 
 export interface SignupPaymentIntent {
@@ -72,7 +73,7 @@ export async function chargeMobileSignupTestCard(input: {
   pan: string;
   exp: string;
   cvc: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<{ ok: true; receipt: EnrollmentReceipt | null } | { ok: false; error: string }> {
   const result = await portalSend(
     'POST',
     '/api/mobile/enroll/charge-test-card',
@@ -86,7 +87,7 @@ export async function chargeMobileSignupTestCard(input: {
     PORTAL_ENROLL_TIMEOUT_MS,
   );
   if (!result.ok) return { ok: false, error: result.message };
-  return { ok: true };
+  return { ok: true, receipt: readEnrollmentReceipt(result.json?.receipt) };
 }
 
 export async function settleMobileSignupDesk(input: {
@@ -125,7 +126,9 @@ export async function sendMobileSignupCardLink(
   return { ok: true, message };
 }
 
-export async function attachMobileSignupPayment(intent: SignupPaymentIntent): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function attachMobileSignupPayment(
+  intent: SignupPaymentIntent,
+): Promise<{ ok: true; receipt: EnrollmentReceipt | null } | { ok: false; error: string }> {
   const result = await portalSend(
     'POST',
     '/api/mobile/enroll/attach-payment',
@@ -137,5 +140,5 @@ export async function attachMobileSignupPayment(intent: SignupPaymentIntent): Pr
     PORTAL_ENROLL_TIMEOUT_MS,
   );
   if (!result.ok) return { ok: false, error: result.message };
-  return { ok: true };
+  return { ok: true, receipt: readEnrollmentReceipt(result.json?.receipt) };
 }

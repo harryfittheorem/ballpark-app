@@ -732,3 +732,59 @@ mtime_ms = 1797791798225
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/908ce216-8c7c-4586-b74c-987f2362202f/3c29a243-e68b-4563-87e0-29eecc5a3188"
 storage_version_token = "1797791856412824"
 content_type = "image/jpeg"
+
+[[outputs]]
+id = "qEXPbqX_Q58Zu82fYvfR5"
+uri = "file://screenshots/enrollment-receipt/payment-confirmation.png"
+type = "image"
+title = "Payment confirmation on the GM phone"
+description = "Preview mode, so it shows no real receipt number and sends no email"
+logical_id = "6292c91c-7952-4526-b2ea-8c7021dd30a6"
+content_hash = "sha256:5c8c7970d06b0c9ffb87accae3acd1a6de9f3609716915acea640e2e6a27c5c2"
+size = 54581
+mtime_ms = 1797919354216
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/6292c91c-7952-4526-b2ea-8c7021dd30a6/869505f8-8f2e-4572-ae5d-eed42156e44a"
+storage_version_token = "1797919526806906"
+content_type = "image/png"
+
+[[outputs]]
+id = "N0i_pjlCj7J0idHA-q6MT"
+uri = "file://screenshots/enrollment-receipt/declined-card.png"
+type = "image"
+title = "Declined card"
+description = "No success screen; staff can enter another card"
+logical_id = "7223cfac-8011-48bc-a0a6-182c41621fe1"
+content_hash = "sha256:592446cbf93cf31318a1ec82c7b7a5e99323c1de1b27d3792a7db1b9890acbe5"
+size = 52798
+mtime_ms = 1797919353511
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/7223cfac-8011-48bc-a0a6-182c41621fe1/861916ee-6566-4e16-9fac-5c216aa719ec"
+storage_version_token = "1797919527376632"
+content_type = "image/png"
+
+[[outputs]]
+id = "2UIsmapuHThMur-b6e8zR"
+uri = "file://screenshots/enrollment-receipt/receipt-email.png"
+type = "image"
+title = "Receipt email"
+description = "Rendered from the real template with sample data; not actually sent"
+logical_id = "df8a38c2-b99c-4f42-9564-77ab56d5073d"
+content_hash = "sha256:f027ca35d3b50987aaffc50c1468b5686f88c81507256612ebb3962cd22cb75f"
+size = 50031
+mtime_ms = 1797919354680
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/df8a38c2-b99c-4f42-9564-77ab56d5073d/c478a326-29ce-4da6-b6ad-76f2d169adaa"
+storage_version_token = "1797919527926598"
+content_type = "image/png"
+
+[[outputs]]
+id = "2VPSZ14wsgHZqD5nr4oul"
+uri = "file://screenshots/enrollment-receipt/member-billing-history.png"
+type = "image"
+title = "Charge in the member profile"
+description = "Preview mode"
+logical_id = "27fe5832-aa41-445b-9e18-f885ef02a4f5"
+content_hash = "sha256:eb615eb715b683548ba376b725e429e6b317b9429bc5bb6bea8e5d1765ddcfd2"
+size = 56659
+mtime_ms = 1797919354633
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/27fe5832-aa41-445b-9e18-f885ef02a4f5/33af330f-8779-457c-9cb0-77ba125bde9d"
+storage_version_token = "1797919528477878"
+content_type = "image/png"

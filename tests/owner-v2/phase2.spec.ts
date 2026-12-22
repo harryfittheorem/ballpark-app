@@ -329,13 +329,19 @@ test.describe('new member', () => {
     await page.getByTestId('plan-change').click();
     await page.getByTestId('plan-option-youth-unlimited').click();
 
-    await page.getByTestId('waiver-text').click();
+    await page.getByTestId('waiver-phone').click();
+    await drawSignature(page);
+    await page.getByTestId('waiver-done').click();
     await page.getByTestId('signup-pay').click();
     await expect(page.getByTestId('signup-card-sheet')).toBeVisible();
     await page.getByTestId('signup-card-pan').fill('4242424242424242');
     await page.getByTestId('signup-card-exp').fill('12/30');
     await page.getByTestId('signup-card-cvc').fill('123');
     await page.getByTestId('signup-card-submit').click();
+    await expect(page.getByTestId('payment-confirmation-headline')).toHaveText('Payment successful');
+    await expect(page.getByTestId('payment-confirmation-card')).toContainText('4242');
+    await expect(page.getByTestId('book-prompt')).toHaveCount(0);
+    await page.getByTestId('payment-confirmation-book').click();
     await expect(page.getByTestId('signup-created')).toBeVisible();
     await expect(page.getByTestId('book-prompt')).toBeVisible();
     await page.getByTestId('book-first-youth-4pm').click();
@@ -376,9 +382,9 @@ test.describe('new member', () => {
     await page.getByTestId('signup-card-exp').fill('12/30');
     await page.getByTestId('signup-card-cvc').fill('123');
     await page.getByTestId('signup-card-submit').click();
-    await expect(page.getByTestId('signup-created')).toBeVisible();
+    await expect(page.getByTestId('payment-confirmation-card')).toContainText('4242');
+    await page.getByTestId('payment-confirmation-close').click();
     await expect(page.getByTestId('signup-receipt')).toContainText('4242');
-    await page.mouse.click(16, 16);
 
     await signup.getByTestId('header-back').click();
     await page.getByTestId('new-member').click();

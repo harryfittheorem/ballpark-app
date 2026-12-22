@@ -94,7 +94,9 @@ export default function MemberProfileScreen() {
                   ? 'Lead'
                   : member.status === 'payment_overdue'
                     ? 'Past due'
-                    : member.status === 'active'
+                    : member.status === 'pending'
+                      ? 'Payment pending'
+                      : member.status === 'active'
                       ? 'Active'
                       : member.status === 'paused'
                         ? 'Paused'
@@ -191,7 +193,7 @@ export default function MemberProfileScreen() {
                     <View key={purchase.id} testID={`purchase-${purchase.id}`} style={styles.visit}>
                       <View style={styles.identityCopy}>
                         <Text style={styles.visitTitle}>{purchase.title}</Text>
-                        <Text style={styles.meta}>{purchase.when}</Text>
+                        <Text style={styles.meta}>{purchase.reference ? `${purchase.when} · ${purchase.reference}` : purchase.when}</Text>
                       </View>
                       <Text style={styles.amount}>{purchase.amount}</Text>
                     </View>

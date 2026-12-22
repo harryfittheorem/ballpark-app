@@ -53,6 +53,7 @@ import {
 } from '../_shared/email.ts';
 import { billingWebhook, handleAdjustmentWebhook, isAdjustmentWebhookEvent, missingBillingSafetyTable, recordKnownAdjustments } from '../_shared/billing-reconciliation.ts';
 import { provider } from '../_shared/billing-safety.ts';
+import { invoicePaymentEventId } from '../_shared/invoice-payment-id.ts';
 
 const REPLAY_TOLERANCE_SECONDS = 300;
 
@@ -1274,6 +1275,8 @@ Deno.serve(async (req) => {
       const { error: insertErr } = await supabase
         .from('payment_events')
         .insert({
+          // Mobile enrollment records the same first invoice under this key.
+          id: await invoicePaymentEventId(invoice.id),
           tenant_id: mem.tenant_id,
           family_id: mem.family_id,
           membership_id: mem.id,
@@ -1286,7 +1289,13 @@ Deno.serve(async (req) => {
           created_at: new Date().toISOString(),
         });
 
-      if (insertErr) {
+      if (insertErr?.code === '23505') {
+        // Already recorded concurrently; add only the event's account identity.
+        if (eventAccount) {
+          await supabase.from('payment_events').update({ stripe_account_id: eventAccount })
+            .eq('id', await invoicePaymentEventId(invoice.id));
+        }
+      } else if (insertErr) {
         console.error('[stripe-webhook] invoice.payment_succeeded insert error:', insertErr.message);
         return json({ error: { code: 'db_error', message: insertErr.message } }, 500);
       }

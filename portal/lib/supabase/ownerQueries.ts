@@ -36,6 +36,7 @@ import {
   type MemberTimelineCrmThreadEvent,
 } from '@/lib/owner/member-timeline';
 import { evaluateMemberRisk } from '@/lib/owner/riskDetails';
+import { formatShortTxId } from '@/lib/transactionsTableUtils';
 
 export type {
   BookingStatus,
@@ -1893,6 +1894,8 @@ export type RecentPaymentEvent = {
   amount: number;
   status: 'paid' | 'failed' | 'refunded';
   method: string;
+  plan?: string;
+  reference?: string;
   refundedAmount?: number;
   disputeState?: string | null;
   disputedAmount?: number;
@@ -2146,7 +2149,7 @@ export async function getMemberDetail(
     // Payment events — up to 50 for timeline + last 3 for billing card
     supabase
       .from('payment_events')
-      .select('id, amount_cents, payment_method, status, created_at, error_code')
+      .select('id, amount_cents, payment_method, status, created_at, error_code, stripe_payment_intent_id')
       .eq('tenant_id', tenantId)
       .eq('membership_id', membershipId)
       .order('created_at', { ascending: false })
@@ -2501,6 +2504,8 @@ export async function getMemberDetail(
       id: e.id,
       date: dateLabel(e.created_at),
       amount: e.amount_cents / 100,
+      plan: (mem.plan_name as string | null) ?? 'Membership',
+      reference: formatShortTxId(e.id as string, e.stripe_payment_intent_id as string | null),
       status: e.status as 'paid' | 'failed' | 'refunded',
       method: (e.payment_method ?? 'eft').toUpperCase(),
       refundedAmount: adjSummary?.refundedDollars ?? 0,

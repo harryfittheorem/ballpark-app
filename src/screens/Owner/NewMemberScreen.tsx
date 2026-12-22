@@ -34,6 +34,7 @@ import { fontFamilies } from '@/theme';
 import { BackHeader, Card, OwnerPage, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
 import { BookSessionSheet } from './BookSessionSheet';
 import { PrimaryButton, QuietButton } from './moneyUi';
+import { PaymentConfirmationSheet } from './PaymentConfirmationSheet';
 import { CardFields } from './CardFields';
 import { SignaturePad, SignaturePreview } from './SignaturePad';
 import { SignupPaymentSheet } from './SignupPaymentSheet';
@@ -664,6 +665,16 @@ export default function NewMemberScreen() {
           }}
         />
       </Sheet>
+
+      <PaymentConfirmationSheet
+        confirmation={form.confirmation}
+        onBook={() => owner.closePaymentConfirmation('book')}
+        onEnrollAnother={() => {
+          setContactSearchOpen(false);
+          resetForNewUser('new');
+        }}
+        onClose={() => owner.closePaymentConfirmation()}
+      />
 
       <Sheet testID="book-prompt" visible={form.bookOpen} title="Book the first session" onClose={() => owner.closeBookPrompt()}>
         {(() => {

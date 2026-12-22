@@ -13,6 +13,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { errorMessage } from '@/utils/error';
 import { uuidv4 } from '@/utils/uuid';
 
+import { chargedLine, previewEnrollmentReceipt } from './enrollReceipt';
 import { findThreadForMember } from './comms';
 import { readTodayCache, writeTodayCache } from './cache';
 import { createEmptyOwnerState } from './empty';
@@ -124,6 +125,7 @@ export interface OwnerApi {
   cancelSignupPayment: () => void;
   failSignupPayment: (message: string) => void;
   closeBookPrompt: () => void;
+  closePaymentConfirmation: (next?: 'book') => void;
   saveCoachHours: (coachId: string, start: string, end: string) => void;
   session: (sessionId: string) => OwnerSession | null;
   member: (memberId: string) => MemberProfile | null;
@@ -1289,14 +1291,22 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             return false;
           }
           if (preview) {
+            const plan = current.money.catalog.find((item) => item.id === current.money.signup.planId);
+            // Enrollment charges the plan price; the POS quote's tax is not collected.
+            const receipt = previewEnrollmentReceipt({
+              planName: plan?.name ?? 'Membership',
+              amountCents: plan?.priceCents ?? planned.totalCents,
+              cardLast4: planned.last4,
+              paidAt: current.nowIso ?? new Date().toISOString(),
+            });
             dispatch({
               type: 'complete-charge',
               status: 'paid',
-              receipt: planned.receipt,
-              last4: planned.last4,
-              totalCents: planned.totalCents,
+              receipt: chargedLine(receipt),
+              last4: receipt.card_last4,
+              totalCents: receipt.amount_cents,
             });
-            dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name) });
+            dispatch({ type: 'create-member', memberId: memberIdFor(current.money.signup.name), receipt });
             return true;
           }
           const created = await ensureMobileEnrollment();
@@ -1319,9 +1329,9 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             dispatch({
               type: 'complete-charge',
               status: 'paid',
-              receipt: planned.receipt,
-              last4: planned.last4,
-              totalCents: planned.totalCents,
+              receipt: charged.receipt ? chargedLine(charged.receipt) : planned.receipt,
+              last4: charged.receipt?.card_last4 ?? planned.last4,
+              totalCents: charged.receipt?.amount_cents ?? planned.totalCents,
             });
             dispatch({
               type: 'create-member',
@@ -1329,6 +1339,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
               familyId: created.familyId,
               kidId: created.kidId,
               membershipId: created.membershipId,
+              receipt: charged.receipt,
             });
             refreshLiveAfterEnroll();
             return true;
@@ -1466,8 +1477,10 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             type: 'complete-charge',
             status: 'paid',
             receipt: 'Card saved. Membership is active.',
-            last4: null,
-            totalCents: current.money.catalog.find((item) => item.id === current.money.signup.planId)?.priceCents ?? 0,
+            last4: attached.receipt?.card_last4 ?? null,
+            totalCents: attached.receipt?.amount_cents
+              ?? current.money.catalog.find((item) => item.id === current.money.signup.planId)?.priceCents
+              ?? 0,
           });
           dispatch({
             type: 'create-member',
@@ -1475,6 +1488,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             familyId: intent.family_id,
             kidId: intent.kid_id ?? null,
             membershipId: intent.membership_id,
+            receipt: attached.receipt,
           });
           if (!preview && auth.user) {
             void loadLiveOwner({
@@ -1496,6 +1510,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         dispatch({ type: 'signup-patch', patch: { status: 'failed', error: message } });
       },
       closeBookPrompt: () => dispatch({ type: 'close-book-prompt' }),
+      closePaymentConfirmation: (next?: 'book') => dispatch({ type: 'close-payment-confirmation', next }),
       saveCoachHours: (coachId: string, start: string, end: string) => {
         const locationId = state.locationId;
         if (preview) {

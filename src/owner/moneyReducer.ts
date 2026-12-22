@@ -1,5 +1,6 @@
+import { receiptCardLabel, receiptDate, type EnrollmentReceipt } from './enrollReceipt';
 import { initials } from './format';
-import { blankSignup, findPromo, isE2eLabel, signupFullName, splitPersonName } from './money';
+import { blankSignup, findPromo, isE2eLabel, moneyExact, signupFullName, splitPersonName } from './money';
 import type {
   CheckoutDraft,
   DeskTask,
@@ -26,8 +27,9 @@ export type MoneyAction =
   | { type: 'resume-draft'; id: string }
   | { type: 'signup-patch'; patch: Partial<SignupForm> }
   | { type: 'signup-reset'; customerMode?: 'new' | 'existing'; keepPlan?: boolean }
-  | { type: 'create-member'; memberId: string; familyId?: string | null; kidId?: string | null; membershipId?: string | null }
+  | { type: 'create-member'; memberId: string; familyId?: string | null; kidId?: string | null; membershipId?: string | null; receipt?: EnrollmentReceipt | null }
   | { type: 'close-book-prompt' }
+  | { type: 'close-payment-confirmation'; next?: 'book' }
   | { type: 'purge-e2e' };
 
 function clone<T>(value: T): T {
@@ -183,6 +185,7 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
           error: null,
           memberId: null,
           bookOpen: false,
+          confirmation: null,
           enrollmentRequestId: null,
           enrollmentMembershipId: null,
           enrollmentFamilyId: null,
@@ -219,6 +222,7 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
           next.enrollmentFamilyId = null;
           next.enrollmentKidId = null;
         }
+        if (action.patch.status && action.patch.status !== 'created') next.confirmation = null;
         money.signup = next;
       });
     case 'signup-reset':
@@ -269,13 +273,28 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
         visits: [],
         purchases: [],
       };
+      const receipt = action.receipt ?? null;
+      if (receipt) {
+        member.autoRenews = receipt.plan_type === 'eft';
+        member.cardLabel = receiptCardLabel(receipt);
+        member.lifetimeCents = receipt.amount_cents;
+        member.purchases = [{
+          id: receipt.payment_event_id,
+          title: receipt.plan_name,
+          when: receiptDate(receipt.paid_at),
+          amount: moneyExact(receipt.amount_cents),
+          reference: receipt.receipt_id,
+        }];
+      }
       next.members = [member, ...next.members.filter((row) => row.id !== member.id)];
       const book = next.money.books.find((row) => row.locationId === next.locationId);
       if (book) book.newMembers += 1;
       next.money.signup.status = 'created';
       next.money.signup.error = null;
       next.money.signup.memberId = member.id;
-      next.money.signup.bookOpen = true;
+      // A charged card shows its confirmation first; booking is its next step.
+      next.money.signup.bookOpen = !receipt;
+      next.money.signup.confirmation = receipt ? { ...receipt, memberName: member.name } : null;
       next.money.signup.enrollmentRequestId = null;
       next.money.signup.enrollmentMembershipId = null;
       next.money.signup.enrollmentFamilyId = null;
@@ -286,6 +305,11 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
       return withMoney(state, (money) => {
         money.signup.bookOpen = false;
       });
+    case 'close-payment-confirmation':
+      return withMoney(state, (money) => {
+        money.signup.confirmation = null;
+        if (action.next === 'book') money.signup.bookOpen = true;
+      });
     case 'purge-e2e': {
       const next = clone(state);
       next.members = next.members.filter((member) => !isE2eLabel(member.name) && !isE2eLabel(member.id));
@@ -294,6 +318,7 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
       if (next.money.signup.memberId && isE2eLabel(next.money.signup.memberId)) {
         next.money.signup.memberId = null;
         next.money.signup.bookOpen = false;
+        next.money.signup.confirmation = null;
       }
       return next;
     }
