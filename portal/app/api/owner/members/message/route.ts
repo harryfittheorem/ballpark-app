@@ -47,8 +47,11 @@ function clientErr(status: number, message: string) {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function handlePost(req: Request, hold: IdempotencyHold) {
-  const supabase = await createClient();
-  const { data: { session } } = await supabase.auth.getSession();
+  const phone = req.headers.get('authorization') != null
+    ? await (await import('@/lib/phoneStaff')).phoneStaff(req)
+    : null;
+  const supabase = phone?.client ?? await createClient();
+  const session = phone ? phone.session : (await supabase.auth.getSession()).data.session;
   if (!session) return clientErr(401, 'Unauthorized');
 
   const role = readAppRole(session);

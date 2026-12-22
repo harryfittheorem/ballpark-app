@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireOwnerContext } from '@/lib/ownerAccess';
+import { hasAuthorizationHeader, requireOwnerAdmin } from '@/lib/mobileStaffAuth';
 import { calculatePauseSchedule, parseIsoDate } from '@/lib/owner/membershipLifecycle';
 import { checkPauseRequest, pauseStripeCollection, pauseToday, pauseUpdate, PauseRuleError } from '@/lib/owner/membershipPause';
 
@@ -14,7 +15,16 @@ type PauseBody = {
 
 export async function POST(req: NextRequest) {
   try {
-    const { tenantId, user } = await requireOwnerContext();
+    let tenantId: string;
+    let user: { id: string; email?: string };
+    if (hasAuthorizationHeader(req)) {
+      const auth = await requireOwnerAdmin(req);
+      if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+      tenantId = auth.tenantId;
+      user = auth.session.user;
+    } else {
+      ({ tenantId, user } = await requireOwnerContext());
+    }
     const userId = user.id;
     const body = await req.json() as PauseBody;
     const { membershipId, pauseStartDate, pauseMonths, expectedResumeDate, reason } = body;

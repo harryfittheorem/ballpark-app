@@ -361,8 +361,9 @@ test('Past-due membership status is preserved and surfaced on Member Profile and
 
   const profileSource = fs.readFileSync(path.join(repo, 'src/screens/Owner/MemberProfileScreen.tsx'), 'utf8');
   assert.match(profileSource, /testID="profile-status-badge"/);
-  assert.match(profileSource, /member\.status === 'payment_overdue'\s*\?\s*'Past due'/);
-  assert.match(profileSource, /styles\.pastDue/);
+  assert.match(profileSource, /resolveMemberStatusBadge\(effectiveDetail, member\.status\)/);
+  const badgeSource = fs.readFileSync(path.join(repo, 'src/owner/memberDetail.ts'), 'utf8');
+  assert.match(badgeSource, /raw === 'payment_overdue'\) return \{ label: 'Payment Overdue', tone: 'danger' \}/);
 
   const bookSheetSource = fs.readFileSync(path.join(repo, 'src/screens/Owner/BookSessionSheet.tsx'), 'utf8');
   assert.match(bookSheetSource, /const isPastDue = member\?\.status === 'payment_overdue'/);

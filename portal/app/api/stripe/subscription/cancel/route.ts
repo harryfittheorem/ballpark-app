@@ -16,6 +16,7 @@ import { agentTarget } from '@/lib/agent/requestScope';
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { enrollmentAuth } from '@/lib/enrollmentAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { parseIsoDate } from '@/lib/owner/membershipLifecycle';
 
@@ -27,8 +28,14 @@ function clientErr(status: number, message: string) {
 }
 
 export async function POST(req: NextRequest) {
-  const supabase = await createClient();
-  const { data: { session } } = await supabase.auth.getSession();
+  let supabase;
+  let session;
+  if (req.headers.get('authorization') != null) {
+    ({ supabase, session } = await enrollmentAuth(req));
+  } else {
+    supabase = await createClient();
+    ({ data: { session } } = await supabase.auth.getSession());
+  }
 
   if (!session) return clientErr(401, 'Unauthorized');
 

@@ -26,7 +26,20 @@ import {
   type AppMessageRow,
 } from './snapshot';
 import { waitlistLoadError } from './waitlistCopy';
-import type { AnnouncementDraft, AttentionItem, ChecklistItem, MemberProfile, MessageThread, OwnerState, TodaySnapshot } from './types';
+import type {
+  AnnouncementDraft,
+  AttentionItem,
+  ChecklistItem,
+  MemberDetailData,
+  MemberMeasurement,
+  MemberProfile,
+  MembershipPlanOption,
+  MessageThread,
+  OwnerState,
+  TimelineEvent,
+  TodaySnapshot,
+  MemberRecord,
+} from './types';
 
 const db = supabase as unknown as SupabaseClient;
 
@@ -976,5 +989,207 @@ export async function liveSaveCoachHours(input: {
       ? 'Weekly hours are saved through the front desk. The portal link is not set, so nothing was written.'
       : result.message);
   }
+}
+
+export async function liveFetchMemberProfile(
+  locationId: string,
+  memberId: string,
+  options: { membershipId?: string | null; paymentsPage?: number; sessionsPage?: number } = {},
+): Promise<
+  | { ok: true; timeline: TimelineEvent[] | null; detail: MemberDetailData | null; record: MemberRecord | null }
+  | { ok: false; error: string }
+> {
+  const query = new URLSearchParams({ location_id: locationId, id: memberId });
+  if (options.membershipId) query.set('membership_id', options.membershipId);
+  if (options.paymentsPage && options.paymentsPage > 1) query.set('payments_page', String(options.paymentsPage));
+  if (options.sessionsPage && options.sessionsPage > 1) query.set('sessions_page', String(options.sessionsPage));
+  const result = await portalSend('GET', `/api/owner/people/profile?${query.toString()}`, undefined, 30_000);
+  if (!result.ok || !result.json?.profile || typeof result.json.profile !== 'object') {
+    return { ok: false, error: result.message };
+  }
+  const profile = result.json.profile as {
+    timeline?: TimelineEvent[];
+    detail?: MemberDetailData | null;
+    record?: MemberRecord | null;
+  };
+  return {
+    ok: true,
+    timeline: Array.isArray(profile.timeline) ? profile.timeline : null,
+    detail: profile.detail ?? null,
+    record: profile.record ?? null,
+  };
+}
+
+/** One portal call for a member-page control; the portal's own refusal text is passed through. */
+export async function liveMemberAction(
+  method: 'POST' | 'PATCH',
+  path: string,
+  body: Record<string, unknown>,
+): Promise<{ ok: true; json: Record<string, unknown> } | { ok: false; error: string }> {
+  const result = await portalSend(method, path, body, 25_000);
+  if (!result.ok) {
+    const promoReason: Record<string, string> = {
+      INVALID: 'That code does not exist or is inactive.',
+      EXPIRED: 'That code has expired.',
+      EXHAUSTED: 'That code has been fully used.',
+      PLAN_MISMATCH: 'That code does not apply to this plan.',
+      FORBIDDEN: 'You cannot use promo codes.',
+    };
+    const code = typeof result.json?.error_code === 'string' ? promoReason[result.json.error_code] : undefined;
+    const detail = code ?? (typeof result.json?.message === 'string' ? result.json.message : null);
+    return { ok: false, error: detail ?? result.message };
+  }
+  return { ok: true, json: result.json ?? {} };
+}
+
+export async function liveFetchMembershipPlans(): Promise<MembershipPlanOption[]> {
+  const result = await portalSend('GET', '/api/owner/membership-plans');
+  if (!result.ok) return [];
+  const raw = result.json as unknown;
+  if (Array.isArray(raw)) return raw as MembershipPlanOption[];
+  return [];
+}
+
+export async function liveUpdateMembership(
+  membershipId: string,
+  payload: {
+    kid_first_name?: string;
+    kid_last_name?: string | null;
+    parent_first_name?: string;
+    parent_last_name?: string | null;
+    parent_email?: string;
+    parent_phone?: string | null;
+    plan_name?: string;
+    birthday?: string | null;
+    sport_type?: string | null;
+    age_group?: string | null;
+  },
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const result = await portalSend('PATCH', `/api/owner/memberships/${encodeURIComponent(membershipId)}/update`, payload);
+  if (!result.ok) return { ok: false, error: result.message };
+  return { ok: true };
+}
+
+export async function liveActivateMembership(
+  membershipId: string,
+  options?: { promoCode?: string; linkOnly?: boolean },
+): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+  const body: Record<string, unknown> = {
+    membership_id: membershipId,
+    ...(options?.linkOnly ? { link_only: true } : {}),
+    ...(options?.promoCode?.trim() ? { promo_code: options.promoCode.trim().toUpperCase() } : {}),
+    idempotencyKey: `${options?.linkOnly ? 'link' : 'activate'}:${membershipId}:${options?.promoCode?.trim().toUpperCase() || 'none'}`,
+  };
+  const result = await portalSend('POST', '/api/memberships/activate', body, 30_000);
+  if (!result.ok) return { ok: false, error: result.message };
+  return {
+    ok: true,
+    message: result.json?.stripe_skipped
+      ? 'Membership activated.'
+      : options?.linkOnly
+        ? 'Stripe billing linked and active.'
+        : 'Membership activated and billing started.',
+  };
+}
+
+export async function liveRenewMembership(
+  membershipId: string,
+  payload: {
+    duration_months?: number;
+    new_end_date?: string;
+    add_sessions?: number;
+    payment_amount_cents?: number;
+    payment_method?: 'cash' | 'card' | 'eft';
+    note?: string;
+  },
+): Promise<{ ok: true; newEndDate?: string } | { ok: false; error: string }> {
+  const result = await portalSend('POST', `/api/owner/memberships/${encodeURIComponent(membershipId)}/renew`, payload);
+  if (!result.ok) return { ok: false, error: result.message };
+  return {
+    ok: true,
+    newEndDate: typeof result.json?.new_end_date === 'string' ? result.json.new_end_date : undefined,
+  };
+}
+
+export async function liveCancelMembership(
+  membershipId: string,
+  payload: { cancel_date?: string; immediate: boolean },
+): Promise<{ ok: true; cancelledImmediately: boolean; cancelEffectiveAt?: string | null } | { ok: false; error: string }> {
+  const result = await portalSend('POST', '/api/stripe/subscription/cancel', {
+    membership_id: membershipId,
+    ...payload,
+  }, 25_000);
+  if (!result.ok) return { ok: false, error: result.message };
+  return {
+    ok: true,
+    cancelledImmediately: Boolean(result.json?.cancelled_immediately || payload.immediate),
+    cancelEffectiveAt: (result.json?.cancel_effective_at as string | null) ?? (result.json?.cancel_at as string | null) ?? null,
+  };
+}
+
+export async function liveReinstateMembership(
+  membershipId: string,
+  note?: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const result = await portalSend('POST', `/api/owner/memberships/${encodeURIComponent(membershipId)}/reinstate`, {
+    ...(note?.trim() ? { note: note.trim() } : {}),
+  }, 25_000);
+  if (!result.ok) return { ok: false, error: result.message };
+  return { ok: true };
+}
+
+export async function livePauseMembership(payload: {
+  membershipId: string;
+  pauseStartDate: string;
+  pauseMonths: number;
+  expectedResumeDate: string;
+  reason: string;
+}): Promise<{ ok: true; scheduled: boolean } | { ok: false; error: string }> {
+  const result = await portalSend('POST', '/api/owner/memberships/pause', payload, 25_000);
+  if (!result.ok) return { ok: false, error: result.message };
+  return { ok: true, scheduled: Boolean(result.json?.scheduled) };
+}
+
+export async function liveResumeMembership(
+  membershipId: string,
+): Promise<{ ok: true; cancelledScheduledPause: boolean } | { ok: false; error: string }> {
+  const result = await portalSend('POST', '/api/memberships/resume', { membership_id: membershipId }, 25_000);
+  if (!result.ok) return { ok: false, error: result.message };
+  return { ok: true, cancelledScheduledPause: Boolean(result.json?.cancelled_scheduled_pause) };
+}
+
+export async function liveRetryMembershipPayment(
+  membershipId: string,
+): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+  const result = await portalSend('POST', `/api/owner/memberships/${encodeURIComponent(membershipId)}/retry-payment`, {}, 25_000);
+  if (!result.ok) {
+    const detailMsg = typeof result.json?.message === 'string' && result.json.message.trim()
+      ? result.json.message.trim()
+      : result.message;
+    return { ok: false, error: detailMsg };
+  }
+  const msg = typeof result.json?.message === 'string' && result.json.message.trim()
+    ? result.json.message.trim()
+    : 'Payment retry succeeded.';
+  return { ok: true, message: msg };
+}
+
+export async function liveLogReEval(
+  kidId: string,
+  payload: {
+    recorded_on: string;
+    average_ev: number;
+    peak_ev: number;
+    unit: 'mph' | 'km/h';
+    source: 'manual';
+    max_distance_ft: number | null;
+    notes: string | null;
+  },
+): Promise<{ ok: true; measurement: MemberMeasurement } | { ok: false; error: string }> {
+  const result = await portalSend('POST', `/api/owner/players/${encodeURIComponent(kidId)}/reeval`, payload);
+  if (!result.ok || !result.json?.measurement) {
+    return { ok: false, error: result.message };
+  }
+  return { ok: true, measurement: result.json.measurement as MemberMeasurement };
 }
 

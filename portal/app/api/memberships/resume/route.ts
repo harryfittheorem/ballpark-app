@@ -14,6 +14,7 @@ import { agentTarget } from '@/lib/agent/requestScope';
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
+import { authenticateStaffRequest, hasAuthorizationHeader } from '@/lib/mobileStaffAuth';
 import { getRequestAuth } from '@/lib/supabase/requestAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -27,9 +28,16 @@ function clientErr(status: number, message: string) {
 }
 
 export async function POST(req: NextRequest) {
-  // getUser() verifies the access token with Supabase Auth, so the role and
+  // Both paths verify the access token with Supabase Auth, so the role and
   // tenant claims read from that same token below are trustworthy.
-  const { user, session } = await getRequestAuth();
+  let user;
+  let session;
+  if (hasAuthorizationHeader(req)) {
+    session = await authenticateStaffRequest(req);
+    user = session?.user ?? null;
+  } else {
+    ({ user, session } = await getRequestAuth());
+  }
   if (!user || !session || session.user?.id !== user.id) return clientErr(401, 'Unauthorized');
 
   const role = readAppRole(session);

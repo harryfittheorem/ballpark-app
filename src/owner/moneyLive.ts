@@ -458,7 +458,7 @@ async function readPhoneReviews(locationId: string | undefined): Promise<MoneyDe
   };
 }
 
-function resolvePortalBaseUrl(): string {
+export function portalBaseUrl(): string {
   if (typeof window !== 'undefined' && window.location?.port === '8080') {
     const host = window.location.hostname;
     if (host === 'localhost' || host === '127.0.0.1') {
@@ -478,7 +478,7 @@ export async function portalSend(
   body?: unknown,
   timeoutMs: number = PORTAL_SEND_TIMEOUT_MS,
 ): Promise<{ ok: boolean; status: number; message: string; json: Record<string, unknown> | null }> {
-  const base = resolvePortalBaseUrl();
+  const base = portalBaseUrl();
   if (!base) {
     return { ok: false, status: 0, message: 'The front desk portal link is not set on this phone.', json: null };
   }
@@ -525,7 +525,7 @@ export async function portalSend(
 }
 
 export async function portalPost(path: string, body: unknown): Promise<{ ok: boolean; message: string }> {
-  const base = resolvePortalBaseUrl();
+  const base = portalBaseUrl();
   if (!base) {
     return { ok: false, message: 'This phone can prepare the sale. The front desk portal link is not set, so nothing was charged.' };
   }

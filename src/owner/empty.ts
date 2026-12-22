@@ -45,6 +45,7 @@ export function createEmptyOwnerState(): OwnerState {
     members: [],
     threads: [],
     announcements: [],
+    callRecaps: [],
     money: createEmptyMoney(),
     nowIso: null,
   };

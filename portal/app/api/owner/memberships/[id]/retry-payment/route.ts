@@ -104,12 +104,20 @@ export async function POST(
 
   const ceiling = req.headers.get(AGENT_CEILING_HEADER);
   if (!stripeAccountId || loc?.stripe_onboarding_status !== 'connected') return err(422, `${loc?.name || 'This location'} is not connected to Stripe. Nothing was charged.`);
-  const list = await stripeGet(`invoices?subscription=${encodeURIComponent(subId)}&status=open&limit=1`, stripeKey, stripeAccountId);
+  // Destination-charge subscriptions live on the platform account; older direct
+  // ones live on the location's. Same order as stripe-cancel-subscription.
+  const listPath = `invoices?subscription=${encodeURIComponent(subId)}&status=open&limit=1`;
+  let invoiceAccount: string | null = null;
+  let list = await stripeGet(listPath, stripeKey, invoiceAccount);
+  if (!list.ok && (list.data.error as { code?: string } | undefined)?.code === 'resource_missing') {
+    invoiceAccount = stripeAccountId;
+    list = await stripeGet(listPath, stripeKey, invoiceAccount);
+  }
   if (!list.ok || !Array.isArray(list.data.data)) return err(502, 'Could not verify outstanding invoices. Nothing was charged.');
   if (!list.data.data.length) return nothingDue();
   const invoiceId = list.data.data[0]?.id;
   if (typeof invoiceId !== 'string') return err(502, 'Invalid invoice response. Nothing was charged.');
-  const { ok, data } = await stripeGet(`invoices/${encodeURIComponent(invoiceId)}`, stripeKey, stripeAccountId);
+  const { ok, data } = await stripeGet(`invoices/${encodeURIComponent(invoiceId)}`, stripeKey, invoiceAccount);
   const amount = data.amount_remaining;
   const subscription = data.subscription ?? (data.parent as { subscription_details?: { subscription?: string } } | null)?.subscription_details?.subscription;
   if (!ok || data.id !== invoiceId || subscription !== subId || typeof amount !== 'number' || !Number.isSafeInteger(amount)) {
@@ -123,7 +131,7 @@ export async function POST(
     `invoices/${invoiceId}/pay`,
     {},
     stripeKey,
-    stripeAccountId,
+    invoiceAccount,
   );
 
   const syncActiveAfterPayment = async (invoicePayload: Record<string, unknown>) => {

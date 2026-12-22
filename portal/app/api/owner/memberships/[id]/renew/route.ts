@@ -28,6 +28,7 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
+import { hasAuthorizationHeader, requireOwnerAdmin } from '@/lib/mobileStaffAuth';
 import { getRequestAuth } from '@/lib/supabase/requestAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -55,19 +56,21 @@ export async function POST(
   const { id: membershipId } = await params;
   if (!membershipId) return clientErr(400, 'Missing membership id');
 
-  const { user, session } = await getRequestAuth();
-  if (!user || !session || session.user?.id !== user.id) {
-    return clientErr(401, 'Unauthorized');
-  }
-
-  const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'admin') {
-    return clientErr(403, 'Forbidden');
-  }
-
-  const tenantId = readTenantId(session);
-  if (!tenantId) {
-    return clientErr(403, 'No tenant in token — re-authenticate');
+  let user;
+  let tenantId;
+  if (hasAuthorizationHeader(req)) {
+    const auth = await requireOwnerAdmin(req);
+    if (!auth.ok) return clientErr(auth.status, auth.error);
+    user = auth.session.user;
+    tenantId = auth.tenantId;
+  } else {
+    const web = await getRequestAuth();
+    if (!web.user || !web.session || web.session.user?.id !== web.user.id) return clientErr(401, 'Unauthorized');
+    const role = readAppRole(web.session);
+    if (role !== 'owner' && role !== 'admin') return clientErr(403, 'Forbidden');
+    user = web.user;
+    tenantId = readTenantId(web.session);
+    if (!tenantId) return clientErr(403, 'No tenant in token — re-authenticate');
   }
 
   const body = (await req.json().catch(() => ({}))) as {

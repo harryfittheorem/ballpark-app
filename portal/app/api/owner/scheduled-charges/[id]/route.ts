@@ -141,8 +141,11 @@ export async function PATCH(
     return err(400, 'Invalid scheduled charge ID');
   }
 
-  const userClient = await createClient();
-  const { data: { session } } = await userClient.auth.getSession();
+  const phone = req.headers.get('authorization') != null
+    ? await (await import('@/lib/phoneStaff')).phoneStaff(req)
+    : null;
+  const userClient = phone?.client ?? await createClient();
+  const session = phone ? phone.session : (await userClient.auth.getSession()).data.session;
   if (!session) return err(401, 'Unauthorized');
 
   const role = readAppRole(session);

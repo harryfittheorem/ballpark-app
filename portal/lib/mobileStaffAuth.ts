@@ -42,6 +42,14 @@ export async function authenticateStaffRequest(req: Request, lookup: UserLookup 
   return error || !data.user ? null : session;
 }
 
+/**
+ * True only for requests that carry an Authorization header (the phone). Web
+ * and delegated-agent requests keep each route's own session handling.
+ */
+export function hasAuthorizationHeader(req: Request): boolean {
+  return req.headers?.get('authorization') != null;
+}
+
 export async function requireOwnerAdmin(req: Request, lookup?: UserLookup): Promise<StaffAuth> {
   const session = await authenticateStaffRequest(req, lookup);
   if (!session) return { ok: false, status: 401, error: 'Unauthorized' };

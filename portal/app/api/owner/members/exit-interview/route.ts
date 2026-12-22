@@ -6,7 +6,17 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export async function POST(req: NextRequest) {
   try {
-    const { user, tenantId } = await requireOwnerContext();
+    let tenantId: string;
+    let user: { id: string; email?: string };
+    if (req.headers.get('authorization') != null) {
+      const { requireOwnerAdmin } = await import('@/lib/mobileStaffAuth');
+      const auth = await requireOwnerAdmin(req);
+      if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+      tenantId = auth.tenantId;
+      user = auth.session.user;
+    } else {
+      ({ tenantId, user } = await requireOwnerContext());
+    }
     const staffEmail = user.email;
     let body: unknown;
     try {

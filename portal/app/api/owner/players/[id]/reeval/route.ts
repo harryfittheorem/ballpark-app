@@ -9,6 +9,7 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { authenticateStaffRequest, hasAuthorizationHeader } from '@/lib/mobileStaffAuth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 
@@ -28,8 +29,9 @@ export async function POST(
     return clientErr(400, 'Invalid player id');
   }
 
-  const userClient = await createClient();
-  const { data: { session } } = await userClient.auth.getSession();
+  const session = hasAuthorizationHeader(req)
+    ? await authenticateStaffRequest(req)
+    : (await (await createClient()).auth.getSession()).data.session;
   if (!session) return clientErr(401, 'Unauthorized');
 
   const role = readAppRole(session);

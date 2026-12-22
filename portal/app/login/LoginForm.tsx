@@ -36,6 +36,8 @@ function getRoleDestination(accessToken: string, userMeta: Record<string, unknow
 
 /** Only the agent-connection consent page may be a post-login return path. */
 export function safeReturnPath(value: string | undefined): string | null {
+  // The phone app's "Complete Enrollment" button: exactly one enrollment, nothing else.
+  if (value && /^\/owner\/enroll\?resume=[0-9a-f-]{36}$/i.test(value)) return value;
   if (!value || !value.startsWith("/oauth/authorize?") || value.includes("//") || value.includes("\\")) return null;
   return value;
 }

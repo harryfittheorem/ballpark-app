@@ -186,8 +186,11 @@ export async function POST(
   const { id: membershipId } = await params;
   if (!membershipId) return clientErr(400, 'Missing membership id');
 
-  const userClient = await createClient();
-  const { data: { session } } = await userClient.auth.getSession();
+  const phone = req.headers.get('authorization') != null
+    ? await (await import('@/lib/phoneStaff')).phoneStaff(req)
+    : null;
+  const userClient = phone?.client ?? await createClient();
+  const session = phone ? phone.session : (await userClient.auth.getSession()).data.session;
   if (!session) return clientErr(401, 'Unauthorized');
 
   const role = readAppRole(session);

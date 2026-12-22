@@ -28,8 +28,11 @@ function err(status: number, message: string) {
 }
 
 export async function POST(req: NextRequest) {
-  const supabase = await createClient();
-  const { data: { session } } = await supabase.auth.getSession();
+  const phone = req.headers.get('authorization') != null
+    ? await (await import('@/lib/phoneStaff')).phoneStaff(req)
+    : null;
+  const supabase = phone?.client ?? await createClient();
+  const session = phone ? phone.session : (await supabase.auth.getSession()).data.session;
   if (!session) return err(401, 'Unauthorized');
   const role = readAppRole(session);
   if (role !== 'admin' && role !== 'owner' && !agentTarget(session?.user?.id)) return err(403, 'Forbidden');

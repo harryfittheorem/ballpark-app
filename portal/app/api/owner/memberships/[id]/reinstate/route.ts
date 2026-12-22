@@ -67,14 +67,23 @@ export async function POST(
 ) {
   const { id: membershipId } = await params;
 
-  const { user, session } = await getRequestAuth();
-  if (!user || !session || session.user?.id !== user.id) return err(401, 'Unauthorized');
-
-  const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'admin') return err(403, 'Forbidden');
-
-  const tenantId = readTenantId(session);
-  if (!tenantId) return err(401, 'No tenant in session');
+  let user;
+  let tenantId;
+  if (req.headers.get('authorization') != null) {
+    const { requireOwnerAdmin } = await import('@/lib/mobileStaffAuth');
+    const auth = await requireOwnerAdmin(req);
+    if (!auth.ok) return err(auth.status, auth.error);
+    user = auth.session.user;
+    tenantId = auth.tenantId;
+  } else {
+    const web = await getRequestAuth();
+    if (!web.user || !web.session || web.session.user?.id !== web.user.id) return err(401, 'Unauthorized');
+    const role = readAppRole(web.session);
+    if (role !== 'owner' && role !== 'admin') return err(403, 'Forbidden');
+    user = web.user;
+    tenantId = readTenantId(web.session);
+    if (!tenantId) return err(401, 'No tenant in session');
+  }
 
   const body = (await req.json().catch(() => ({}))) as { note?: string };
   const noteText = typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null;
@@ -87,7 +96,7 @@ export async function POST(
       id, tenant_id, family_id, kid_id, plan_name, plan_type, status,
       amount_cents, stripe_price_id, sessions_remaining, expires_at,
       stripe_subscription_id, staff_enrollment_request_id,
-      families!inner(stripe_connected_customer_id, primary_location_id)
+      families!inner(stripe_connected_customer_id, stripe_customer_id, primary_location_id)
     `)
     .eq('id', membershipId)
     .eq('tenant_id', tenantId)
@@ -159,6 +168,7 @@ export async function POST(
   // ── EFT subscription reinstatement ─────────────────────────────────────────
   const fam = mem.families as unknown as {
     stripe_connected_customer_id: string | null;
+    stripe_customer_id?: string | null;
     primary_location_id: string | null;
   };
 
@@ -205,7 +215,16 @@ export async function POST(
     });
   }
 
-  if (!fam.stripe_connected_customer_id) {
+  // Destination-charge subscriptions (how activation creates them) live on the
+  // platform account with the platform customer; older direct ones live on the
+  // location's account. Decide from where the previous subscription actually is.
+  const existingSubId = mem.stripe_subscription_id as string | null;
+  const platform = Boolean(fam.stripe_customer_id) && (!existingSubId
+    || (await stripeRequest('GET', `subscriptions/${encodeURIComponent(existingSubId)}`, stripeKey, null)).ok);
+  const billingAccount = platform ? null : stripeAccountId;
+  const customerId = platform ? fam.stripe_customer_id! : fam.stripe_connected_customer_id;
+
+  if (!customerId) {
     return err(
       422,
       'No saved payment method. Ask the family to add a card before reinstating an EFT membership.',
@@ -220,13 +239,12 @@ export async function POST(
   // 1. If a Stripe subscription ID exists, check whether it is still active/trialing
   //    (e.g. scheduled cancel_at_period_end) and re-attach it cleanly without double billing.
   //    Never recover `canceled` or `incomplete_expired` subscriptions.
-  const existingSubId = mem.stripe_subscription_id as string | null;
   if (existingSubId) {
     const existingRes = await stripeRequest(
       'GET',
       `subscriptions/${encodeURIComponent(existingSubId)}`,
       stripeKey,
-      stripeAccountId,
+      billingAccount,
     );
     const existingStatus = existingRes.data.status as string | undefined;
     if (existingRes.ok && (existingStatus === 'active' || existingStatus === 'trialing')) {
@@ -237,7 +255,7 @@ export async function POST(
           'POST',
           `subscriptions/${encodeURIComponent(existingSubId)}`,
           stripeKey,
-          stripeAccountId,
+          billingAccount,
           { cancel_at_period_end: 'false', cancel_at: '' },
         );
         if (!clearRes.ok) {
@@ -270,9 +288,9 @@ export async function POST(
     // Verify customer has a saved card on the connected account
     const pmRes = await stripeRequest(
       'GET',
-      `customers/${encodeURIComponent(fam.stripe_connected_customer_id)}/payment_methods?type=card&limit=1`,
+      `customers/${encodeURIComponent(customerId)}/payment_methods?type=card&limit=1`,
       stripeKey,
-      stripeAccountId,
+      billingAccount,
     );
     if (!pmRes.ok || !Array.isArray(pmRes.data.data)) {
       const msg = (pmRes.data.error as { message?: string } | undefined)?.message ?? `Stripe error (${pmRes.status})`;
@@ -290,6 +308,11 @@ export async function POST(
 
     // Resolve or create a recurring monthly Stripe Price
     let priceId = (mem.stripe_price_id as string | null) ?? null;
+    // A later price change leaves the stored price behind; never restart at the old amount.
+    if (platform && priceId) {
+      const stored = await stripeRequest('GET', `prices/${encodeURIComponent(priceId)}`, stripeKey, billingAccount);
+      if (!stored.ok || stored.data.active !== true || stored.data.unit_amount !== amountCents) priceId = null;
+    }
     if (!priceId) {
       if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {
         return err(422, 'Membership has no valid monthly price configured for Stripe billing.');
@@ -298,7 +321,7 @@ export async function POST(
         'POST',
         'prices',
         stripeKey,
-        stripeAccountId,
+        billingAccount,
         {
           currency: 'usd',
           unit_amount: String(amountCents),
@@ -313,6 +336,17 @@ export async function POST(
       priceId = priceRes.data.id;
     }
 
+    // Same destination routing and fee that billing activation uses.
+    let destination: Record<string, string> = {};
+    if (platform) {
+      const fees = await import('@/lib/stripe/processingFees');
+      destination = {
+        on_behalf_of: stripeAccountId!,
+        'transfer_data[destination]': stripeAccountId!,
+        application_fee_percent: String(fees.getRecurringApplicationFeePercent(await fees.loadTenantProcessingFeeConfig(db, tenantId))),
+      };
+    }
+
     const reqIdemKey = req.headers.get('Idempotency-Key')?.trim();
     const idemKey = reqIdemKey || `reinstate-${membershipId}-${Date.now()}`;
 
@@ -320,9 +354,10 @@ export async function POST(
       'POST',
       'subscriptions',
       stripeKey,
-      stripeAccountId,
+      billingAccount,
       {
-        customer: fam.stripe_connected_customer_id,
+        customer: customerId,
+        ...destination,
         'items[0][price]': priceId,
         default_payment_method: defaultPaymentMethod,
         payment_behavior: 'error_if_incomplete',
@@ -353,7 +388,7 @@ export async function POST(
         'DELETE',
         `subscriptions/${encodeURIComponent(newSubId)}`,
         stripeKey,
-        stripeAccountId,
+        billingAccount,
       ).catch(() => {});
       return err(
         422,

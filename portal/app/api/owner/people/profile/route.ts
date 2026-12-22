@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
 
+import { deriveMemberStatus } from '@/lib/memberDirectoryUtils';
+import { loadPlayerRecord, membershipPanels } from '@/lib/owner/mobileMemberRecord';
+import { phoneStaff } from '@/lib/phoneStaff';
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
+import { getMemberDetail, type MemberDetail } from '@/lib/supabase/ownerQueries';
+import { getScopedPlayer } from '@/lib/supabase/playerProfile';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 
 export const runtime = 'nodejs';
@@ -29,9 +34,36 @@ function event(id: string, kind: TimelineKind, title: string, detail: string, is
   return { id, kind, title, detail, atLabel: whenLabel(iso), atMs: Number.isNaN(atMs) ? 0 : atMs };
 }
 
+function monthsAgo(joinedDate: string | null | undefined): number {
+  if (!joinedDate) return 0;
+  const parts = joinedDate.split(' ');
+  if (parts.length < 2) return 0;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const mon = months.indexOf(parts[0]);
+  const yr = parseInt(parts[1], 10);
+  if (mon < 0 || Number.isNaN(yr)) return 0;
+  const now = new Date();
+  return Math.max(1, (now.getFullYear() - yr) * 12 + (now.getMonth() - mon));
+}
+
+function computeReEvalSummary(measurements: MemberDetail['measurements']) {
+  const bestPeakEv = measurements.reduce<number | null>((best, m) => {
+    if (m.peakEv == null) return best;
+    const mph = m.unit === 'km/h' ? Math.round((m.peakEv / 1.60934) * 10) / 10 : m.peakEv;
+    return best == null || mph > best ? mph : best;
+  }, null);
+  const bestDistanceFt = measurements.reduce<number | null>((best, m) => {
+    if (m.avgDistanceFt == null) return best;
+    return best == null || m.avgDistanceFt > best ? m.avgDistanceFt : best;
+  }, null);
+  return { bestPeakEv, bestDistanceFt };
+}
+
 /**
- * GET /api/owner/people/profile?location_id=&id=
- * One athlete or lead profile with a combined timeline. HitTrax is not used.
+ * GET /api/owner/people/profile?location_id=&id=&membership_id=&payments_page=&sessions_page=
+ * One athlete or lead profile with a combined timeline and, for members,
+ * full web-parity detail (status, subscription lifecycle, payment history,
+ * KPIs, and re-evaluations).
  */
 export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
   const auth = await requireOwnerAdmin(req, lookup);
@@ -74,20 +106,57 @@ export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
     });
   }
 
-  const kid = await service.from('kids').select('id, family_id, first_name, last_name').eq('id', id).maybeSingle();
+  const kid = await service
+    .from('kids')
+    .select('id, family_id, first_name, last_name, age_group, points_balance, birthday, sport_type')
+    .eq('id', id)
+    .maybeSingle();
   if (!kid.data) return NextResponse.json({ error: 'That member is not on this location’s list.' }, { status: 404 });
-  const family = await service.from('families').select('id, tenant_id, primary_location_id, parent_first_name, parent_last_name, parent_phone, parent_email').eq('id', kid.data.family_id).maybeSingle();
+  const family = await service
+    .from('families')
+    .select('id, tenant_id, primary_location_id, parent_first_name, parent_last_name, parent_phone, parent_email, card_brand, card_last4, card_exp_month, card_exp_year')
+    .eq('id', kid.data.family_id)
+    .maybeSingle();
   if (!family.data || family.data.tenant_id !== auth.tenantId || family.data.primary_location_id !== locationId) {
     return NextResponse.json({ error: 'That member is not on this location’s list.' }, { status: 404 });
   }
 
-  const [bookings, payments, assignments, messages, threads] = await Promise.all([
+  const [bookings, payments, assignments, messages, threads, player] = await Promise.all([
     service.from('bookings').select('id, scheduled_start, status, coach_id').eq('kid_id', kid.data.id).order('scheduled_start', { ascending: false }).limit(30),
     service.from('payment_events').select('id, amount_cents, created_at, status').eq('family_id', family.data.id).order('created_at', { ascending: false }).limit(30),
     service.from('assignments').select('id, title, status, feedback, created_at, submitted_video_url, drill_video_id').eq('kid_id', kid.data.id).order('created_at', { ascending: false }).limit(30),
     service.from('coach_messages').select('id, message_text, created_at, sender_display').eq('recipient_kid_id', kid.data.id).order('created_at', { ascending: false }).limit(30),
     service.from('crm_threads').select('id').eq('tenant_id', auth.tenantId).eq('location_id', locationId).eq('family_id', family.data.id).limit(5),
+    getScopedPlayer(service, auth.tenantId, kid.data.id),
   ]);
+  if (!player) return NextResponse.json({ error: 'That member is not on this location’s list.' }, { status: 404 });
+
+  const requestedId = url.searchParams.get('membership_id');
+  const selected = requestedId
+    ? player.memberships.find((row) => row.id === requestedId)
+    : player.memberships.find((row) => row.status !== 'cancelled') ?? player.memberships[0];
+  if (requestedId && !selected) return NextResponse.json({ error: 'That membership is not on this player.' }, { status: 404 });
+
+  const page = (name: string) => {
+    const value = Number(url.searchParams.get(name) ?? 1);
+    return Number.isSafeInteger(value) && value > 0 && value <= 100000 ? value : 1;
+  };
+  let webDetail: MemberDetail | null = null;
+  let record;
+  try {
+    const { client } = await phoneStaff(req);
+    [webDetail, record] = await Promise.all([
+      selected ? getMemberDetail(service, auth.tenantId, selected.id, true) : Promise.resolve(null),
+      loadPlayerRecord({
+        db: service, userClient: client, tenantId: auth.tenantId, player,
+        paymentsPage: page('payments_page'), sessionsPage: page('sessions_page'),
+      }),
+    ]);
+    if (selected && !webDetail) throw new Error('Membership detail was empty.');
+  } catch (err) {
+    console.error('[owner/people/profile] member record error:', err instanceof Error ? err.message : String(err));
+    return NextResponse.json({ error: 'Unable to load this member. Please retry.' }, { status: 500 });
+  }
 
   for (const row of bookings.data ?? []) {
     timeline.push(event(row.id, 'visit', 'Visit', row.status, row.scheduled_start));
@@ -116,6 +185,102 @@ export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
   }
 
   timeline.sort((a, b) => b.atMs - a.atMs);
+
+  let detailPayload: Record<string, unknown> | null = null;
+  if (webDetail) {
+    const paymentHistory = webDetail.paymentHistory ?? webDetail.recentPayments;
+    const rawStatus = webDetail.rawStatus ?? webDetail.status;
+    const derivedStatus = deriveMemberStatus({
+      status: webDetail.status,
+      mrr: webDetail.mrr,
+      engagementScore: webDetail.engagementScore,
+      churnRisk: webDetail.churnRisk,
+    });
+    const pauseScheduled = Boolean(
+      webDetail.pauseStart && (rawStatus === 'active' || webDetail.status === 'active' || webDetail.status === 'at-risk'),
+    );
+    const latestPayment = paymentHistory[0] ?? null;
+    const latestFailed = paymentHistory.find((p) => p.status === 'failed') ?? null;
+    const hasDeclinedPayment =
+      rawStatus === 'payment_overdue'
+      || webDetail.subscriptionStatus === 'payment_overdue'
+      || (rawStatus !== 'cancelled' && latestPayment?.status === 'failed');
+    const { bestPeakEv, bestDistanceFt } = computeReEvalSummary(webDetail.measurements);
+
+    detailPayload = {
+      membershipId: webDetail.id,
+      kidId: webDetail.kidId,
+      familyId: webDetail.familyId,
+      kidFirstName: webDetail.kidFirstName ?? kid.data.first_name ?? '',
+      kidLastName: webDetail.kidLastName ?? kid.data.last_name ?? null,
+      parentFirstName: webDetail.parentFirstName,
+      parentLastName: webDetail.parentLastName,
+      parentEmail: webDetail.parentEmail,
+      parentPhone: webDetail.parentPhone,
+      birthday: webDetail.birthday,
+      sportType: webDetail.sportType,
+      ageGroup: webDetail.age === '—' ? null : webDetail.age,
+      pointsBalance: webDetail.pointsBalance,
+      waiverStatus: record.waiverStatus,
+      waiverSignedAt: record.waiverSignedAt,
+      ...membershipPanels(webDetail),
+      rawStatus,
+      status: webDetail.status,
+      derivedStatus,
+      subscriptionStatus: webDetail.subscriptionStatus,
+      stripeSubscriptionId: webDetail.stripeSubscriptionId,
+      program: webDetail.program,
+      planType: webDetail.planType,
+      mrr: webDetail.mrr,
+      lifetime: webDetail.lifetime,
+      joinedDate: webDetail.joinedDate,
+      tenureMonths: monthsAgo(webDetail.joinedDate),
+      nextCharge: webDetail.nextCharge,
+      nextBillingAt: webDetail.nextBillingAt,
+      expiresAt: webDetail.expiresAt ?? null,
+      sessionsRemaining: webDetail.sessionsRemaining,
+      sessionsTotal: webDetail.sessionsTotal,
+      weeklySessionsUsed: webDetail.weeklySessionsUsed,
+      weeklyTotal: webDetail.weeklyTotal,
+      weeklyPeriodStart: webDetail.weeklyPeriodStart,
+      pauseStart: webDetail.pauseStart,
+      pauseEnd: webDetail.pauseEnd,
+      pausedAt: webDetail.pausedAt,
+      pauseScheduled,
+      cancelAt: webDetail.cancelAt,
+      cancelRequestedAt: webDetail.cancelRequestedAt ?? null,
+      cancelEffectiveAt: webDetail.cancelEffectiveAt ?? null,
+      atRisk: webDetail.atRisk ?? false,
+      churnRisk: webDetail.churnRisk,
+      riskReason: webDetail.riskReason ?? null,
+      riskReasons: webDetail.riskReasons ?? [],
+      cardBrand: webDetail.cardBrand,
+      cardLast4: webDetail.cardLast4,
+      cardExpMonth: webDetail.cardExpMonth,
+      cardExpYear: webDetail.cardExpYear,
+      hasDeclinedPayment,
+      latestFailedPayment: latestFailed
+        ? {
+            id: latestFailed.id,
+            amount: latestFailed.amount,
+            date: latestFailed.date,
+            method: latestFailed.method,
+            errorCode: latestFailed.errorCode ?? null,
+          }
+        : null,
+      paymentHistory,
+      bookingCount: webDetail.bookingCount,
+      engagementScore: webDetail.engagementScore,
+      bestVeloMph: webDetail.bestVeloMph ?? null,
+      lastSession: webDetail.lastSession,
+      measurements: webDetail.measurements,
+      measurementCount: webDetail.measurementCount,
+      daysSinceLastMeasurement: webDetail.daysSinceLastMeasurement,
+      bestPeakEv,
+      bestDistanceFt,
+    };
+  }
+
   return NextResponse.json({
     ok: true,
     profile: {
@@ -128,6 +293,8 @@ export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
       phone: family.data.parent_phone,
       email: family.data.parent_email,
       timeline,
+      detail: detailPayload,
+      record,
     },
   });
 }

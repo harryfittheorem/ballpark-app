@@ -21,13 +21,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ familyId: string }> },
 ) {
-  const supabase = await createClient();
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const phone = req.headers.get('authorization') != null
+    ? await (await import('@/lib/phoneStaff')).phoneStaff(req)
+    : null;
+  const supabase = phone?.client ?? await createClient();
+  const session = phone ? phone.session : (await supabase.auth.getSession()).data.session;
 
   if (!session) {
     return NextResponse.json({ error: "Unauthenticated" }, { status: 401 });

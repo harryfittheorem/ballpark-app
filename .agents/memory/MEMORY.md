@@ -54,3 +54,5 @@
 - [CRM If/Else condition architecture](crm-if-else-conditions.md) — Condition steps use GHL Branches + Segments + None model; Tags (`Includes`/`Does not include`) first, future CRM metrics slot into the same system.
 - [CRM trigger column drift](crm-trigger-column-drift.md) — plpgsql resolves columns only at runtime; the crm-plpgsql check (rolled-back plpgsql_check) guards it.
 - [Scheduled membership pauses](membership-pause-scheduling.md) — future pause = active + pause_start; daily job starts it; resume cancels it; Chicago day; Edge fn needs manual deploy.
+- [Phone access to staff routes](mobile-staff-route-auth.md) — bearer is a separate branch; swapping the web auth helper breaks agent delegation and route tests
+- [Platform vs connected billing](platform-vs-connected-billing.md) — activated subs live on the platform account; platform invoice webhooks were rejected with billing safety on.

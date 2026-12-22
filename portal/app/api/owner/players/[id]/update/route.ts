@@ -31,8 +31,11 @@ export async function PATCH(
   const { id: kidId } = await params;
   if (!kidId || !/^[0-9a-f-]{36}$/i.test(kidId)) return clientErr(400, 'Invalid player id');
 
-  const userClient = await createClient();
-  const { data: { session } } = await userClient.auth.getSession();
+  const phone = req.headers.get('authorization') != null
+    ? await (await import('@/lib/phoneStaff')).phoneStaff(req)
+    : null;
+  const userClient = phone?.client ?? await createClient();
+  const session = phone ? phone.session : (await userClient.auth.getSession()).data.session;
   if (!session) return clientErr(401, 'Unauthorized');
 
   const role = readAppRole(session);

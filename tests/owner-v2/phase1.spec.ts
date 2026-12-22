@@ -236,7 +236,7 @@ test.describe('people', () => {
     await expect(page.getByTestId('profile-credits')).toHaveText('1 credit left');
     await expect(page.getByTestId('profile-timeline')).toBeVisible();
     await expect(page.getByTestId('visit-v1')).toBeVisible();
-    await expect(page.getByTestId('purchase-p1')).toBeVisible();
+    await expect(page.getByTestId('payment-p1')).toBeVisible();
     await page.getByTestId('profile-credit-plus').click();
     await page.getByTestId('profile-save-credit').click();
     await expect(page.getByTestId('profile-credits')).toHaveText('2 credits left');

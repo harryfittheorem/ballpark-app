@@ -1891,11 +1891,13 @@ export type RecentPaymentAdjustment = {
 export type RecentPaymentEvent = {
   id: string;
   date: string;
+  createdAt?: string;
   amount: number;
   status: 'paid' | 'failed' | 'refunded';
   method: string;
   plan?: string;
   reference?: string;
+  errorCode?: string | null;
   refundedAmount?: number;
   disputeState?: string | null;
   disputedAmount?: number;
@@ -1991,6 +1993,8 @@ export type MemberDetail = OwnerMember & {
   pointsBalance: number;
   timeline: TimelineEvent[];
   recentPayments: RecentPaymentEvent[];
+  paymentHistory?: RecentPaymentEvent[];
+  rawStatus?: string;
   stripeSubscriptionId: string | null;
   subscriptionStatus: 'active' | 'past_due' | 'payment_overdue' | 'cancelled' | 'paused' | 'none';
   nextBillingAt: string | null;
@@ -2046,6 +2050,37 @@ export type MemberDetail = OwnerMember & {
   homeworkTotal?: number;
   messageHistory?: MemberMessageRecord[];
 };
+
+function toPaymentEvent(
+  e: { id: string; amount_cents: number; payment_method: string | null; status: string; created_at: string; error_code?: string | null; stripe_payment_intent_id?: string | null },
+  adjSummary: Awaited<ReturnType<typeof getPaymentAdjustments>>['byPaymentId'] extends Map<string, infer V> ? V | undefined : never,
+  dateLabel: (iso: string) => string,
+  planName: string,
+): RecentPaymentEvent {
+  return {
+    id: e.id,
+    date: dateLabel(e.created_at),
+    createdAt: e.created_at,
+    amount: e.amount_cents / 100,
+    plan: planName,
+    reference: formatShortTxId(e.id, e.stripe_payment_intent_id ?? null),
+    status: e.status as 'paid' | 'failed' | 'refunded',
+    method: (e.payment_method ?? 'eft').toUpperCase(),
+    errorCode: e.error_code ?? null,
+    refundedAmount: adjSummary?.refundedDollars ?? 0,
+    disputeState: adjSummary?.disputeState ?? null,
+    disputedAmount: adjSummary?.disputedDollars ?? 0,
+    adjustments: (adjSummary?.items ?? []).map(item => ({
+      id: item.id,
+      kind: item.kind,
+      amount: item.amount,
+      state: item.state,
+      reason: item.reason,
+      date: dateLabel(item.updatedAt || item.createdAt),
+      createdAt: item.createdAt,
+    })),
+  };
+}
 
 export async function getMemberDetail(
   supabase: SupabaseClient,
@@ -2498,30 +2533,9 @@ export async function getMemberDetail(
     crmActivity: crmActivityRows,
   });
 
-  const recentPayments: RecentPaymentEvent[] = (paymentsRes.data ?? []).slice(0, 3).map(e => {
-    const adjSummary = memberAdjustments.byPaymentId.get(e.id as string);
-    return {
-      id: e.id,
-      date: dateLabel(e.created_at),
-      amount: e.amount_cents / 100,
-      plan: (mem.plan_name as string | null) ?? 'Membership',
-      reference: formatShortTxId(e.id as string, e.stripe_payment_intent_id as string | null),
-      status: e.status as 'paid' | 'failed' | 'refunded',
-      method: (e.payment_method ?? 'eft').toUpperCase(),
-      refundedAmount: adjSummary?.refundedDollars ?? 0,
-      disputeState: adjSummary?.disputeState ?? null,
-      disputedAmount: adjSummary?.disputedDollars ?? 0,
-      adjustments: (adjSummary?.items ?? []).map(item => ({
-        id: item.id,
-        kind: item.kind,
-        amount: item.amount,
-        state: item.state,
-        reason: item.reason,
-        date: dateLabel(item.updatedAt || item.createdAt),
-        createdAt: item.createdAt,
-      })),
-    };
-  });
+  const allPayments = (paymentsRes.data ?? []).map(e => toPaymentEvent(e, memberAdjustments.byPaymentId.get(e.id as string), dateLabel, (mem.plan_name as string | null) ?? 'Membership'));
+  const recentPayments: RecentPaymentEvent[] = allPayments.slice(0, 3);
+
 
   const now = Date.now();
   const lastBookingTs = lastBookingRes.data?.[0]?.scheduled_start ?? null;
@@ -2643,6 +2657,8 @@ export async function getMemberDetail(
     pointsBalance: kid.points_balance,
     timeline,
     recentPayments,
+    paymentHistory: allPayments,
+    rawStatus,
     stripeSubscriptionId,
     subscriptionStatus,
     nextBillingAt,

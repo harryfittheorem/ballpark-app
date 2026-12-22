@@ -112,7 +112,10 @@ test('Ask uses the portal assistant and holds writes until confirm', async () =>
   assert.match(askBar, /askPortalAssistant/);
   assert.doesNotMatch(askBar, /reviewAsk/);
   const route = fs.readFileSync(path.join(repo, 'portal/app/api/assistant/route.ts'), 'utf8');
-  assert.match(route, /assistantContextFromBearer/);
+  // The route resolves identity through requestContext, which handles the phone's bearer token.
+  assert.match(route, /requestContext\(request/);
+  const context = fs.readFileSync(path.join(repo, 'portal/lib/assistant/context.ts'), 'utf8');
+  assert.match(context, /if \(token\) return \{ \.\.\.\(await assistantContextFromBearer\(token/);
   assert.match(route, /holdWrites/);
   const preview = await askPortalAssistant({
     question: 'Who is Maya Chen?',
