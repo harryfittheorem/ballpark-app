@@ -10,6 +10,8 @@ import { channelReadiness } from './channel-readiness';
 
 type StoredConnection = { revision: number; info: ConnectionInfo; encrypted_credential: string };
 const scope = (tenant: string, location: string) => `crm:twilio:${tenant}:${location}`;
+/** Shown when valid credentials belong to a different account than the one this location is bound to. */
+export const ACCOUNT_SWITCH_BLOCKED = 'This location is still linked to a different Twilio account. Switching accounts needs a migration; ask engineering.';
 async function connectionLease(preview:boolean,location:string,lease:string,release=false) {
   if(preview) return localSQL(`SELECT crm_channel_connection_lease('${assertUUID(location)}','${assertUUID(lease)}',${release});`);
   const {createServiceClient}=await import('../supabase/serviceClient');
@@ -226,7 +228,7 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
           await log('succeeded');
           if (stored?.info.sender || stored?.info.sms_sender) {
             const old = JSON.parse(await openCredential(stored.encrypted_credential, scope(ctx.tenantId, location), ctx.preview));
-            if (old.account !== credentials.account) throw new Error('Reconnect the same account; changing a bound account requires a separately reviewed migration');
+            if (old.account !== credentials.account) throw new Error(ACCOUNT_SWITCH_BLOCKED);
           }
           await pauseBinding(ctx, location);
           await ensureNoUncertain(ctx, location);
@@ -341,12 +343,15 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
       }
       return Response.json(result, { headers: { 'Cache-Control': 'no-store','X-CRM-Reference':reference } });
     } catch (failure) {
-      const category=diagnosticCategory(failure);
-      await log(externalWrite?'unknown':'failed',category);
       // Never surface raw SQL, provider bodies, auth headers, tokens or ciphertext.
       const text = failure instanceof Error ? failure.message : 'Connection could not be saved';
+      // Twilio accepted the credentials but the location is bound to another account:
+      // a conflict, not an authorization failure, and the user needs the real reason.
+      const accountSwitch = text === ACCOUNT_SWITCH_BLOCKED;
+      const category=accountSwitch?'conflict':diagnosticCategory(failure);
+      await log(externalWrite?'unknown':'failed',category);
       const safe = /psql|Command failed|ERROR:|postgres|supabase/i.test(text) ? 'Connection setup could not be saved. Check release readiness; the pilot must remain paused.' : text;
-      const customerError=category==='authorization'?'Account access could not be verified. Check the account credentials and reconnect.':
+      const customerError=accountSwitch?ACCOUNT_SWITCH_BLOCKED:category==='authorization'?'Account access could not be verified. Check the account credentials and reconnect.':
         category==='conflict'?'The connection changed or the number is already in use. Refresh and review your selection.':
         category==='policy'?'Review number ownership, contact hours, consent and account restrictions before continuing.':
         category==='access'?'You do not have permission to manage this location’s channels.':

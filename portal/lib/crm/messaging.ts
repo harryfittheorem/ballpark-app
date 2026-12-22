@@ -59,6 +59,13 @@ export async function messagingRPC(ctx: CRMContext, location: string, channel: M
     ['PGRST202','42P01','42883'].includes(error.code)?'CHANNEL_RELEASE_REQUIRED':'CHANNEL_POLICY_CONFLICT');
   return data;
 }
+/** SMS routing points Twilio at this URL, so it must be public HTTPS (not localhost or plain http). */
+export function assertPublicSmsCallback(callback: string) {
+  let url: URL;
+  try { url = new URL(callback); } catch { url = new URL('http://invalid'); }
+  if (url.protocol !== 'https:' || ['localhost','127.0.0.1','0.0.0.0','[::1]'].includes(url.hostname))
+    throw new MessagingPolicyError('Texting setup must be done from the portal’s public HTTPS address (https://ih.fittcoaching.ai). Nothing was changed.');
+}
 async function savedTwilio(ctx: CRMContext, location: string) {
   const {data,error}=await (await client()).from('crm_channel_connections').select('revision,info').eq('tenant_id',ctx.tenantId).eq('location_id',location).maybeSingle();
   if(error || !data)throw new Error('Connect this location’s Twilio account first');
@@ -245,6 +252,8 @@ export function messagingHandlers(resolve:(request:Request)=>Promise<CRMContext>
             const callback=`${applicationOrigin(request)}/api/crm/messaging/callback?location_id=${location}`;
             args.callback_url=callback;
             if(action==='test'||action==='enable') {
+              // Before any provider write: Twilio can only reach a public HTTPS callback.
+              assertPublicSmsCallback(callback);
               if(body.confirm_dedicated!==true || body.confirm_sms_callback!==true || body.confirm_charges!==true ||
                 body.confirm_consent!==true || body.confirm_restrictions!==true)throw new Error('Approve dedicated sender, SMS callback, consent, restrictions and real charges');
               // Reject before any provider write if the form is malformed.
