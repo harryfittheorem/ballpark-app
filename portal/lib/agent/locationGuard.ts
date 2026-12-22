@@ -63,8 +63,8 @@ const idKey = (name: string) =>
           : name === 'scheduling_resource_save'
             ? 'resource_id'
             : 'id';
-export function forbidden(): never {
-  throw new AssistantAccessError(403, 'Your role or connection does not allow that.');
+export function forbidden(connection?: AssistantAccessError['connection']): never {
+  throw new AssistantAccessError(403, 'Your role or connection does not allow that.', undefined, connection);
 }
 export async function guard(
   ctx: AssistantContext,

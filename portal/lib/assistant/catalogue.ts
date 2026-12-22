@@ -122,8 +122,58 @@ export function featuresFor(ctx: AssistantContext): Feature[] {
   }));
 }
 
-/** Only links to pages in the person's own catalogue (or player profiles for owners) may be shown. */
+const ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+type Params = Record<string, (value: string, ctx: AssistantContext) => boolean>;
+const id = (value: string) => ID.test(value);
+const day = (value: string) => DAY.test(value) && Number.isFinite(Date.parse(`${value}T00:00:00Z`));
+const site = (value: string, ctx: AssistantContext) => !ctx.effectiveLocationIds || ctx.effectiveLocationIds.includes(value);
+const one = (...values: string[]) => (value: string) => values.includes(value);
+
+/** Record pages and the query parameters each one really reads. */
+function recordPage(ctx: AssistantContext, path: string): Params | null {
+  const record = path.replace(/\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i, '/:id');
+  const calendar: Params = { view: one('calendar', 'upcoming'), span: one('day', 'week', 'month'), date: day, location: site, booking: id };
+  const pages = featuresFor(ctx);
+  const has = (href: string) => pages.some(item => item.href.split('?')[0] === href);
+  if (path === '/login') return {};
+  if (ctx.role === 'owner' || ctx.role === 'admin') {
+    const base = `/${ctx.role}`;
+    if (path === `${base}/calendar`) return has(`${base}/calendar`) || has(`${base}/schedule`) ? calendar : null;
+    if (path === `${base}/crm`) return has(`${base}/crm`) ? { view: one('settings', 'overview', 'inbox', 'contacts') } : null;
+    if (path === '/admin/memberships/plans') return has(path) ? {} : null;
+    if (ctx.role === 'owner' && record === '/owner/players/:id') return { membership: id };
+    if (ctx.role === 'admin' && (record === '/admin/messages/:id' || path === '/admin/messages')) return {};
+    if (path === '/admin/agents/member' && ctx.role === 'admin') return { kid: id };
+  }
+  if (ctx.role === 'coach') {
+    if (record === '/coach/inbox/:id') return {};
+    if (ctx.isStaff && path === '/coach/schedule') return { date: day };
+    if (ctx.isStaff && path === '/staff/crm') return {};
+    if (ctx.isStaff && path === '/coach/agents/member') return { kid: id };
+  }
+  if (ctx.role === 'hq' && path === '/hq/agents/member') return { kid: id };
+  return null;
+}
+
+/**
+ * Only links to pages this person can already open: their own menu, or a
+ * record page of their role with parameters that page reads. Record ownership
+ * is checked separately (see links.ts), because it needs the database.
+ */
 export function isAllowedHref(ctx: AssistantContext, href: string): boolean {
-  if (!href.startsWith('/') || href.startsWith('//')) return false;
-  return featuresFor(ctx).some(item=>item.href===href);
+  if (!href.startsWith('/') || href.startsWith('//') || /[\s\\#]/.test(href)) return false;
+  if (featuresFor(ctx).some(item => item.href === href)) return true;
+  let url: URL;
+  try { url = new URL(href, 'https://portal.invalid'); } catch { return false; }
+  // A path that URL parsing rewrote (dot segments, encoding) is never one of ours.
+  if (url.pathname !== href.split('?')[0]) return false;
+  const rules = recordPage(ctx, url.pathname);
+  if (!rules) return false;
+  const seen = new Set<string>();
+  for (const [key, value] of url.searchParams) {
+    if (seen.has(key) || !Object.hasOwn(rules, key) || !rules[key](value, ctx)) return false;
+    seen.add(key);
+  }
+  return true;
 }

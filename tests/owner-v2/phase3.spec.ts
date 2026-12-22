@@ -79,7 +79,7 @@ test.describe('unit', () => {
 });
 
 test.describe('ask bar', () => {
-  test('confirmation, cancel, and confirm for a coach swap', async ({ page }) => {
+  test('routine changes run at once and a card retry asks first', async ({ page }) => {
     await fresh(page);
     const session = page.getByTestId('session-adult-6pm');
     await expect(session).toContainText('Marcus Rivera');
@@ -93,20 +93,18 @@ test.describe('ask bar', () => {
     await page.getByTestId('ask-go').click();
     await expect(page.getByTestId('ask-sheet')).toBeVisible();
     await expect(page.getByTestId('ask-quote')).toContainText('Swap Marcus for Elena at 6 PM');
-    await expect(page.getByTestId('ask-summary')).toContainText('Confirm before it runs');
-    await expect(page.getByTestId('ask-confirm')).toHaveText('Confirm');
-    await expect(session).toContainText('Marcus Rivera');
-
-    await page.getByTestId('ask-cancel').click();
-    await expect(page.getByTestId('ask-sheet')).toHaveCount(0);
+    await expect(page.getByTestId('ask-summary')).toContainText('nothing was changed');
+    await expect(page.getByTestId('ask-confirm')).toHaveCount(0);
+    await page.getByTestId('ask-dismiss').click();
     await expect(session).toContainText('Marcus Rivera');
     await expect(session).not.toContainText('Elena Soto');
 
+    await page.getByTestId('ask-input').fill("Retry Carlos's card");
     await page.getByTestId('ask-go').click();
-    await page.getByTestId('ask-edit').click();
-    await expect(page.getByTestId('ask-sheet')).toHaveCount(0);
-    await expect(session).toContainText('Marcus Rivera');
-
+    await expect(page.getByTestId('ask-confirm')).toHaveText('Confirm');
+    await page.getByTestId('ask-cancel').click();
+    await expect(page.getByTestId('ask-summary')).toContainText('Nothing was changed');
+    await page.getByTestId('ask-dismiss').click();
     await page.getByTestId('ask-go').click();
     await page.getByTestId('ask-confirm').click();
     await expect(page.getByTestId('ask-summary')).toContainText('Nothing was changed');
@@ -128,8 +126,8 @@ test.describe('ask bar', () => {
     const before = await adult.innerText();
     await page.getByTestId('ask-input').fill('Add Maya to 6 PM Adult Conditioning');
     await page.getByTestId('ask-go').click();
-    await expect(page.getByTestId('ask-summary')).toContainText('Confirm before it runs');
-    await page.getByTestId('ask-cancel').click();
+    await expect(page.getByTestId('ask-summary')).toContainText('nothing was changed');
+    await page.getByTestId('ask-dismiss').click();
     expect(await adult.innerText()).toBe(before);
 
     await page.getByTestId('ask-input').fill('Order pizza');
@@ -152,25 +150,26 @@ test.describe('ask bar', () => {
     await expect(page.getByTestId('failed-charge-fail-carlos')).not.toContainText('Retry sent');
     await page.getByTestId('ask-input').fill("Retry Carlos's card");
     await page.getByTestId('ask-go').click();
-    await expect(page.getByTestId('ask-summary')).toContainText('Confirm before it runs');
+    await expect(page.getByTestId('ask-confirm')).toBeVisible();
+    await expect(page.getByTestId('ask-consequence')).toContainText("Retry Carlos's card");
     await expect(page.getByTestId('failed-charge-fail-carlos')).not.toContainText('Retry sent');
     await page.getByTestId('ask-cancel').click();
     await expect(page.getByTestId('failed-charge-fail-carlos')).not.toContainText('Retry sent');
   });
 
-  test('check-in and add only happen after confirm', async ({ page }) => {
+  test('check-in and add run without a card and never touch the preview floor', async ({ page }) => {
     await fresh(page, 'attendance');
     await expect(page.getByTestId('checkin-maya')).toBeVisible();
     await page.getByTestId('ask-input').fill('Check in Maya');
     await page.getByTestId('ask-go').click();
-    await expect(page.getByTestId('ask-summary')).toContainText('Confirm before it runs');
+    await expect(page.getByTestId('ask-summary')).toContainText('nothing was changed');
     await expect(page.getByTestId('checkin-maya')).toBeVisible();
-    await page.getByTestId('ask-cancel').click();
+    await page.getByTestId('ask-dismiss').click();
     await expect(page.getByTestId('checkin-maya')).toBeVisible();
 
     await page.getByTestId('ask-input').fill('Add Carlos to 4 PM Youth Strength');
     await page.getByTestId('ask-go').click();
-    await page.getByTestId('ask-cancel').click();
+    await page.getByTestId('ask-dismiss').click();
     await expect(page.getByTestId('roster-carlos')).toHaveCount(0);
   });
 });
@@ -232,16 +231,17 @@ test.describe('screenshots', () => {
       await page.screenshot({ path: `${SHOTS}/${label}-01-today-session.png`, fullPage: false });
       await page.getByTestId('today-scroll-clearance').scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${SHOTS}/${label}-01-today-bottom.png`, fullPage: false });
-      await page.getByTestId('ask-input').fill('Swap Marcus for Elena at 6 PM');
+      await page.getByTestId('ask-input').fill("Retry Carlos's card");
       await page.getByTestId('ask-go').click();
       await expect(page.getByTestId('ask-confirm')).toBeVisible();
-      await page.screenshot({ path: `${SHOTS}/${label}-03-confirm-swap.png`, fullPage: false });
+      await page.screenshot({ path: `${SHOTS}/${label}-03-confirm-retry.png`, fullPage: false });
       await page.getByTestId('ask-cancel').click();
+      await page.getByTestId('ask-dismiss').click();
       await page.getByTestId('ask-input').fill('Add Maya to 6 PM Adult Conditioning');
       await page.getByTestId('ask-go').click();
-      await expect(page.getByTestId('ask-confirm')).toBeVisible();
+      await expect(page.getByTestId('ask-dismiss')).toBeVisible();
       await page.screenshot({ path: `${SHOTS}/${label}-03-ask-error.png`, fullPage: false });
-      await page.getByTestId('ask-cancel').click();
+      await page.getByTestId('ask-dismiss').click();
       await page.getByTestId('ask-mic').click();
       await expect(page.getByTestId('ask-error')).toBeVisible();
       await page.screenshot({ path: `${SHOTS}/${label}-03-voice-unavailable.png`, fullPage: false });

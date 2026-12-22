@@ -43,7 +43,7 @@
 - [Training uploads](training-uploads.md) — storage caps objects at 50 MB; training videos go to Mux, documents to the private bucket.
 - [Web redesign direction](web-redesign-direction.md) — client chose Gold Glass + Ask or jump; web UI/navigation only, no functional changes.
 - [Portal speed rules](portal-speed-rules.md) — one verified auth per request, speculative reads must match, loading screens everywhere, measure on prod build.
-- [Assistant MCP policy](assistant-mcp-policy.md) — since Dec 16 Ask or jump and external agents share one MCP engine; no portal confirm cards or payment exclusion.
+- [Assistant MCP policy](assistant-mcp-policy.md) — since Dec 16 Ask or jump and external agents share one MCP engine; one-tap confirmation only for critical actions (Dec 22); rest immediate.
 - [Agent delegation (MCP)](agent-delegation.md) — owner authority via existing handlers; domain outcomes, durable dedupe keys, single-flight delegated sessions.
 - [Meta reporting priorities](meta-reporting-priorities.md) — minimize Facebook calls; page visits reuse saved reports and disclose the last successful sync.
 - [Supervised CRM calling](crm-supervised-calling.md) — review designs first; optional voice agent reuses MCP, with real audio and provider activation separately approved.

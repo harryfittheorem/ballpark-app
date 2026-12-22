@@ -24,8 +24,8 @@ import { CAPABILITY_GROUPS } from './scopes';
 /**
  * Tools for an OAuth-delegated agent. Every write runs through the durable
  * operation ledger and an allow-listed existing route handler, as the
- * delegating person's current session. There is no confirmation step: the
- * delegation is the authority, and the handler's own rules are the checks.
+ * delegating person's current session. Critical actions
+ * (confirmCards.ts) stop once for a confirmation; everything else runs at once.
  */
 
 import {
@@ -33,6 +33,13 @@ import {
   type DelegatedContext, type AgentTool,
 } from './toolKit';
 import { EXTENDED_TOOLS } from './extendedTools';
+import { approval, isExpiredRow, loadConfirmation, mismatch, saveOutcome, settle, usedResult, type Approval, type ConfirmationRequired, type ConfirmationRow } from './confirmations';
+import { canNeedConfirmation } from './confirmCards';
+import { absoluteLinks } from '@/lib/assistant/links';
+import { explain, type CallFacts } from '@/lib/assistant/outcome';
+import { toolWords } from '@/lib/assistant/toolWords';
+import { userMessage, type UserMessage } from '@/lib/assistant/userMessages';
+import { logEvent, who } from '@/lib/assistant/eventLog';
 
 export type { DelegatedContext, AgentTool } from './toolKit';
 
@@ -133,7 +140,7 @@ export const AGENT_TOOLS: AgentTool[] = [
       agent: { client: d.grant.clientName, connection_label: d.grant.label, grant_id: d.grant.id },
       access: d.grant.capabilityGroups ? d.grant.capabilityGroups.map(g => CAPABILITY_GROUPS[g]) : 'Full delegation: everything this person’s account can currently do',
       owner_limits: d.grant.limits, emergency_stopped: d.grant.stopped, expires_at: d.grant.expiresAt, never_expires: d.grant.expiresAt === null,
-      approvals: 'No Clubhouse confirmation is needed. Any approval conversation you run is yours; report it in approvalContext for the audit trail.',
+      approvals: 'Most changes run immediately. Critical ones (money, cancellations, bulk sends, deletions, prices) return confirmation_required first: get the person’s approval, then repeat the call with the same arguments plus confirmation_id. Report any approval conversation in approvalContext for the audit trail.',
     }),
   },
   {
@@ -483,7 +490,7 @@ export function bookingBody(body: Record<string, unknown>, operationId: string):
 }
 
 /** Description prefix for portal actions that execute directly for delegated agents. */
-const EXECUTES = 'Executes immediately under your delegated authority (no confirmation in Clubhouse). The server applies its usual rules and returns the real result with an operation_id. ';
+const EXECUTES = 'Executes immediately under your delegated authority. The server applies its usual rules and returns the real result with an operation_id. ';
 
 function wrapPortalAction(name: string, title: string, description: string, inputSchema: JsonSchema): AgentTool {
   return {
@@ -533,6 +540,11 @@ export function agentToolsFor(ctx: AssistantContext): AgentTool[] {
   return all.filter(t=>{if(names.has(t.name))throw new Error('Duplicate tool: '+t.name); names.add(t.name);return allowedTool(ctx,t)});
 }
 
+const CONFIRMS = 'Critical action: when it needs approval, the first call changes nothing and returns status confirmation_required with a summary. ';
+const CONFIRM_PROPS = {
+  confirmation_id: { type: 'string', description: 'Only after confirmation_required and the person’s approval: the returned id, with otherwise identical arguments.' },
+  decision: { type: 'string', enum: ['confirm', 'decline'], description: 'With confirmation_id. "decline" changes nothing.' },
+};
 /**
  * The tool list both surfaces publish: MCP `tools/list` and Ask or jump's
  * model tools are built from this one function, so a tool added to the
@@ -540,7 +552,7 @@ export function agentToolsFor(ctx: AssistantContext): AgentTool[] {
  */
 export function describeAgentTools(ctx: AssistantContext, groups?: DelegatedContext['grant']['capabilityGroups']) {
   return agentToolsFor(ctx).filter(tool => !groups || !tool.group || groups.includes(tool.group)).map(tool => ({
-    name: tool.name, title: tool.title, description: tool.description, inputSchema: tool.kind==='control'||networkTool(tool.name)?tool.inputSchema:{...tool.inputSchema,properties:{location_id:{type:'string'},...tool.inputSchema.properties},required:tool.inputSchema.required?.filter(k=>k!=='location_id'&&k!=='locationId')},
+    name: tool.name, title: tool.title, description: (canNeedConfirmation(tool.name) ? CONFIRMS : '') + tool.description, inputSchema: tool.kind==='control'||networkTool(tool.name)?tool.inputSchema:{...tool.inputSchema,properties:{location_id:{type:'string'},...tool.inputSchema.properties,...(canNeedConfirmation(tool.name)?CONFIRM_PROPS:{})},required:tool.inputSchema.required?.filter(k=>k!=='location_id'&&k!=='locationId')},
     annotations: { title: tool.title, readOnlyHint: tool.kind === 'read', destructiveHint: tool.kind !== 'read', idempotentHint: tool.kind !== 'write', openWorldHint: false },
   }));
 }
@@ -548,29 +560,118 @@ export function describeAgentTools(ctx: AssistantContext, groups?: DelegatedCont
 const UNSUCCESSFUL = new Set(['failed', 'blocked', 'needs_reconciliation', 'cancelled']);
 
 /** How a tool call is reported back to the caller (MCP client or Ask or jump's model). Same text, same error flag. */
-export function agentCallReply(result: AgentToolResult): { text: string; data: unknown; isError: boolean } {
-  if (!result.ok) return { text: result.error, data: result.code?{status:403,code:result.code,message:result.error,transient:false}:null, isError: true };
-  const data = result.data as Record<string, unknown> | null;
+export function agentCallReply(result: AgentToolResult, origin?: string): { text: string; data: unknown; isError: boolean } {
+  const message = result.message && { ...result.message, links: origin ? absoluteLinks(origin, result.message.links) : result.message.links };
+  if (!result.ok) return { text: result.error, data: { ...(result.code?{status:403,code:result.code,message:result.error,transient:false}:{status:'refused',error:result.error}), ...(message ? { user_message: message } : {}) }, isError: true };
+  const data = message ? { ...(result.data as object), user_message: message } as Record<string, unknown> : result.data as Record<string, unknown> | null;
   const failed = !!data && typeof data === 'object' && UNSUCCESSFUL.has(String(data.status ?? '')) && 'operation_id' in data;
   return { text: JSON.stringify(data, null, 1), data, isError: failed };
 }
 
-export type AgentToolResult = { ok: true; data: unknown } | { ok: false; error: string; code?:string };
+/** `message` is the plain explanation for the person whenever the call did not simply succeed. */
+export type AgentToolResult = ({ ok: true; data: unknown } | { ok: false; error: string; code?:string; transient?: boolean }) & { message?: UserMessage | null };
 
 export async function callAgentTool(d: DelegatedContext, name: string, args: unknown): Promise<AgentToolResult> {
   const bounded=d.grant.locationIds;
   const sites=d.ctx.allowedLocations.filter(l=>(!bounded||bounded.includes(l.id))&&(!d.grant.tenantId||d.grant.tenantId===l.tenantId));
   const ctx={...d.ctx,grant:d.grant,allowedLocations:sites,effectiveLocationIds:sites.map(l=>l.id).sort(),network:d.ctx.network&&!bounded&&!d.grant.tenantId,tenantWide:d.ctx.tenantWide&&sites.length===d.ctx.allowedLocations.length};
   const tool = agentToolsFor(ctx).find(t => t.name === name);
-  const input = args && typeof args === 'object' && !Array.isArray(args) ? args as Record<string, unknown> : {};
+  let input = args && typeof args === 'object' && !Array.isArray(args) ? args as Record<string, unknown> : {};
+  if (canNeedConfirmation(name)) {
+    const { confirmation_id, decision, ...rest } = input;
+    input = rest;
+    // Ask or jump's model can never confirm: only the button (approval) does. External agents confirm with a second call.
+    if (confirmation_id != null && d.source !== 'ask_or_jump' && !approval.getStore()) return confirmByCall({ ...d, ctx }, name, input, confirmation_id, decision);
+  }
+  const trace: { dispatched?: boolean } = {};
+  const title = tool?.title ?? agentToolsFor({ ...ctx, grant: undefined }).find(t => t.name === name)?.title;
+  const facts = { tool: name, title, args: input, write: tool?.kind === 'write' };
+  const tell = async (more: Omit<CallFacts, keyof typeof facts>) => {
+    const message = await explain(ctx, { ...facts, ...more }).catch(() => userMessage(more.uncertain ? 'unknown_outcome' : 'unexpected'));
+    if (message) logEvent(message.code, { ...who(ctx), tool: name, source: d.source ?? 'mcp', thread_id: d.thread, request_id: d.request, operation_id: more.operationId, changed: message.changed, reference: message.reference });
+    return message;
+  };
   try {
-    return { ok: true, data: await scopedExecution(ctx,d.grant,d.source??'mcp',name,tool?.kind,input,(scoped,a)=>tool!.run({...d,ctx:scoped},a)) };
+    const data = await scopedExecution(ctx,d.grant,d.source??'mcp',name,tool?.kind,input,(scoped,a)=>tool!.run({...d,ctx:scoped,tool:name,args:a,trace},a));
+    const op = data as { operation_id?: string; status?: string; error?: string | null; result?: unknown } | null;
+    if (tool?.kind !== 'write' || !op || typeof op !== 'object' || !op.operation_id) return { ok: true, data };
+    return { ok: true, data, message: await tell({ status: op.status, operationId: op.operation_id, error: op.error, result: op.result }) };
   } catch (error) {
-    if(error instanceof AssistantAccessError)return {ok:false,code:error.code,error:error.message};
-    if (error instanceof ToolInputError) return { ok: false, error: error.message };
+    if(error instanceof AssistantAccessError){
+      const paused = error.connection === 'stopped' || (!tool && d.grant.stopped) ? 'emergency_stopped' : error.connection === 'revoked' ? 'revoked' : null;
+      return {ok:false,code:error.code,error:error.message,message:await tell({refusal:{code:error.code,text:error.message,...(paused?{user:{code:paused}}:error.connection==='limited'?{user:{code:'role_denied' as const,params:{limited:true}}}:{})}})};
+    }
+    if (error instanceof ToolInputError) return { ok: false, error: error.message, message: await tell({ refusal: { text: error.message, user: error.user } }) };
     // External agents get a retryable 503 from /api/mcp; Ask or jump keeps its plain message below.
     if (error instanceof AgentUnavailableError && d.source !== 'ask_or_jump') throw error;
     console.error(`[agent] tool ${name} failed:`, error instanceof Error ? error.message : error);
-    return { ok: false, error: error instanceof Error && /idempotencyKey/.test(error.message) ? error.message : 'The request could not be completed right now.' };
+    if (trace.dispatched) return { ok: false, transient: true, error: 'The change was started but its result was not confirmed. Check the record before trying again.', message: await tell({ uncertain: true }) };
+    return { ok: false, transient: true, error: error instanceof Error && /idempotencyKey/.test(error.message) ? error.message : 'The request could not be completed right now.', message: await tell({ refusal: { text: '' } }) };
+  }
+}
+
+export interface Decision {
+  state: 'ran' | 'declined' | 'expired' | 'replaced' | 'refused' | 'waiting';
+  result: AgentToolResult;
+  replacement?: ConfirmationRequired;
+}
+
+/**
+ * The only way a confirmed action runs. The caller has proved who is asking;
+ * this re-checks ownership, expiry and single use, then sends the same call
+ * through every normal check again with the approval attached.
+ */
+export async function decideConfirmation(d: DelegatedContext, row: ConfirmationRow, decision: 'confirm' | 'decline', args?: Record<string, unknown>): Promise<Decision> {
+  if (row.user_id !== d.ctx.userId || row.grant_id !== d.grant.id) throw mismatch();
+  const log = (code: string, outcome: string, changed = 'nothing') => logEvent(code, { ...who(d.ctx), confirmation_id: row.id, tool: row.tool, thread_id: row.thread_id, request_id: row.request_id, source: d.source ?? 'mcp', outcome, changed });
+  const words = toolWords(row.tool, row.args ?? {});
+  const said = (state: Decision['state'], message: UserMessage): Decision => ({ state, result: { ok: true, data: { status: state, confirmation_id: row.id }, message } });
+  if (row.status === 'pending' && isExpiredRow(row)) {
+    await settle(row, 'expired');
+    row = await loadConfirmation(row.id) ?? row;
+  }
+  if (row.status === 'pending' && decision === 'decline') {
+    if (await settle(row, 'declined')) { log('confirm_declined', 'declined'); return said('declined', userMessage('declined', { action: row.card.verb })); }
+    row = await loadConfirmation(row.id) ?? row;
+  }
+  if (row.status === 'confirmed') {
+    const saved = await usedResult(row);
+    log('confirm_repeated', saved?.status ?? 'nothing_ran', saved ? 'done' : 'nothing');
+    if (!saved) return said('expired', userMessage('confirm_expired'));
+    return { state: 'ran', result: { ok: true, data: saved, message: await explain(d.ctx, { tool: row.tool, args: {}, write: true, status: saved.status, operationId: saved.operation_id, error: saved.error, result: saved.result }).catch(() => userMessage('unknown_outcome', { noun: words.noun })) } };
+  }
+  if (row.status !== 'pending') {
+    log('confirm_rejected', row.status);
+    return said(row.status === 'declined' ? 'declined' : row.status === 'replaced' ? 'replaced' : 'expired', userMessage(row.status === 'declined' ? 'declined' : row.status === 'replaced' ? 'confirm_changed' : 'confirm_expired', { action: row.card.verb }));
+  }
+  const going: Approval = { row, claimed: false, replacedBy: null, settled: null };
+  const result = await approval.run(going, () => callAgentTool(d, row.tool, args ?? row.args ?? {}));
+  if (going.replacedBy) return { state: 'replaced', replacement: going.replacedBy, result: { ok: true, data: going.replacedBy, message: userMessage('confirm_changed') } };
+  if (going.claimed || going.settled) {
+    const status = result.ok ? String((result.data as { status?: unknown } | null)?.status ?? 'unknown') : 'unknown';
+    if (going.claimed) await saveOutcome(row, { status, message: result.message ?? null });
+    log('confirm_confirmed', status, result.message?.changed ?? 'done');
+    return { state: 'ran', result };
+  }
+  // Not run. A temporary fault or different arguments leave the card open; a real refusal closes it.
+  if (!result.ok && !result.transient && !['confirm_changed', 'confirm_unavailable'].includes(result.message?.code ?? '')) {
+    if (!await settle(row, 'rejected')) return decideConfirmation(d, await loadConfirmation(row.id) ?? { ...row, status: 'rejected' }, decision, args);
+    log('confirm_rejected', result.message?.code ?? 'refused');
+    return { state: 'refused', result };
+  }
+  log('confirm_rejected', result.message?.code ?? 'temporary');
+  return { state: 'waiting', result };
+}
+
+/** An external agent's second call: same tool, same arguments, plus confirmation_id. */
+async function confirmByCall(d: DelegatedContext, name: string, args: Record<string, unknown>, id: unknown, decision: unknown): Promise<AgentToolResult> {
+  try {
+    if (decision != null && decision !== 'confirm' && decision !== 'decline') throw new ToolInputError('decision must be "confirm" or "decline". Nothing was changed.');
+    const row = typeof id === 'string' && UUID.test(id) ? await loadConfirmation(id, name) : null;
+    if (!row || row.tool !== name || row.user_id !== d.ctx.userId || row.grant_id !== d.grant.id) throw mismatch();
+    return (await decideConfirmation(d, row, decision === 'decline' ? 'decline' : 'confirm', args)).result;
+  } catch (error) {
+    if (!(error instanceof ToolInputError)) throw error;
+    return { ok: false, error: error.message, message: userMessage(error.user?.code ?? 'unexpected', error.user?.params) };
   }
 }

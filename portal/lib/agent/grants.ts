@@ -1,3 +1,4 @@
+import { PlainError } from '@/lib/assistant/plainError';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { forgetDelegatedSession } from './delegatedSession';
@@ -96,14 +97,14 @@ export async function createGrantWithCode(input: {
     location_ids:input.locationIds, role_at_creation:input.effectiveRole, read_only:input.readOnly, capability_groups: input.capabilityGroups, limits: input.limits,
     expires_at: expiryFrom(input.expiresInDays),
   }).select('id').single();
-  if (error || !grant) throw new Error('Could not save the connection');
+  if (error || !grant) throw new PlainError('Could not save the connection');
   const code = newToken('chc');
   const { error: codeError } = await client.from('agent_auth_codes').insert({
     code_hash: hashToken(code), grant_id: grant.id, client_id: input.clientId, redirect_uri: input.redirectUri,
     code_challenge: input.codeChallenge, resource: input.resource,
     expires_at: new Date(Date.now() + CODE_TTL_SECONDS * 1000).toISOString(),
   });
-  if (codeError) throw new Error('Could not save the connection');
+  if (codeError) throw new PlainError('Could not save the connection');
   return { code, grantId: grant.id as string };
 }
 
@@ -133,16 +134,16 @@ export async function createHeaderTokenConnection(input: {
   const client = db();
   const { data: registered, error: clientError } = await client.from('agent_clients')
     .insert({ client_name: input.clientName, redirect_uris: [], software_id: 'header-token' }).select('id').single();
-  if (clientError || !registered) throw new Error('Could not save the connection');
+  if (clientError || !registered) throw new PlainError('Could not save the connection');
   const expiresAt = expiryFrom(input.expiresInDays);
   const { data: grant, error } = await client.from('agent_grants').insert({
     client_id: registered.id, user_id: input.userId, tenant_id: input.tenantId, label: input.label,
     location_ids:input.locationIds, role_at_creation:input.effectiveRole, read_only:input.readOnly, capability_groups: input.capabilityGroups, limits: input.limits, expires_at: expiresAt,
   }).select('id').single();
-  if (error || !grant) throw new Error('Could not save the connection');
+  if (error || !grant) throw new PlainError('Could not save the connection');
   const access = newToken('cha');
   const { error: tokenError } = await client.from('agent_tokens').insert({ token_hash: hashToken(access), token_prefix:access.slice(0,12), grant_id: grant.id, kind: 'access', audience: mcpResource(input.origin), expires_at: expiresAt });
-  if (tokenError) throw new Error('Could not issue the token');
+  if (tokenError) throw new PlainError('Could not issue the token');
   return { grantId: grant.id as string, accessToken: access, expiresAt, mcpUrl: mcpResource(input.origin) };
 }
 
@@ -259,7 +260,7 @@ export async function revokeGrant(grantId: string, byUserId: string | null, reas
   const client = db();
   const now = new Date().toISOString();
   const {error}=await client.from('agent_grants').update({ revoked_at: now, revoked_by: byUserId, revoke_reason: reason.slice(0, 200) }).eq('id', grantId).is('revoked_at', null);
-  if(error)throw new Error('Could not revoke this connection.');
+  if(error)throw new PlainError('Could not revoke this connection.');
   await client.from('agent_tokens').update({ revoked_at: now }).eq('grant_id', grantId).is('revoked_at', null);
   // Queued work for this connection will not start after revocation.
   await client.from('agent_operations').update({ status: 'cancelled', error: 'Connection revoked', updated_at: now, completed_at: now })
@@ -269,7 +270,7 @@ export async function revokeGrant(grantId: string, byUserId: string | null, reas
 
 export async function setStopped(grantId: string, byUserId: string, stopped: boolean) {
   const {error}=await db().from('agent_grants').update(stopped ? { stopped_at: new Date().toISOString(), stopped_by: byUserId } : { stopped_at: null, stopped_by: null }).eq('id', grantId);
-  if(error)throw new Error('Could not update this connection.');
+  if(error)throw new PlainError('Could not update this connection.');
   if (stopped) await forgetDelegatedSession(grantId);
 }
 

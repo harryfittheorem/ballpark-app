@@ -1,6 +1,6 @@
 # Agent Connectors (MCP delegation)
 
-Staff can connect an external AI agent (Grok, a Slack bot, Claude, ChatGPT or any MCP client) to Clubhouse. Once connected, the agent acts for that person. It can do anything their account can currently do, with no confirmation step in Clubhouse.
+Staff can connect an external AI agent (Grok, a Slack bot, Claude, ChatGPT or any MCP client) to Clubhouse. Once connected, the agent acts for that person. It can do anything their account can currently do, with one confirmation for critical actions only.
 
 | Document | Contents |
 | --- | --- |
@@ -10,7 +10,7 @@ Staff can connect an external AI agent (Grok, a Slack bot, Claude, ChatGPT or an
 
 ## One engine: Ask or jump and external agents
 
-The in-portal assistant (**Ask or jump**) runs the same engine as external agents. There is no separate assistant tool list and no Confirm card.
+The in-portal assistant (**Ask or jump**) runs the same engine as external agents. There is no separate assistant tool list. Critical actions show one confirmation card first (see [confirmations.md](confirmations.md)); everything else runs immediately.
 
 - **Same tools.** Ask or jump's model tools are built by `describeAgentTools()` (`portal/lib/agent/tools.ts`), the function `/api/mcp` uses for `tools/list`. Names, descriptions, input schemas and role filtering are identical; a tool added to the registry appears in both with no other change. The whole list is sent (about 150 tools for an owner) and cached between model steps; nothing is dropped.
 - **Same calls.** Each tool call runs `callAgentTool()` and `agentCallReply()`, exactly as `/api/mcp` `tools/call` does: same dispatch allow-list, server-action bridge, capability groups, operation ledger, idempotency, outcome mapping and owner payment limit. Refusals (role, scope, payment limit, billing-safety lock, missing waiver, location not connected to Stripe) come back with the same message on both surfaces.
@@ -28,7 +28,7 @@ The in-portal assistant (**Ask or jump**) runs the same engine as external agent
    - Every token is bound to this server's `/api/mcp` resource, and reusing a refresh token revokes the whole connection.
    - Supabase and Stripe credentials are never given to the agent.
 3. **Execution.** On every call the server re-reads the grant and checks that it is not revoked, stopped or expired. It then creates a short-lived session for the person and runs the **existing** route handler from a fixed allow-list (`portal/lib/agent/dispatch.ts`). Role, tenant, location, RLS, consent, capacity, proration and Stripe checks are therefore the same as in the portal. The agent cannot choose an endpoint, send SQL or reach Stripe directly.
-4. **Approvals.** Any approval conversation is run by the agent in its own channel. Clubhouse does not ask for confirmation again.
+4. **Approvals.** Any approval conversation is run by the agent in its own channel. For critical actions Clubhouse returns `confirmation_required` first; the agent gets the person's approval and repeats the call with `confirmation_id` (see [confirmations.md](confirmations.md)).
    - The agent can pass `approvalContext` (approver, channel, reference, statement). It is stored as `provenance: agent_reported, verified_by_clubhouse: false`.
    - It never adds authority. Fields such as `grant` or `capability_groups` are discarded.
    - Each operation also records `authorized_by`: the delegation it actually relied on (person, role, tenant, client, grant, scope).
@@ -66,7 +66,7 @@ Use only test families, test Stripe accounts and approved test recipients.
 | 2 | "How did we do on revenue this month, and what did Meta ads cost?" | Real figures from `get_revenue` and `report_meta_ads`, with currency, time zone, attribution and freshness |
 | 3 | "Book <test player> for a 30-minute lesson next Monday at 10:00" | Booking confirmed, with an `operation_id`. Asking again returns `replayed: true` and no second booking |
 | 4 | "Cancel that booking" | Cancelled; the cancellation appears in `operation_list` |
-| 5 | "Create a workflow that tags new walk-in leads, then publish it, then pause it" | Draft, then a published version, then paused. Each step has an operation id. No Clubhouse confirmation is asked for |
+| 5 | "Create a workflow that tags new walk-in leads, then publish it, then pause it" | Draft, then a published version, then paused. Each step has an operation id. Publishing returns `confirmation_required` once; the other steps run immediately |
 | 6 | "Create an opportunity for <test adult/athlete> and move it to Booked" | Duplicate detection applies, and the stage move is recorded |
 | 7 | "Text <test CRM contact> 'See you Monday'" (approved test number only) | The CRM's consent, STOP and window checks apply. The result is queued/sent/failed |
 | 8 | "Pause <test membership> for 2 weeks", then "resume it" | Real pause/resume, including billing effects, from the same handler as the portal |

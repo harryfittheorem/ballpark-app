@@ -107,7 +107,7 @@ test('profile timeline combines visits, payments, and messages', () => {
   assert.doesNotMatch(profile, /SELL_PLACEHOLDER|arrives with Take Payment/);
 });
 
-test('Ask uses the portal assistant and holds writes until confirm', async () => {
+test('Ask uses the portal assistant, runs routine work, and asks once for critical changes', async () => {
   const askBar = fs.readFileSync(path.join(repo, 'src/screens/Owner/AskBar.tsx'), 'utf8');
   assert.match(askBar, /askPortalAssistant/);
   assert.doesNotMatch(askBar, /reviewAsk/);
@@ -116,7 +116,11 @@ test('Ask uses the portal assistant and holds writes until confirm', async () =>
   assert.match(route, /requestContext\(request/);
   const context = fs.readFileSync(path.join(repo, 'portal/lib/assistant/context.ts'), 'utf8');
   assert.match(context, /if \(token\) return \{ \.\.\.\(await assistantContextFromBearer\(token/);
-  assert.match(route, /holdWrites/);
+  assert.doesNotMatch(route, /holdWrites/);
+  assert.match(askBar, /decideAssistantConfirmation/);
+  const client = fs.readFileSync(path.join(repo, 'src/owner/askAssistant.ts'), 'utf8');
+  assert.match(client, /\/api\/assistant\/confirm/);
+  assert.doesNotMatch(client, /confirmed: |hold_writes/, 'the question is never resent to confirm');
   const preview = await askPortalAssistant({
     question: 'Who is Maya Chen?',
     preview: true,
@@ -130,6 +134,12 @@ test('Ask uses the portal assistant and holds writes until confirm', async () =>
     state: createOwnerState(),
   });
   assert.equal(pending.needsConfirmation, true);
+  assert.equal(pending.confirmations.length, 1);
+  const routine = await askPortalAssistant({ question: 'Swap Marcus for Elena at 6 PM', preview: true, state: createOwnerState() });
+  assert.equal(routine.needsConfirmation, false);
+  const lost = await askPortalAssistant({ question: 'Book Maya', preview: false, state: createOwnerState() });
+  assert.match(lost.error, /couldn't confirm whether anything changed/);
+  assert.doesNotMatch(lost.error, /try again|failed/i);
 });
 
 test('Save lead validates phone and posts to the CRM endpoint', () => {

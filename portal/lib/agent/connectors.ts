@@ -1,3 +1,4 @@
+import { PlainError } from '@/lib/assistant/plainError';
 import type { AssistantContext } from '@/lib/assistant/context';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { liveAccess, outside, type Live } from './accessContext';
@@ -100,7 +101,7 @@ export async function dashboard(ctx: AssistantContext, grantId?: string) {
   const rows: Grant[] = [];
   for (let offset = 0; ; offset += 500) {
     const { data, error } = await query.range(offset, offset + 499);
-    if (error) throw new Error('Could not load connections.');
+    if (error) throw new PlainError('Could not load connections.');
     rows.push(...(data as Grant[]));
     if (data.length < 500) break;
   }
@@ -160,7 +161,7 @@ export async function dashboard(ctx: AssistantContext, grantId?: string) {
     if (!manager) audit = audit.eq('actor_user_id', ctx.userId);
   }
   const { data, error } = grantId ? { data: [], error: null } : await audit;
-  if (error) throw new Error('Could not load activity.');
+  if (error) throw new PlainError('Could not load activity.');
   const myConnections = connections.filter((c) => c.userId === ctx.userId);
   return {
     actor: {

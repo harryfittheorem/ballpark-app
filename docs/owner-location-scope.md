@@ -380,6 +380,7 @@ Row-level policies are still tenant-wide for owners. These paths read the databa
 
 ### Agent engine, already limited by the live grant and location
 
+- `app/api/assistant/confirm/route.ts`
 - `app/api/assistant/feedback/route.ts`
 - `app/api/assistant/learning/route.ts`
 - `app/api/assistant/route.ts`

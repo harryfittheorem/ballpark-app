@@ -8,6 +8,7 @@ import { dispatch, routeFor, type DispatchResult } from './dispatch';
 import { actionFor, runAction } from './actionBridge';
 import type { ActiveGrant } from './grants';
 import { runOperation, type DomainOutcome } from './operations';
+import { approval, confirmKey, gate } from './confirmations';
 import { policyDenial, type CapabilityGroup } from './scopes';
 
 /**
@@ -20,6 +21,12 @@ export interface DelegatedContext {
   ctx: AssistantContext;
   grant: ActiveGrant;
   origin: string; source?:'mcp'|'ask_or_jump';
+  /** Set by callAgentTool for the call in progress: the tool and the exact arguments a confirmation is bound to. */
+  tool?: string; args?: Record<string, unknown>;
+  /** Where a confirmation card belongs. Display only, never authority. */
+  mobile?: boolean; thread?: string | null; request?: string | null; question?: string;
+  /** Set once a handler was reached, so a lost answer is never reported as "nothing changed". */
+  trace?: { dispatched?: boolean };
 }
 
 export interface AgentTool {
@@ -83,7 +90,7 @@ export const daysAgo = (n: number, timeZone = LOCATION_TIME_ZONE) => {
 
 export function deny(d: DelegatedContext, group: CapabilityGroup, amountCents?: number | null) {
   const reason = policyDenial({ capability_groups: d.grant.capabilityGroups, limits: d.grant.limits }, group, amountCents);
-  if(reason&&execution.getStore())throw new AssistantAccessError(403,reason);
+  if(reason&&execution.getStore())throw new AssistantAccessError(403,reason,undefined,/owner-chosen/.test(reason)?undefined:'limited');
   if (reason) throw new ToolInputError(reason);
 }
 
@@ -176,10 +183,15 @@ export async function write(d: DelegatedContext, args: Record<string, unknown>, 
     run = operationId => dispatch(d.origin, method, path, body(operationId), operationId, ceiling);
   }
   const { idempotencyKey, approvalContext, ...rest } = args;
+  // Every check above passed. Critical actions stop here until the person taps (see confirmations.ts).
+  const waiting = await gate(d, replaySafe);
+  if (waiting) return waiting;
+  const approved = approval.getStore();
   return runOperation({
     grant: d.grant, role: d.ctx.role, tenantId: d.ctx.tenantId, command: spec.command, args: rest, summary: spec.summary,
-    idempotencyKey, approvalContext, targetKey: spec.targetKey ?? null, replaySafe, interpret: spec.interpret,
+    idempotencyKey: approved ? confirmKey(approved.row.id) : idempotencyKey, approvalContext, targetKey: spec.targetKey ?? null, replaySafe, interpret: spec.interpret,
     execute: async (operationId): Promise<DispatchResult> => {
+      if (d.trace) d.trace.dispatched = true;
       const result = await run(operationId);
       return spec.shape && result.status < 300 ? { status: result.status, body: spec.shape(result.body) } : result;
     },

@@ -96,6 +96,8 @@ type ViewMode = 'day' | 'week' | 'month';
 type Popover = { bookingId: string; currentCage: string | null; top: number; left: number };
 
 type Props = {
+  /** YYYY-MM-DD to open on; today when absent. */
+  initialDate?: string;
   data: OwnerScheduleData;
   tenantId: string;
   basePath?: string;
@@ -133,7 +135,7 @@ const labelStyle: React.CSSProperties = {
 
 export function ScheduleContent({
   data, tenantId, basePath = '/owner/schedule', embedded = false, labels, locationId,
-  staffFilter = 'all', roomFilter = 'all', kindFilter = 'all', columnMode: columnModeProp, onColumnMode,
+  staffFilter = 'all', roomFilter = 'all', kindFilter = 'all', columnMode: columnModeProp, onColumnMode, initialDate,
 }: Props) {
   const todayDate   = useMemo(() => new Date(), []);
 
@@ -145,7 +147,7 @@ export function ScheduleContent({
   const [cancelling,     setCancelling]    = useState<string | null>(null);
   const [errorMsg,       setErrorMsg]      = useState<string | null>(null);
   const [viewMode,       setViewMode]      = useState<ViewMode>('day');
-  const [currentDate,    setCurrentDate]   = useState<Date>(() => new Date());
+  const [currentDate,    setCurrentDate]   = useState<Date>(() => initialDate ? new Date(`${initialDate}T12:00:00`) : new Date());
   const [showFilter,     setShowFilter]    = useState(false);
   const [filterType,     setFilterType]    = useState<string>('all');
   const [filterCoach,    setFilterCoach]   = useState<string>('all');

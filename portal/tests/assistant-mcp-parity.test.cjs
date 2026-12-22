@@ -27,9 +27,10 @@ process.env.ASSISTANT_ANTHROPIC_API_KEY = 'test-key-not-real';
 
 const serviceClient = require('../lib/supabase/serviceClient.ts');
 const dispatchModule = require('../lib/agent/dispatch.ts');
-const { describeAgentTools, callAgentTool, agentCallReply } = require('../lib/agent/tools.ts');
+const { loadConfirmation } = require('../lib/agent/confirmations.ts');
+const { describeAgentTools, callAgentTool, agentCallReply, decideConfirmation } = require('../lib/agent/tools.ts');
 const { EXTENDED_TOOLS } = require('../lib/agent/extendedTools.ts');
-const { askAssistant, modelToolsFor, systemPrompt, MAX_STEPS, previousCalendarMonth, isCutOffAnswer } = require('../lib/assistant/agent.ts');
+const { askAssistant, asAssistant, modelToolsFor, systemPrompt, MAX_STEPS, previousCalendarMonth, isCutOffAnswer } = require('../lib/assistant/agent.ts');
 const { ASK_OR_JUMP_LABEL, ASK_OR_JUMP_SOFTWARE_ID } = require('../lib/agent/askOrJumpPrincipal.ts');
 
 const TENANT = 'tenant-1';
@@ -41,8 +42,8 @@ const saleArgs = { family_id: FAMILY, location_id: LOCATION, items: [{ item_type
 
 function fakeDb() {
   const tables = {
-    families:[{id:FAMILY,tenant_id:TENANT,primary_location_id:LOCATION}],products:[{id:'p',tenant_id:TENANT}],
-    memberships:[{id:MEMBERSHIP,tenant_id:TENANT,family_id:FAMILY}],payment_events:[{id:FAMILY,tenant_id:TENANT,family_id:FAMILY}],
+    families:[{id:FAMILY,tenant_id:TENANT,primary_location_id:LOCATION,parent_first_name:'Test',parent_last_name:'Family',stripe_customer_id:'cus_test',card_last4:'4242'}],products:[{id:'p',tenant_id:TENANT,name:'Bat',dollar_price_cents:5000,is_active:true,is_purchasable:true}],
+    memberships:[{id:MEMBERSHIP,tenant_id:TENANT,family_id:FAMILY,plan_name:'Monthly',plan_type:'eft',status:'active',amount_cents:14900,stripe_subscription_id:'sub_test',next_billing_at:'2027-01-05T12:00:00Z'}],payment_events:[{id:FAMILY,tenant_id:TENANT,family_id:FAMILY,amount_cents:5000,status:'paid',created_at:'2026-12-01T12:00:00Z'}],
     crm_threads:[{id:MEMBERSHIP,tenant_id:TENANT,location_id:LOCATION}],crm_suite_records:[{id:LOCATION,tenant_id:TENANT,location_id:LOCATION}],
     agent_operations: [], agent_grants: [], agent_clients: [],
     locations: [
@@ -69,6 +70,7 @@ function fakeDb() {
       eq(k, v) { filters.push(r => r[k] === v); return api; },
       neq(k, v) { filters.push(r => r[k] !== v); return api; },
       gt(k, v) { filters.push(r => r[k] != null && r[k] > v); return api; },
+      lte(k, v) { filters.push(r => r[k] != null && r[k] <= v); return api; },
       in(k, vs) { filters.push(r => vs.includes(r[k])); return api; },
       is(k, v) { filters.push(r => (r[k] ?? null) === v); return api; },
       or() { return api; },
@@ -141,6 +143,20 @@ async function askWithCall(role, name, args, ctxExtra = {}) {
   } finally { global.fetch = realFetch; }
 }
 
+/** The button under an Ask or jump card. */
+const tap = (role, id, decision = 'confirm') => asAssistant(ctxFor(role), 'https://club.example', { store: { getAll: () => [], set() {} } }, async d => decideConfirmation(d, await loadConfirmation(id), decision));
+/** An external agent's two calls. */
+async function mcpConfirmed(d, name, args) {
+  const first = JSON.parse((await mcpCall(d, name, args)).text);
+  assert.equal(first.status, 'confirmation_required', JSON.stringify(first));
+  return mcpCall(d, name, { ...args, confirmation_id: first.confirmation_id });
+}
+async function askConfirmed(role, name, args) {
+  const asked = await askWithCall(role, name, args);
+  assert.equal(asked.result.confirmations.length, 1, asked.toolResult.content); assert.deepEqual(asked.result.actions, []);
+  return agentCallReply((await tap(role, asked.result.confirmations[0].id)).result);
+}
+
 const strip = rows => rows.map(({ source,id, grant_id, client_label, created_at, updated_at, completed_at, lease_until, idempotency_key, authorization_basis, ...rest }) => ({
   ...rest,
   // Authority is evaluated the same way; only the connection's id and name differ.
@@ -167,7 +183,7 @@ test('assistant and MCP tool lists are identical (names and schemas) for owner, 
 test('the MCP route lists and calls tools through the same helpers the assistant uses', () => {
   const route = fs.readFileSync(path.join(root, 'app/api/mcp/route.ts'), 'utf8');
   assert.match(route, /tools: describeAgentTools\(d\.ctx, d\.grant\.capabilityGroups\)/);
-  assert.match(route, /agentCallReply\(await callAgentTool\(d, name, params\.arguments\)\)/);
+  assert.match(route, /agentCallReply\(await callAgentTool\(d, name, params\.arguments\), d\.origin\)/);
   const agent = fs.readFileSync(path.join(root, 'lib/assistant/agent.ts'), 'utf8');
   assert.deepEqual(agent.match(/fetch\(/g), ['fetch('], 'the only HTTP call is the model request');
   assert.match(agent, /fetch\(API,/); assert.doesNotMatch(agent, /const API = '[^']*\/api\/mcp/, 'Ask or jump never calls /api/mcp over HTTP');
@@ -203,29 +219,28 @@ test('the same read gives the same result on both paths', async () => {
 test('the same write gives the same ledger status and record on both paths, labelled Ask or jump', async () => {
   respond(() => ({ status: 200, body: { ok: true, status: 'succeeded', order_id: 'o1' } }));
   const args = { ...saleArgs, idempotencyKey: 'parity-sale-1' };
-  const viaMcp = await mcpCall(mcpContext('owner'), 'pos_checkout_saved_card', args);
-  const viaAsk = await askWithCall('owner', 'pos_checkout_saved_card', { ...args, idempotencyKey: 'parity-sale-2' });
-  const mcpOut = JSON.parse(viaMcp.text), askOut = JSON.parse(viaAsk.toolResult.content);
+  const viaMcp = await mcpConfirmed(mcpContext('owner'), 'pos_checkout_saved_card', args);
+  const viaAsk = await askConfirmed('owner', 'pos_checkout_saved_card', { ...args, idempotencyKey: 'parity-sale-2' });
+  const mcpOut = JSON.parse(viaMcp.text), askOut = JSON.parse(viaAsk.text);
   assert.equal(askOut.status, 'succeeded'); assert.equal(askOut.status, mcpOut.status);
-  assert.equal(viaAsk.toolResult.is_error, viaMcp.isError);
-  const [mcpRow, askRow] = db.tables.agent_operations;
+  assert.equal(viaAsk.isError, viaMcp.isError);
+  const [mcpRow, askRow] = db.tables.agent_operations.filter(o => o.error !== 'confirmation_required');
   assert.deepEqual(strip([askRow]), strip([mcpRow]), 'same command, request, summary, status and result');
   assert.equal(askRow.client_label, ASK_OR_JUMP_LABEL, 'recent operations show it came from Ask or jump');
   const askGrant = db.tables.agent_grants.find(g => g.id === askRow.grant_id);
   assert.equal(askGrant.label, ASK_OR_JUMP_LABEL, 'ledger points at a real grant row');
   assert.equal(askGrant.user_id, 'user-1'); assert.equal(askGrant.tenant_id, TENANT, 'role, tenant and location come from the session');
-  assert.deepEqual(viaAsk.result.actions, [{ tool: 'pos_checkout_saved_card', title: viaAsk.result.actions[0].title, operationId: askRow.id, status: 'succeeded', error: null }]);
   assert.equal(calls[0].origin, calls[1].origin, 'same in-process dispatch');
 });
 
 test('a write that is not confirmed by Stripe is reported with the same non-success status on both paths', async () => {
   respond(() => ({ status: 200, body: { ok: true, status: 'requires_action', order_id: 'o1' } }));
-  const viaMcp = await mcpCall(mcpContext('owner'), 'pos_checkout_saved_card', { ...saleArgs, idempotencyKey: 'pending-1' });
-  const viaAsk = await askWithCall('owner', 'pos_checkout_saved_card', { ...saleArgs, idempotencyKey: 'pending-2' });
-  assert.equal(JSON.parse(viaAsk.toolResult.content).status, 'needs_reconciliation');
-  assert.equal(JSON.parse(viaAsk.toolResult.content).error, JSON.parse(viaMcp.text).error);
-  assert.equal(viaAsk.toolResult.is_error, true); assert.equal(viaMcp.isError, true);
-  assert.equal(viaAsk.result.actions[0].status, 'needs_reconciliation', 'never shown as done');
+  const viaMcp = await mcpConfirmed(mcpContext('owner'), 'pos_checkout_saved_card', saleArgs);
+  const viaAsk = await askConfirmed('owner', 'pos_checkout_saved_card', saleArgs);
+  assert.equal(JSON.parse(viaAsk.text).status, 'needs_reconciliation');
+  assert.equal(JSON.parse(viaAsk.text).error, JSON.parse(viaMcp.text).error);
+  assert.equal(viaAsk.isError, true); assert.equal(viaMcp.isError, true);
+  assert.equal(viaAsk.data.user_message.code, 'payment_auth_needed', 'never shown as done');
 });
 
 // ── Refusals ──
@@ -258,13 +273,12 @@ test('owner payment-limit refusals are identical on both paths', async () => {
 });
 
 test('billing-safety lock and handler refusals come back with the same message and status', async () => {
-  respond(() => ({ status: 409, body: { error: 'Refunds are locked by billing safety. No refund was issued.' } }));
   const viaMcp = await mcpCall(mcpContext('owner'), 'transaction_refund', { transaction_id: FAMILY, reason: 'duplicate charge', idempotencyKey: 'lock-1' });
   const viaAsk = await askWithCall('owner', 'transaction_refund', { transaction_id: FAMILY, reason: 'duplicate charge', idempotencyKey: 'lock-2' });
-  const a = JSON.parse(viaAsk.toolResult.content), m = JSON.parse(viaMcp.text);
-  assert.equal(a.status, m.status); assert.notEqual(a.status, 'succeeded');
-  assert.equal(a.error, m.error); assert.match(a.error, /locked by billing safety/);
-  assert.equal(viaAsk.result.actions[0].status, a.status);
+  assert.equal(viaAsk.toolResult.content, viaMcp.text); assert.match(viaMcp.text, /locked by Billing Safety/);
+  assert.equal(viaAsk.result.actions[0].status, 'refused'); assert.equal(viaMcp.data.user_message.code, 'billing_safety_locked');
+  assert.equal(viaAsk.result.notices[0].title, 'Refunds are locked'); assert.deepEqual(viaAsk.result.confirmations, [], 'never asked to approve a locked refund');
+  assert.equal(calls.length, 0);
 });
 
 test('emergency stop and revocation apply to Ask or jump exactly as to external agents', async () => {
@@ -399,15 +413,17 @@ test('a persistently cut-off answer is still returned after the retry limit (nev
   assert.equal(result.answer, 'Pages:');
 });
 
-test('both surfaces execute a tag change immediately and preserve deferred cancellation intent',async()=>{
+test('both surfaces execute a tag change immediately, and a cancellation after one confirmation, preserving deferred cancellation intent',async()=>{
   for (const [name,args] of [
     ['crm_command',{location_id:LOCATION,area:'contacts',command:{kind:'add_tag',contact_id:`thread:${MEMBERSHIP}`,tag_id:LOCATION}}],
     ['membership_cancel',{membership_id:MEMBERSHIP,immediate:false}],
   ]) {
-    const external=await mcpCall(mcpContext('owner'),name,args);
-    const ask=await askWithCall('owner',name,args);
-    assert.equal(JSON.parse(external.text).status,'succeeded');assert.equal(ask.result.actions[0].status,'succeeded');
-    assert.equal(ask.result.actions[0].tool,name);
+    const once=name==='crm_command';
+    const external=once?await mcpCall(mcpContext('owner'),name,args):await mcpConfirmed(mcpContext('owner'),name,args);
+    const ask=once?await askWithCall('owner',name,args):await askConfirmed('owner',name,args);
+    assert.equal(JSON.parse(external.text).status,'succeeded');
+    if(once){assert.equal(ask.result.actions[0].status,'succeeded');assert.equal(ask.result.actions[0].tool,name);assert.deepEqual(ask.result.confirmations,[]);}
+    else assert.equal(JSON.parse(ask.text).status,'succeeded');
     for (const call of calls.slice(-2)) {
       if(name==='crm_command') assert.equal(call.body.command.kind,'tag_update');
       else assert.equal(call.body.immediate,false);
@@ -441,7 +457,7 @@ for (const [role, date, time, savedStart, savedEnd] of [
   assert.deepEqual(replay.result.links, result.links);
   assert.equal(calls.length, 1);
   const denied = await askWithCall(role, 'create_booking', args, { userClient: { ...userClient, rpc: async () => ({ data: false }) } });
-  assert.deepEqual(denied.result.links, []);
+  assert.deepEqual(denied.result.links, [{ label: 'Open calendar', href: `/${role}/calendar?view=calendar` }], 'no record link that was not verified');
   assert.doesNotMatch(denied.result.answer, /Confirmed:/);
   assert.equal(calls.length, 1);
 });
@@ -806,7 +822,7 @@ test('staff Ask dispatches booking immediately and reports forbidden actions pla
   assert.deepEqual([op.source,op.effective_role,op.location_id],['ask_or_jump','staff',LOCATION]);
   for(const name of ['announcement_delete','transaction_refund']){
     const blocked=await askWithCall('coach',name,{}, {userClient,isStaff:true});
-    assert.match(blocked.result.answer,/does not allow/);assert.equal(db.tables.agent_operations.at(-1).status,'blocked');
+    assert.match(blocked.result.answer,/^Your role \(Staff\) can't .*\. Nothing was changed\./);assert.equal(blocked.result.notices[0].code,'role_denied');assert.equal(db.tables.agent_operations.at(-1).status,'blocked');
   }
   assert.equal(calls.length,1);
 });

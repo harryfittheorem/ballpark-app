@@ -3,7 +3,7 @@ name: Agent delegation (MCP) rules
 description: Durable authorization and correctness rules for externally connected agents acting for staff
 ---
 
-Delegated agents act with the person's CURRENT authority by re-running existing allow-listed handlers; no Clubhouse confirmation, no risk-based exclusions. Owner-chosen limits are optional narrowing only.
+Delegated agents act with the person's CURRENT authority by re-running existing allow-listed handlers; no risk-based exclusions; critical actions need one bound confirmation (see assistant-mcp-policy.md), everything else runs at once. Owner-chosen limits are optional narrowing only.
 **Why:** the user asked that agents can do everything the owner can; agent-reported approval is audit-only, never authority.
 **How to apply:** expose new capabilities as wrappers over existing handlers, never as new direct DB/Stripe paths.
 

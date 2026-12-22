@@ -19,6 +19,8 @@ export class AssistantAccessError extends Error {
     public status: 401 | 403,
     message: string,
     public code = 'forbidden',
+    /** Why a connection, not a role, refused. */
+    public connection?: 'stopped' | 'revoked' | 'limited',
   ) {
     super(message);
   }

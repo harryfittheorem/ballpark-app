@@ -1,38 +1,61 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AskTurnState } from './AssistantThread';
+import { messageText, parseUserMessage, userMessage, type UserMessage } from '@/lib/assistant/userMessages';
+import type { AskTurnState, ConfirmationCard } from './AssistantThread';
 
 type Task = { id: string; title: string; activity: string };
-type Conversation = { thread?: string; turns: AskTurnState[]; locked?: boolean; notice?: string };
+interface Page { thread?: string; scope?: string; turns?: AskTurnState[]; locked?: boolean; viewer?: string }
+interface Conversation {
+  thread?: string; turns: AskTurnState[];
+  /** A turn is still being worked on. */
+  locked?: boolean;
+  loading?: boolean;
+  /** Access changed: earlier turns stay readable, but the next message starts a new conversation. */
+  ended?: boolean;
+  notice?: UserMessage;
+}
 export type PaletteMode = 'jump' | 'features' | 'history' | 'ask';
 const endpoint = '/api/assistant';
-const checkRecord = 'Could not confirm the result. Reopen the task and check the record before repeating any change.';
+const unsure = userMessage('network_lost', { changed: 'unknown', changedText: "I couldn't check whether your message arrived.", nextStep: 'Send it again when you are back online. The same message never runs twice.' });
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+const answered = (page: Page) => page.turns?.at(-1)?.result?.actions;
+function announce(actions?: { tool: string; status: string }[]) {
+  if (actions?.some(action => action.status === 'succeeded' && action.tool.includes('booking'))) window.dispatchEvent(new window.Event('assistant:booking-changed'));
+}
 
 export function useAssistantTasks(mode: PaletteMode) {
   const [page, setPage] = useState(0);
-  const [list, setList] = useState<{ tasks: Task[]; more?: boolean; temporary?: boolean; scope?: string; notice?: string }>({ tasks: [] });
+  const [list, setList] = useState<{ tasks: Task[]; more?: boolean; temporary?: boolean; scope?: string; viewer?: string; notice?: string }>({ tasks: [] });
   const [chat, setChat] = useState<Conversation>({ turns: [] });
   const [refresh, setRefresh] = useState(0);
+  const [deciding, setDeciding] = useState<string[]>([]);
+  /** Checked before React re-renders, so two quick taps send one request. */
+  const settling = useRef(new Set<string>());
   const generation = useRef(0);
   const sending = useRef(false);
+  /** Reused when the same text is sent again after a lost connection, so it cannot run twice. */
+  const attempt = useRef<{ id: string; question: string; version: number; thread?: string } | null>(null);
+  const misses = useRef(0);
   const all = mode === 'history';
   const browsing = all || mode === 'jump';
   const reload = () => setRefresh(n => n+1);
   const clear = () => {
     generation.current++;
     sending.current = false;
+    attempt.current = null;
     setChat({ turns: [] });
   };
   useEffect(() => {
     if (!browsing) return;
     let current = true;
-    setList({ tasks: [] });
+    setList(previous => ({ tasks: [], viewer: previous.viewer }));
     fetch(`${endpoint}?history${all ? `&all&offset=${page*20}` : ''}`, { cache: 'no-store' })
       .then(async res => {
-        if (!res.ok) throw new Error();
         const data = await res.json();
         if (!current) return;
-        setList(data.installed === false ? { tasks: [], scope: data.scope, temporary: true, notice: 'Task history is not enabled yet. This conversation is temporary.' } : data);
-      }).catch(() => { if (current) setList({ tasks: [], notice: 'Could not load task history.' }); });
+        if (!res.ok) { setList({ tasks: [], notice: messageText(parseUserMessage(data.message) ?? userMessage('unexpected')) }); return; }
+        setList(data.installed === false ? { tasks: [], scope: data.scope, viewer: data.viewer, temporary: true, notice: 'Recent conversations are not turned on yet. This one is temporary.' } : data);
+      }).catch(() => { if (current) setList({ tasks: [], notice: "I couldn't load your recent conversations." }); });
     return () => { current = false; };
   }, [browsing, all, page, refresh]);
 
@@ -41,34 +64,41 @@ export function useAssistantTasks(mode: PaletteMode) {
     if (!list.scope) return;
     let current = true;
     const verify = async () => {
-      try {
-        const response = await fetch(`${endpoint}?history`, { cache: 'no-store' });
-        if (response.ok && (await response.json()).scope === list.scope) return;
-      } catch { /* Hide previously loaded data if access cannot be verified. */ }
-      if (current) {
+      let response: Response, data;
+      try { response = await fetch(`${endpoint}?history`, { cache: 'no-store' }); data = await response.json(); }
+      catch { return; } // Offline: nothing to conclude, and nothing is lost.
+      if (!current || (response.ok && data.scope === list.scope)) return;
+      if (response.ok && data.viewer !== list.viewer) {
+        // Someone else signed in on this browser. Their screen must not show the last person's chat.
         clear();
-        setList({ tasks: [], notice: 'Access changed. Reopen Ask or jump.' });
-        setChat({ turns: [], locked: true, notice: 'Access changed. Reopen Ask or jump.' });
+        setList(data);
+        return;
+      }
+      if (response.ok) setList(data);
+      const notice = response.ok ? userMessage('access_changed') : parseUserMessage(data.message);
+      if (notice && (notice.code === 'signed_out' || notice.code === 'access_changed')) {
+        setChat(previous => ({ ...previous, notice, ended: notice.code === 'access_changed' && previous.turns.length > 0 }));
       }
     };
     window.addEventListener('focus', verify);
     return () => { current = false; window.removeEventListener('focus', verify); };
-  }, [list.scope]);
+  }, [list.scope, list.viewer]);
 
   const load = async (thread: string) => {
     const ticket = ++generation.current;
     sending.current = false;
-    setChat({ thread, turns: [], locked: true, notice: 'Loading conversation…' });
+    setChat({ thread, turns: [], locked: true, loading: true });
+    let notice = userMessage('network_lost');
     try {
       const res = await fetch(`${endpoint}?history&thread=${thread}`, { cache: 'no-store' });
       const data = await res.json();
-      if (!res.ok || !data.turns || data.scope !== list.scope) throw new Error();
-      if (ticket === generation.current) setChat(data);
-    } catch {
-      if (ticket === generation.current) setChat({ turns: [], locked: true, notice: 'Could not open this task. Return to search to refresh your access.' });
-    }
+      if (res.ok && data.turns && data.scope === list.scope) { if (ticket === generation.current) setChat(data); return; }
+      notice = parseUserMessage(data.message) ?? userMessage(res.ok ? 'access_changed' : 'task_unavailable');
+    } catch { /* keep the connection notice */ }
+    if (ticket === generation.current) setChat({ turns: [], notice });
   };
-  // A reopened turn may still be in flight on another tab. Poll reads only.
+
+  // A turn may still be running here or on another tab. Poll reads only, and keep what is on screen.
   useEffect(() => {
     if (mode !== 'ask' || !chat.thread || !chat.locked || chat.turns.at(-1)?.status !== 'loading' || sending.current) return;
     const ticket = generation.current;
@@ -76,46 +106,115 @@ export function useAssistantTasks(mode: PaletteMode) {
       try {
         const res = await fetch(`${endpoint}?history&thread=${chat.thread}`, { cache: 'no-store' });
         const data = await res.json();
-        if (!res.ok || !data.turns || data.scope !== list.scope) throw new Error();
-        if (ticket === generation.current) setChat(data);
+        if (ticket !== generation.current) return;
+        if (res.ok && data.turns) { misses.current = 0; if (!data.locked) announce(answered(data)); setChat(data); return; }
+        const notice = parseUserMessage(data.message) ?? userMessage('unexpected');
+        const final = res.status === 401 || res.status === 403 || res.status === 404;
+        setChat(previous => ({ ...previous, notice, locked: !final, ended: res.status === 403 || res.status === 404 }));
       } catch {
-        if (ticket === generation.current) setChat({ turns: [], locked: true, notice: checkRecord });
+        if (ticket !== generation.current) return;
+        misses.current += 1;
+        setChat(previous => ({ ...previous, ...(misses.current >= 3 ? { notice: userMessage('network_lost', { nextStep: "I'll keep checking.", changed: 'unknown', changedText: 'Your request may still be running.' }) } : {}) }));
       }
-    }, 3000);
+    }, Math.min(3000 * (misses.current + 1), 15_000));
     return () => clearTimeout(timer);
-  }, [chat, mode, list.scope]);
+  }, [chat, mode]);
 
-  const send = (question: string) => {
+  /** The saved conversation holding this request, `false` if it never arrived, null if that cannot be checked. */
+  const received = async (id: string): Promise<Page | false | null> => {
+    for (let tries = 0; tries < 3; tries += 1) {
+      try {
+        const res = await fetch(`${endpoint}?history&request=${id}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (res.ok) return data.received === false ? false : data;
+      } catch { /* still offline */ }
+      await wait(1500 * (tries + 1));
+    }
+    return null;
+  };
+
+  /** True once the server has the message. False = not accepted; the caller keeps the typed text. */
+  const send = async (question: string, accepted: () => void): Promise<boolean> => {
     if (!question || !list.scope || sending.current || chat.locked) return false;
     const ticket = ++generation.current;
     sending.current = true;
-    const previous = chat.turns;
-    setChat({ ...chat, locked: true, turns: [...previous, { question, status: 'loading' }] });
+    const base: Conversation = chat.ended ? { turns: [] } : chat;
+    const previous = base.turns;
+    const last = attempt.current;
+    const again = last?.question === question && last.thread === base.thread && last.version === previous.length;
+    const id = again ? last.id : crypto.randomUUID();
+    attempt.current = { id, question, version: previous.length, thread: base.thread };
+    setChat({ ...base, notice: undefined, ended: false, locked: true, turns: [...previous, { question, status: 'loading' }] });
     const temporary = list.temporary;
     const history = temporary ? previous.filter(t => t.result).slice(-24).map(t => ({ question: t.question,
       answer: [t.result?.answer, ...t.result?.needs?.map(n => n.label) ?? [], ...t.result?.actions?.map(a => `${a.title}: ${a.status}`) ?? []].join('\n') })) : undefined;
-    fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-      request: crypto.randomUUID(), question, thread: chat.thread, scope: list.scope, version: previous.length, history,
-    }) }).then(async res => {
+    let done = false;
+    const accept = () => { if (!done) { done = true; accepted(); } };
+    // The answer can take minutes; clear the box as soon as the message is safely stored.
+    const check = temporary ? undefined : setTimeout(async () => { const saved = await received(id); if (saved && ticket === generation.current && sending.current) accept(); }, 2000);
+    const keep = (notice: UserMessage, ended = false) => { if (ticket === generation.current) setChat({ ...base, locked: false, turns: previous, notice, ended }); };
+    const show = (data: Page) => {
+      attempt.current = null;
+      if (!data.locked) announce(answered(data));
+      if (ticket === generation.current) { accept(); setChat({ ...data, turns: data.turns ?? [] }); }
+    };
+    const recover = async (notice: UserMessage) => {
+      const saved = temporary ? null : await received(id);
+      if (saved) show(saved); else keep(saved === false ? notice : unsure);
+    };
+    try {
+      const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        request: id, question, thread: base.thread, scope: list.scope, version: previous.length, history,
+      }) });
       const data = await res.json();
-      const result = temporary ? data : data.turns?.at(-1)?.result;
-      if (res.ok && result?.actions?.some((action: { tool: string; status: string }) =>
-        action.status === 'succeeded' && action.tool.includes('booking'))) {
-        window.dispatchEvent(new window.Event('assistant:booking-changed'));
+      if (res.ok && temporary) { announce(data.actions); accept(); if (ticket === generation.current) setChat({ turns: [...previous, { question, status: 'done', result: data }] }); }
+      else if (res.ok) show(data);
+      else if (res.status === 409 && data.chat) {
+        attempt.current = null;
+        if (ticket === generation.current) setChat({ ...data.chat, notice: parseUserMessage(data.message) });
+        if (data.repeated) accept();
+      } else {
+        const notice = parseUserMessage(data.message) ?? userMessage('unexpected');
+        if (res.status >= 500 && notice.code !== 'assistant_down') await recover(notice);
+        else {
+          if (res.status !== 401 && res.status < 500) attempt.current = null;
+          keep(notice, res.status === 403 || res.status === 404);
+          // Fetch the current scope so the next message can start a new conversation.
+          if (res.status === 403) await fetch(`${endpoint}?history`, { cache: 'no-store' }).then(async r => { if (r.ok) setList(await r.json()); }).catch(() => {});
+        }
       }
-      if (ticket !== generation.current) return;
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403 || res.status === 404) setList({ tasks: [] });
-        setChat({ turns: [], locked: true, notice: res.status >= 500 ? checkRecord : data.error });
-      } else if (temporary) setChat({ turns: [...previous, { question, status: 'done', result: data }] });
-      else setChat(data);
-    }).catch(() => {
-      if (ticket === generation.current) setChat({ turns: previous, locked: true, notice: checkRecord });
-    }).finally(() => {
-      if (ticket === generation.current) sending.current = false;
+    } catch {
+      await recover(userMessage('network_lost'));
+    } finally {
+      clearTimeout(check);
+      if (ticket === generation.current) { sending.current = false; setChat(current => ({ ...current })); }
       reload();
-    });
-    return true;
+    }
+    // Left the conversation on purpose: nothing to put back.
+    return done || ticket !== generation.current;
   };
-  return { list, chat, load, clear, send, page, setPage, reload };
+
+  const updateCard = (id: string, change: (card: ConfirmationCard) => ConfirmationCard[]) => setChat(current => ({
+    ...current, turns: current.turns.map(turn => turn.result?.confirmations?.some(card => card.id === id)
+      ? { ...turn, result: { ...turn.result, confirmations: turn.result.confirmations.flatMap(card => card.id === id ? change(card) : [card]) } } : turn),
+  }));
+  const decide = async (id: string, decision: 'confirm' | 'decline') => {
+    if (settling.current.has(id)) return;
+    settling.current.add(id);
+    setDeciding(current => [...current, id]);
+    try {
+      const res = await fetch(`${endpoint}/confirm`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmationId: id, decision }) });
+      const data = await res.json();
+      if (res.ok) {
+        updateCard(id, () => [data.card, ...(data.replacement ? [data.replacement] : [])]);
+        if (data.state === 'ran') window.dispatchEvent(new window.Event('assistant:booking-changed'));
+      } else updateCard(id, card => [{ ...card, message: parseUserMessage(data.message) ?? userMessage('unexpected') }]);
+    } catch {
+      updateCard(id, card => [{ ...card, message: userMessage('network_lost', { changed: 'unknown', changedText: "I couldn't check whether it went through.", nextStep: 'Tap the button again to check. It never runs twice.' }) }]);
+    } finally {
+      settling.current.delete(id);
+      setDeciding(current => current.filter(item => item !== id));
+    }
+  };
+  return { list, chat, load, clear, send, page, setPage, reload, decide, deciding };
 }

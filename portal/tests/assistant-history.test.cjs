@@ -52,10 +52,12 @@ function adapter(sql) {
     },
     from(table) {
       assert.equal(table,'assistant_interactions');
-      const where = []; let set;
+      const where = []; let set, columns;
       return {
         update(fields) {set = Object.entries(fields).map(([k,v])=>`${k}=${k==='tools' ? 'array[]::text[]' : quote(k==='presentation'?JSON.stringify(v):v)}`);return this;},
-        eq(k,v) {where.push(`${k}=${quote(v)}`);return this;}, select(){return this;},
+        eq(k,v) {where.push(`${k}=${quote(v)}`);return this;}, select(c){columns=c;return this;}, lt(k,v){where.push(`${k}<${quote(v)}`);return this;},
+        maybeSingle(){return {data:JSON.parse(sql(`select to_jsonb(t) from (select ${columns} from assistant_interactions where ${where.join(' and ')}) t`)||'null')};},
+        then(ok){sql(`update assistant_interactions set ${set} where ${where.join(' and ')}`);ok({error:null});},
         single(){return { data: {id: sql(`update assistant_interactions set ${set} where ${where.join(' and ')} returning id`)}};},
       };
     },
@@ -84,7 +86,7 @@ test('private SQL and handlers: resume, page, role and location changes, no book
     if(question==='book' || question==='interrupted') {
       bookings++;
       actions.push({title:'Book session',status:'succeeded',operationId:randomUUID(),tool:'booking',error:null});
-      await deps.recording.onProgress(actions);
+      await deps.recording.onProgress(actions,[]);
       if(question==='interrupted') throw new Error('model interrupted');
     }
     return {actions,answer:'Saved '+question,needs:[{key:'day',kind:'date',label:'When?'}],links:[{href:'/owner',label:'Home'}],confident:true};
@@ -99,13 +101,23 @@ test('private SQL and handlers: resume, page, role and location changes, no book
   const id = randomUUID();
   const {thread} = await (await post('book',null,0,id)).json();
   assert.ok(thread);
-  assert.equal((await post('book',null,0,id)).status,409);
+  const lines=[];t.mock.method(console,'info',l=>lines.push(l));
+  const same=await post('book',null,0,id);
+  assert.equal(same.status,200);const again=await same.json();
+  assert.equal(again.thread,thread);assert.equal(again.repeated,true);assert.equal(again.turns.length,1);assert.equal(bookings,1);
+  assert.equal((await get('&request='+id)).thread,thread);assert.deepEqual(await get('&request='+randomUUID()),{received:false});
   for(let i=0;i<6;i++) assert.equal((await post('new '+i)).status,200);
   const recent=await get();
   assert.equal(recent.tasks.length,5);assert.equal(recent.more,true);
   assert.equal((await get('&offset=5')).tasks.length,4);
   for(let i=1;i<=7;i++) assert.equal((await post('next '+i,thread,i)).status,200);
-  assert.equal((await post('duplicate',thread,7)).status,409);
+  const stale=await post('duplicate',thread,7);
+  assert.equal(stale.status,409);const moved=await stale.json();
+  assert.equal(moved.code,'task_changed');assert.equal(moved.thread,thread);assert.equal(moved.chat.turns.length,8);
+  assert.equal(moved.message.code,'chat_moved_on');assert.match(moved.error,/haven't run your new message yet/);
+  const twin=await (await post('next 7',thread,7)).json();
+  assert.equal(twin.code,'task_changed');assert.equal(twin.repeated,true);assert.equal(twin.message,null);
+  assert.deepEqual(lines.map(l=>JSON.parse(l.slice(6)).reason).filter(Boolean),['repeated_request','stale_version','stale_version']);
   assert.equal(seen.length,7);assert.match(seen[0].answer,/succeeded/);
   assert.equal((await get()).tasks[0].id,thread);
   const detail=()=>get('&thread='+thread);
@@ -129,6 +141,14 @@ test('private SQL and handlers: resume, page, role and location changes, no book
   const failed=await (await POST(new Request(url,{ method:'POST',body:JSON.stringify({scope:staff.scope,request:randomUUID(),question:'interrupted',version:0}) }))).json();
   assert.equal(failed.turns[0].status,'error');
   assert.equal(failed.turns[0].result.actions[0].status,'succeeded');
+  assert.equal(failed.turns[0].message.changedText,'The changes listed here were made.');
+  // The server died in the middle of a change: unknown, not failed, and the conversation can continue.
+  sql(`update assistant_interactions set pending=true,outcome='answered',created_at=now()-interval '7 minutes',presentation='{"actions":[{"tool":"pos_checkout_saved_card","title":"Sale","operationId":null,"status":"running","error":null}],"links":[],"needs":[]}' where thread_id='${failed.thread}'`);
+  const stalled=await (await GET(new Request(url+'?history&thread='+failed.thread))).json();
+  assert.equal(stalled.turns[0].status,'error');assert.equal(stalled.locked,false);assert.equal(stalled.turns[0].message.code,'unknown_outcome');
+  assert.doesNotMatch(stalled.turns[0].error,/failed|try again/i);
+  const next=await POST(new Request(url,{method:'POST',body:JSON.stringify({scope:staff.scope,request:randomUUID(),question:'after',thread:failed.thread,version:1})}));
+  assert.equal(next.status,200);assert.equal((await next.json()).turns.length,2);
   assert.equal((await get()).tasks.length,1);
   sql(`update coaches set capabilities='{"preset":"instructor"}'`);
   assert.ok((await get()).error);
@@ -182,10 +202,10 @@ test('keyboard palette: paging, reload, long conversation, late response, separa
     await act(async()=>{enter();enter();});
   };
   await render(true);
-  assert.match(text(),/Recent tasks.*Task #4.*Recent pages.*Quick actions/);assert.doesNotMatch(text(),/Task #5/);
+  assert.match(text(),/Recent conversations.*Task #4.*Recent pages.*Quick actions/);assert.doesNotMatch(text(),/Task #5/);
   await click('See all');await click('Next');await click('Task #22');
   assert.match(text(),/id22 turn 0.*id22 turn 8/);
-  await click('Back to tasks');assert.match(text(),/Task #22/);
+  await click('Back to conversations');assert.match(text(),/Task #22/);
   await render(false);await render(true);await act(async()=>{enter();});
   assert.match(text(),/id0 turn 8/);
   await submit();assert.equal(posts.length,1);assert.equal(posts[0].thread,'id0');assert.equal(posts[0].version,9);

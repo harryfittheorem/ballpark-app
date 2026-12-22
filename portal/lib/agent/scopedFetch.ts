@@ -61,7 +61,7 @@ const sharedTables = words(
   homework_prompt_drills homework_prompt_options homework_session_rules retention_coverage retention_policies
   training_assets training_assignments training_attempts training_audit training_courses training_history training_import_batches
   training_paths training_progress training_revisions training_rules training_videos
-  agent_auth_codes agent_clients agent_grants agent_operations agent_tokens agent_owner_scope assistant_interactions assistant_knowledge
+  agent_auth_codes agent_confirmations agent_clients agent_grants agent_operations agent_tokens agent_owner_scope assistant_interactions assistant_knowledge
   marketing_report_snapshots marketing_sync_control staff_enrollment_requests`,
 );
 export type TableRule = 'located' | 'home' | 'shared' | 'tenant-only' | 'unknown';

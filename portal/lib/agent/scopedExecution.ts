@@ -8,6 +8,9 @@ import { isExpired } from './tokens';
 import { AgentUnavailableError } from './unavailable';
 import type { ActiveGrant } from './grants';
 
+const needsConfirmation = (value: unknown) =>
+  !!value && typeof value === 'object' && (value as { status?: unknown }).status === 'confirmation_required';
+
 async function log(s: Execution, status: string, error?: string) {
   const { ctx, grant, name } = s;
   const { error: failed } = await createServiceClient()
@@ -64,7 +67,7 @@ export async function scopedExecution(
         (ctx.network || ctx.effectiveLocationIds.some((id) => !data.location_ids.includes(id)))
       )
         outside();
-      if (data?.read_only && !grant.readOnly) forbidden();
+      if (data?.read_only && !grant.readOnly) forbidden('limited');
       if (
         data?.capability_groups &&
         (!grant.capabilityGroups || grant.capabilityGroups.some((g) => !data.capability_groups.includes(g)))
@@ -75,13 +78,8 @@ export async function scopedExecution(
         !(Number(grant.limits.max_amount_cents) <= data.limits.max_amount_cents)
       )
         forbidden();
-      if (
-        !data ||
-        data.revoked_at ||
-        isExpired(data.expires_at) ||
-        (data.stopped_at && kind === 'write')
-      )
-        forbidden();
+      if (!data || data.revoked_at || isExpired(data.expires_at)) forbidden('revoked');
+      if (data.stopped_at && kind === 'write') forbidden('stopped');
     }
     const sites = await guard(ctx, name, input, kind === 'write');
     const local = kind !== 'control' && !networkTool(name) && name !== 'list_features';
@@ -105,7 +103,9 @@ export async function scopedExecution(
         await log(s, 'failed', 'execution_failed');
         return value;
       }
-      if (kind !== 'write' || !(value && typeof value === 'object' && 'operation_id' in value))
+      const waiting = needsConfirmation(value);
+      if (waiting) await log(s, 'blocked', 'confirmation_required');
+      else if (kind !== 'write' || !(value && typeof value === 'object' && 'operation_id' in value))
         await log(s, 'succeeded').catch((e) => {
           // The change already ran, so never invite a retry.
           throw kind === 'write' ? new Error('Could not record activity.') : e;

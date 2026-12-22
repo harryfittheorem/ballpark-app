@@ -1,12 +1,14 @@
 'use client';
 
 import { Fragment, useEffect, useRef, useId, useState, type ReactNode } from 'react';
-import { AlertTriangle, ArrowUpRight, Check, Clock, CornerDownLeft, ListChecks, Sparkles, ThumbsDown, ThumbsUp, X } from 'lucide-react';
+import { AlertTriangle, Check, Clock, CornerDownLeft, ListChecks, Sparkles, ThumbsDown, ThumbsUp, X } from 'lucide-react';
+import { AskLink, AskNotice, ConfirmCard } from './AssistantNotices';
 import { Spinner } from '@/components/ui/Loader';
+import { messageText, type UserMessage } from '@/lib/assistant/userMessages';
 
 /** A change the assistant ran through the MCP engine, with its real ledger status. */
 export type ActionStatus = 'succeeded' | 'failed' | 'blocked' | 'queued' | 'needs_reconciliation' | 'cancelled' | 'running' | 'refused';
-export interface ExecutedAction { tool: string; title: string; operationId: string | null; status: ActionStatus; error: string | null }
+export interface ExecutedAction { tool: string; title: string; operationId: string | null; status: ActionStatus; error: string | null; message?: UserMessage | null }
 export interface AskNeed { key: string; label: string; kind: 'text' | 'choice' | 'date' | 'time'; options?: string[]; optional?: boolean }
 export interface AskAnswer {
   interactionId: string | null;
@@ -15,14 +17,21 @@ export interface AskAnswer {
   actions?: ExecutedAction[];
   confident: boolean;
   needs?: AskNeed[];
+  notices?: UserMessage[];
+  confirmations?: ConfirmationCard[];
 }
-export interface AskTurnState { question: string; status: 'loading' | 'done' | 'error'; result?: AskAnswer; error?: string }
+export interface ConfirmationCard {
+  id: string; status: 'pending' | 'confirmed' | 'declined' | 'expired' | 'replaced' | 'rejected';
+  action: string; person: string | null; location: string | null; amount: string | null; consequence: string;
+  confirmLabel: string; expiresAt: string; message?: UserMessage | null;
+}
+export interface AskTurnState { question: string; status: 'loading' | 'done' | 'error'; result?: AskAnswer; error?: string; message?: UserMessage }
 
 
 /** Minimal, safe formatting: paragraphs, "- " bullets and **bold**. No HTML is injected. */
 function Formatted({ text }: { text: string }) {
   text = text.replace(/```(?:json)?\s*[\[{][\s\S]*?```/gi, '').trim();
-  if (!text || /^[{[]\s*(?:["{\]]|$)/.test(text)) text = 'No plain-language answer was returned. Check the action status before retrying.';
+  if (!text || /^[{[]\s*(?:["{\]]|$)/.test(text)) text = "I don't have a clear answer for that. Try asking it another way.";
   const inline = (line: string): ReactNode[] => line.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
     part.startsWith('**') && part.endsWith('**') ? <strong key={index}>{part.slice(2, -2)}</strong> : <Fragment key={index}>{part}</Fragment>);
   const blocks: ReactNode[] = [];
@@ -40,23 +49,22 @@ function Formatted({ text }: { text: string }) {
 }
 
 const STATUS_LABEL: Record<ActionStatus, string> = {
-  succeeded: 'Done', failed: 'Failed', blocked: 'Blocked', queued: 'Waiting', needs_reconciliation: 'Uncertain — check the record',
-  cancelled: 'Cancelled', running: 'Still running', refused: 'Not run',
+  succeeded: 'Done', failed: 'Not done', blocked: 'Not run', queued: 'Waiting', needs_reconciliation: 'Not confirmed yet',
+  cancelled: 'Cancelled', running: 'Working', refused: 'Not run',
 };
-const statusTone = (status: ActionStatus) => status === 'succeeded' ? 'ok' : status === 'queued' || status === 'running' ? 'wait' : 'bad';
+const statusTone = (status: ActionStatus) => status === 'succeeded' ? 'ok' : status === 'queued' || status === 'running' || status === 'needs_reconciliation' ? 'wait' : 'bad';
 
 /** Changes the assistant ran this turn, each with the status recorded in the operation ledger. */
 function ExecutedActions({ actions }: { actions: ExecutedAction[] }) {
   return (
-    <ul className="gx-ai-actions" aria-label="Changes made">
+    <ul className="gx-ai-actions" aria-label="Steps run">
       {actions.map((action, index) => {
         const tone = statusTone(action.status);
         const Icon = tone === 'ok' ? Check : tone === 'wait' ? Clock : action.status === 'refused' ? X : AlertTriangle;
         return (
           <li key={`${action.operationId ?? action.tool}-${index}`} className={`gx-ai-action is-${tone}`}>
-            <span className="gx-ai-action-status"><Icon size={12} aria-hidden="true" />{STATUS_LABEL[action.status] ?? action.status}</span>
+            <span className="gx-ai-action-status"><Icon size={12} aria-hidden="true" />{action.message?.changed === 'unknown' ? STATUS_LABEL.needs_reconciliation : STATUS_LABEL[action.status] ?? 'Not confirmed yet'}</span>
             <span className="gx-ai-action-title">{action.title}</span>
-            {action.error && action.status !== 'succeeded' && <span className="gx-ai-action-error">{action.error}</span>}
           </li>
         );
       })}
@@ -139,34 +147,55 @@ function Feedback({ interactionId }: { interactionId: string }) {
   );
 }
 
-export function AssistantThread({ turns, onNavigate, onReply, readOnly }: { readOnly?: boolean; turns: AskTurnState[]; onNavigate: (href: string) => void; onReply: (text: string) => void }) {
+/** Says so when an answer is slow, instead of looking stuck. */
+function Working() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setSlow(true), 60_000); return () => clearTimeout(timer); }, []);
+  return <p className="gx-ai-loading" role="status"><Spinner size={13} label="Working" /> Working on your request…{slow && ' This is taking longer than usual. I’ll keep checking.'}</p>;
+}
+
+export function AssistantThread({ turns, onNavigate, onReply, onDecide, deciding = [], notice, noticeAction, readOnly }: {
+  readOnly?: boolean; turns: AskTurnState[]; onNavigate: (href: string) => void; onReply: (text: string) => void;
+  onDecide: (id: string, decision: 'confirm' | 'decline') => void; deciding?: string[];
+  notice?: UserMessage; noticeAction?: { label: string; run: () => void };
+}) {
   const container = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = container.current;
     if (node) node.scrollTop = node.scrollHeight;
-  }, [turns]);
+  }, [turns, notice]);
   const busy = readOnly || turns.some(turn => turn.status === 'loading');
   return (
     <div ref={container} id="gx-jump-results" className="gx-command-results gx-ai-thread" aria-live="polite">
-      {turns.map((turn, index) => (
+      {turns.map((turn, index) => {
+        const latest = index === turns.length - 1 && !busy;
+        const result = turn.result;
+        const notices = result?.notices ?? [];
+        // The same words as the notices are kept in `answer` for older apps; show them once.
+        const answer = result && !(notices.length && result.answer === notices.map(messageText).join('\n')) ? result.answer : '';
+        return (
         <article key={index} className="gx-answer gx-ai-turn">
           <p className="gx-ai-question">{turn.question}</p>
-          {turn.status === 'loading' && <p className="gx-ai-loading"><Spinner size={13} label="Thinking" /> Working on your request…</p>}
-          {turn.status === 'error' && <p className="gx-ai-error" role="alert">{turn.error}</p>}
-          {turn.result && <>
-            <p className="gx-eyebrow"><Sparkles size={10} aria-hidden="true" /> {turn.result.needs?.length ? 'A few details needed' : turn.result.confident ? 'Answer' : 'Best answer — not fully sure'}</p>
-            <Formatted text={turn.result.answer} />
-            {!!turn.result.needs?.length && <NeedsForm needs={turn.result.needs} active={index === turns.length - 1 && !busy} onReply={onReply} />}
-            {!!turn.result.actions?.length && <ExecutedActions actions={turn.result.actions} />}
-            {!!turn.result.links.length && (
+          {result && <>
+            {(answer || !!result.needs?.length) && <p className="gx-eyebrow"><Sparkles size={10} aria-hidden="true" /> {result.needs?.length ? 'A few details needed' : result.confident || turn.status === 'loading' || notices.length ? 'Answer' : 'Best answer — not fully sure'}</p>}
+            {answer && <Formatted text={answer} />}
+            {notices.map((message, i) => <AskNotice key={message.code + i} message={message} onNavigate={onNavigate} onReply={latest ? onReply : undefined} />)}
+            {!!result.needs?.length && <NeedsForm needs={result.needs} active={latest} onReply={onReply} />}
+            {!!result.actions?.length && <ExecutedActions actions={result.actions} />}
+            {result.confirmations?.map(card => <ConfirmCard key={card.id} card={card} busy={deciding.includes(card.id)} onDecide={onDecide} onReply={busy ? undefined : onReply} onNavigate={onNavigate} />)}
+            {!!result.links.length && (
               <div className="gx-answer-links">
-                {turn.result.links.map(link => <button key={link.href + link.label} type="button" className="gx-answer-link" onClick={() => onNavigate(link.href)}>{link.label}<ArrowUpRight size={12} aria-hidden="true" /></button>)}
+                {result.links.map(link => <AskLink key={link.href + link.label} {...link} onNavigate={onNavigate} />)}
               </div>
             )}
-            {turn.result.interactionId && <Feedback interactionId={turn.result.interactionId} />}
           </>}
+          {turn.status === 'loading' && <Working />}
+          {turn.status === 'error' && turn.message && <AskNotice message={turn.message} onNavigate={onNavigate} />}
+          {result?.interactionId && <Feedback interactionId={result.interactionId} />}
         </article>
-      ))}
+        );
+      })}
+      {notice && <AskNotice message={notice} onNavigate={onNavigate} action={noticeAction} />}
     </div>
   );
 }

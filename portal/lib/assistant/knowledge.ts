@@ -1,3 +1,4 @@
+import { PlainError } from './plainError';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import type { AssistantContext } from './context';
 
@@ -50,7 +51,7 @@ export async function reviewQueue(ctx: AssistantContext): Promise<ReviewItem[]> 
     .eq('review_status', 'open').or('outcome.neq.answered,rating.eq.-1');
   if (ctx.role === 'owner') query = query.eq('tenant_id', ctx.tenantId!);
   const { data, error } = await query.order('created_at', { ascending: false }).limit(100);
-  if (error) throw new Error('The review list could not be loaded.');
+  if (error) throw new PlainError('The review list could not be loaded.');
   return (data ?? []).map(row => ({
     id: row.id, question: row.question, answer: row.answer, role: row.role, outcome: row.outcome, rating: row.rating, createdAt: row.created_at,
     location: (row.tenants as unknown as { name?: string } | null)?.name ?? null,
@@ -74,30 +75,30 @@ export async function frequentQuestions(ctx: AssistantContext): Promise<{ questi
 }
 
 export async function teachAnswer(ctx: AssistantContext, input: { question: string; answer: string; interactionId?: string }): Promise<void> {
-  if (!canReview(ctx)) throw new Error('Only owners and HQ can approve answers.');
+  if (!canReview(ctx)) throw new PlainError('Only owners and HQ can approve answers.');
   const question = input.question.trim(), answer = input.answer.trim();
-  if (!question || !answer || question.length > 500 || answer.length > 4000) throw new Error('Enter a question (up to 500 characters) and an answer (up to 4,000).');
+  if (!question || !answer || question.length > 500 || answer.length > 4000) throw new PlainError('Enter a question (up to 500 characters) and an answer (up to 4,000).');
   const client = db();
   if (input.interactionId) {
     let check = client.from('assistant_interactions').select('id').eq('id', input.interactionId);
     if (ctx.role === 'owner') check = check.eq('tenant_id', ctx.tenantId!);
     const { data } = await check.maybeSingle();
-    if (!data) throw new Error('That question was not found.');
+    if (!data) throw new PlainError('That question was not found.');
   }
   const { error } = await client.from('assistant_knowledge').insert({
     tenant_id: ctx.role === 'owner' ? ctx.tenantId : null, question, answer,
     source_interaction_id: input.interactionId ?? null, created_by: ctx.userId,
   });
-  if (error) throw new Error('The answer could not be saved.');
+  if (error) throw new PlainError('The answer could not be saved.');
   if (input.interactionId) await resolveInteraction(ctx, input.interactionId, 'resolved');
 }
 
 export async function resolveInteraction(ctx: AssistantContext, id: string, status: 'resolved' | 'dismissed'): Promise<void> {
-  if (!canReview(ctx)) throw new Error('Only owners and HQ can review questions.');
+  if (!canReview(ctx)) throw new PlainError('Only owners and HQ can review questions.');
   let query = db().from('assistant_interactions').update({ review_status: status }).eq('id', id);
   if (ctx.role === 'owner') query = query.eq('tenant_id', ctx.tenantId!);
   const { error } = await query;
-  if (error) throw new Error('The question could not be updated.');
+  if (error) throw new PlainError('The question could not be updated.');
 }
 
 /** Entries this reviewer manages: owners their location's, HQ the network-wide ones. */
@@ -106,13 +107,13 @@ export async function managedKnowledge(ctx: AssistantContext): Promise<Knowledge
   const base = db().from('assistant_knowledge').select('id, tenant_id, question, answer, created_at').eq('active', true);
   const scoped = ctx.role === 'owner' ? base.eq('tenant_id', ctx.tenantId!) : base.is('tenant_id', null);
   const { data, error } = await scoped.order('created_at', { ascending: false }).limit(200);
-  if (error) throw new Error('Approved answers could not be loaded.');
+  if (error) throw new PlainError('Approved answers could not be loaded.');
   return (data ?? []).map(row => ({ id: row.id, question: row.question, answer: row.answer, scope: row.tenant_id ? 'location' : 'network', createdAt: row.created_at }));
 }
 
 export async function retireKnowledge(ctx: AssistantContext, id: string): Promise<void> {
-  if (!canReview(ctx)) throw new Error('Only owners and HQ can remove answers.');
+  if (!canReview(ctx)) throw new PlainError('Only owners and HQ can remove answers.');
   const base = db().from('assistant_knowledge').update({ active: false }).eq('id', id);
   const { error } = await (ctx.role === 'owner' ? base.eq('tenant_id', ctx.tenantId!) : base.is('tenant_id', null));
-  if (error) throw new Error('The answer could not be removed.');
+  if (error) throw new PlainError('The answer could not be removed.');
 }
