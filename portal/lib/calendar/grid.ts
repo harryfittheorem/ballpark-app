@@ -16,8 +16,12 @@ export interface GridEvent {
   calendarId: string;
   calendarName: string;
   staff: string;
+  /** Gym wall-clock time, for drawing: local date getters read the gym's clock. */
   start: string;
   end: string;
+  /** The real instants, for saving and for comparing with now. */
+  startsAt: string;
+  endsAt: string;
   status: string;
   phone: string | null;
   email: string | null;
@@ -41,6 +45,7 @@ export interface StaffChoice {
 interface BookingSource {
   locationId?: string;
   locationName?: string;
+  timeZone?: string;
   id: string;
   kidName: string;
   attending?: string | null;
@@ -74,6 +79,28 @@ interface AppointmentSource {
   ends_at: string;
   host: string;
   status: string;
+}
+
+/**
+ * The same clock reading as at the gym, expressed in this device's zone, so
+ * ordinary local date code shows gym time. Never save the result.
+ */
+export function wallDate(value: string | number | Date, timeZone?: string): Date {
+  const instant = new Date(value);
+  if (!timeZone || Number.isNaN(instant.getTime())) return instant;
+  try {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }).formatToParts(instant).map(part => [part.type, part.value]));
+    return new Date(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+  } catch {
+    return instant;
+  }
+}
+
+function wallIso(value: string, timeZone?: string): string {
+  const date = wallDate(value, timeZone);
+  return Number.isNaN(date.getTime()) ? value : date.toISOString();
 }
 
 export function calendarHue(id: string): number {
@@ -245,8 +272,10 @@ export function bookingToEvent(booking: BookingSource): GridEvent {
     calendarId: booking.calendarId || (lead ? 'leads' : MEMBER_CALENDAR_ID),
     calendarName: booking.calendarName || (lead ? 'Lead calendar' : 'Member sessions'),
     staff,
-    start: booking.scheduledStart,
-    end: booking.scheduledEnd || booking.scheduledStart,
+    start: wallIso(booking.scheduledStart, booking.timeZone),
+    end: wallIso(booking.scheduledEnd || booking.scheduledStart, booking.timeZone),
+    startsAt: booking.scheduledStart,
+    endsAt: booking.scheduledEnd || booking.scheduledStart,
     status: booking.status,
     phone: booking.contactPhone ?? null,
     email: booking.contactEmail ?? null,
@@ -263,7 +292,7 @@ export function bookingToEvent(booking: BookingSource): GridEvent {
   };
 }
 
-export function appointmentToEvent(appointment: AppointmentSource, roleBase: string): GridEvent {
+export function appointmentToEvent(appointment: AppointmentSource, roleBase: string, timeZone?: string): GridEvent {
   const contact = leadContact({
     parent: appointment.parent,
     athlete: appointment.athlete,
@@ -276,8 +305,10 @@ export function appointmentToEvent(appointment: AppointmentSource, roleBase: str
     calendarId: appointment.calendar_id || 'leads',
     calendarName: appointment.calendar_name || 'Lead calendar',
     staff: appointment.host || '',
-    start: appointment.starts_at,
-    end: appointment.ends_at || appointment.starts_at,
+    start: wallIso(appointment.starts_at, timeZone),
+    end: wallIso(appointment.ends_at || appointment.starts_at, timeZone),
+    startsAt: appointment.starts_at,
+    endsAt: appointment.ends_at || appointment.starts_at,
     status: appointment.status,
     phone: contact.phone,
     email: contact.email,

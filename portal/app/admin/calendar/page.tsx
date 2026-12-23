@@ -20,6 +20,9 @@ async function AdminCalendarPage() {
   } catch {
     bookings = [];
   }
+  const location = locationId
+    ? await client.from('locations').select('timezone').eq('id', locationId).maybeSingle()
+    : null;
   return (
     <CalendarHub
       roleBase="/admin"
@@ -27,6 +30,7 @@ async function AdminCalendarPage() {
       locationId={locationId}
       memberBookingPath={tenant.data?.slug ? `/book/${tenant.data.slug}` : null}
       initialBookings={bookings}
+      timeZone={location?.data?.timezone || 'America/Chicago'}
     />
   );
 }

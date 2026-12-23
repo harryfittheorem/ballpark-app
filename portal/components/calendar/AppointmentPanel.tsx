@@ -11,6 +11,7 @@ import {
   type AthleteMembershipSummary,
   type SchedulingAthlete,
 } from '@/lib/bookingEntitlement';
+import { zonedWallTimeToUtc } from '@/lib/assistant/zonedTime';
 import { displayStaff, formatDay, MEMBER_CALENDAR_ID, statusLabel, type GridEvent, type StaffChoice } from '@/lib/calendar/grid';
 import type { CalendarAppointment, CalendarSnapshot, PublicCalendar } from '@/lib/crm/calendar-types';
 
@@ -50,15 +51,15 @@ function toAppointment(event: GridEvent): CalendarAppointment {
     thread_id: threadIdFrom(event.conversationHref),
     parent: event.title,
     athlete: '',
-    starts_at: event.start,
-    ends_at: event.end,
+    starts_at: event.startsAt,
+    ends_at: event.endsAt,
     host: event.staff,
     status: event.status,
   };
 }
 
 export function AppointmentPanel({
-  mode, locationId, event, start, calendars, staff, snapshot, fixtures, onClose, onSaved, onSnapshot,
+  mode, locationId, event, start, calendars, staff, snapshot, timeZone, fixtures, onClose, onSaved, onSnapshot,
 }: {
   mode: 'create' | 'detail';
   locationId: string;
@@ -67,6 +68,8 @@ export function AppointmentPanel({
   calendars: BookableCalendar[];
   staff: StaffChoice[];
   snapshot: CalendarSnapshot | null;
+  /** The location's zone: typed and clicked times are gym time. */
+  timeZone?: string;
   fixtures?: AppointmentFixtures;
   onClose: () => void;
   onSaved: () => void;
@@ -92,6 +95,7 @@ export function AppointmentPanel({
       calendars={calendars}
       staff={staff}
       snapshot={snapshot}
+      timeZone={timeZone}
       fixtures={fixtures}
       onClose={onClose}
       onSaved={onSaved}
@@ -172,12 +176,13 @@ function Detail({ event, locationId, snapshot, onClose, onSaved, onSnapshot }: {
   );
 }
 
-function Create({ locationId, start, calendars, staff, snapshot, fixtures, onClose, onSaved }: {
+function Create({ locationId, start, calendars, staff, snapshot, timeZone, fixtures, onClose, onSaved }: {
   locationId: string;
   start: Date;
   calendars: BookableCalendar[];
   staff: StaffChoice[];
   snapshot: CalendarSnapshot | null;
+  timeZone?: string;
   fixtures?: AppointmentFixtures;
   onClose: () => void;
   onSaved: () => void;
@@ -281,19 +286,26 @@ function Create({ locationId, start, calendars, staff, snapshot, fixtures, onClo
     return leadHits.filter(item => item.name.toLowerCase().includes(term)).slice(0, 8);
   }, [leadHits, contactName]);
 
-  const zone = snapshot?.calendars.find(item => item.id === calendarId)?.timezone;
+  const zone = snapshot?.calendars.find(item => item.id === calendarId)?.timezone || timeZone;
+  /** The typed gym time as an instant; null while incomplete. */
+  const typedInstant = () => {
+    const [date, time] = when.split('T');
+    if (!date || !time) return null;
+    const instant = timeZone ? zonedWallTimeToUtc(date, time, timeZone) : new Date(when);
+    return Number.isFinite(instant.getTime()) ? instant : null;
+  };
   const memberBlockReason = !lead
     ? getAthleteBookingBlockReason(
         member?.membership,
-        when && Number.isFinite(Date.parse(when)) ? [new Date(when).toISOString()] : [],
+        typedInstant() ? [typedInstant()!.toISOString()] : [],
       )
     : null;
 
   async function saveMember(event: React.FormEvent) {
     event.preventDefault();
     if (busy || !member || !selectedType || !locationId || memberBlockReason) return;
-    const startAt = new Date(when);
-    if (!Number.isFinite(startAt.getTime()) || startAt <= new Date()) { setError('Choose a future date and time.'); return; }
+    const startAt = typedInstant();
+    if (!startAt || startAt <= new Date()) { setError('Choose a future date and time.'); return; }
     const payload = {
       kid_id: member.id,
       location_id: locationId,

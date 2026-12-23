@@ -1800,6 +1800,7 @@ export { getRetentionDataset } from '@/lib/retention/queries';
 export type ScheduleBooking = {
   locationName?: string;
   locationId?: string;
+  timeZone?: string;
   seriesId?: string;
   occurrenceNumber?: number;
   isCampBooking?: boolean;

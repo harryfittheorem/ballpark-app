@@ -113,7 +113,7 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
     ? await safe('Session details', notices, async () => {
       const { data, error } = await supabase
         .from('bookings')
-        .select('id, session_type_id, kid_id')
+        .select('id, session_type_id, kid_id, lead_appointment_id, crm_prospect_id')
         .in('id', bookingIds);
       if (error) throw error;
       return data ?? [];
@@ -159,15 +159,30 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
     ?? memberships.find((row) => row.kid_id === kidId)
     ?? null;
 
+  // Web calendar bookings have no athlete record; their names come from the calendar.
+  const leadNames = extra.some((row) => row.lead_appointment_id)
+    ? await safe('Lead names', notices, async () => {
+      const { data, error } = await (
+        supabase as unknown as import('@supabase/supabase-js').SupabaseClient
+      ).rpc('crm_calendar_snapshot', { p_location: locationId });
+      if (error) throw error;
+      const appointments = (data as { appointments?: { id: string; parent?: string; athlete?: string }[] } | null)?.appointments;
+      return appointments ?? [];
+    }, [])
+    : [];
+  const leadNameById = new Map(leadNames.map((row) => [row.id, row]));
+
   const rows: RosterSourceRow[] = scoped.map((row) => {
     const detail = extraById.get(row.id);
     const type = detail ? typeById.get(detail.session_type_id) : undefined;
     const kid = row.kid_id ? kidById.get(row.kid_id) : undefined;
     const membership = membershipForKid(row.kid_id);
     const coachName = [row.coach_first_name, row.coach_last_name].filter(Boolean).join(' ') || 'Unassigned';
-    const isLead = row.is_lead === true || !!row.lead_appointment_id || !!row.crm_prospect_id;
-    const leadParent = row.lead_parent_name?.trim() || '';
-    const leadAthlete = row.lead_athlete_name?.trim() || '';
+    const isLead = row.is_lead === true || !!row.lead_appointment_id || !!row.crm_prospect_id
+      || !!detail?.lead_appointment_id || !!detail?.crm_prospect_id;
+    const named = leadNameById.get(detail?.lead_appointment_id ?? '');
+    const leadParent = row.lead_parent_name?.trim() || named?.parent?.trim() || '';
+    const leadAthlete = row.lead_athlete_name?.trim() || named?.athlete?.trim() || '';
     const kidName = isLead
       ? leadAthlete || leadParent || 'Lead'
       : [row.kid_first_name, row.kid_last_name].filter(Boolean).join(' ') || 'Member';

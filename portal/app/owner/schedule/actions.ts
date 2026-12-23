@@ -39,7 +39,7 @@ export const fetchScheduleRange = ownerAction({ args: [null, null, 'location_id'
 ): Promise<FetchScheduleResult> {
   const { client: supabase, tenantId, role } = await schedulingActor();
   const start = Date.parse(rangeStart), end = Date.parse(rangeEnd);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end - start > 43 * 86400000) {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end - start > 45 * 86400000) {
     throw new Error('Invalid schedule date range.');
   }
   const { locations } = await getSchedulingOptions();
@@ -127,6 +127,7 @@ export const fetchScheduleRange = ownerAction({ args: [null, null, 'location_id'
     }
   }
   const locationNames = new Map(locations.map(location => [location.id, location.name]));
+  const locationZones = new Map(locations.map(location => [location.id, location.timezone ?? undefined]));
   const threadIds = [...new Set(rows.map(row => row.crm_prospect_id).filter((id): id is string => !!id))];
   const appointmentIds = [...new Set(rows.map(row => row.lead_appointment_id).filter((id): id is string => !!id))];
   const threads = new Map<string, { phone: string | null; data: Record<string, unknown> | null }>();
@@ -195,6 +196,7 @@ export const fetchScheduleRange = ownerAction({ args: [null, null, 'location_id'
       isCampBooking: !!camp?.enrollment_id,
       locationId:     b.location_id,
       locationName:   locationNames.get(b.location_id),
+      timeZone:       locationZones.get(b.location_id),
       kidName:        contact.title,
       attending:      contact.attending,
       contactPhone:   contact.phone,
@@ -294,7 +296,7 @@ async function loadAthleteMembershipMap(
 export const getSchedulingOptions = ownerAction({ args: ['kid_id'] }, async function getSchedulingOptions(initialAthleteId?: string) {
   const { client, tenantId, role } = await schedulingActor();
   const [locations, types, resources, capacities] = await Promise.all([
-    client.from('locations').select('id, name').eq('tenant_id', tenantId).order('name'),
+    client.from('locations').select('id, name, timezone').eq('tenant_id', tenantId).order('name'),
     client.from('session_types').select('id, name, type_category, duration_minutes').eq('tenant_id', tenantId).eq('is_active', true).order('name'),
     client.from('scheduling_resources').select('location_id, cage_number, purpose').eq('tenant_id', tenantId).eq('is_active', true),
     client.from('scheduling_location_rules').select('location_id, lesson_capacity, rental_capacity, capacity_source, approved_at').eq('tenant_id', tenantId),

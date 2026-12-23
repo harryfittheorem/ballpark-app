@@ -24,6 +24,9 @@ import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/th
 import { ownerDark } from '@/theme/ownerBright';
 import { errorMessage } from '@/utils/error';
 
+import { gymWallDate } from '@/utils/gymTime';
+import { useGymZones } from '@/hooks/useGymZones';
+
 type Props = {
   camp: FamilyUpcomingCamp | null;
   kidId: string;
@@ -40,9 +43,9 @@ function makeIdempotencyKey(eventId: string, kidId: string): string {
   return `camp-${eventId.slice(0, 8)}-${kidId.slice(0, 8)}-${rand}`;
 }
 
-function formatDayWindow(startsAt: string, endsAt: string): string {
-  const start = new Date(startsAt);
-  const end = new Date(endsAt);
+function formatDayWindow(startsAt: string, endsAt: string, timeZone: string): string {
+  const start = gymWallDate(startsAt, timeZone);
+  const end = gymWallDate(endsAt, timeZone);
   const datePart = start.toLocaleDateString(undefined, {
     weekday: 'short',
     month: 'short',
@@ -140,6 +143,7 @@ export default function CampCheckoutSheet({
   onClose,
   onEnrolled,
 }: Props) {
+  const zoneOf = useGymZones();
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [activeIntent, setActiveIntent] = useState<CampCheckoutIntentResponse | null>(null);
@@ -319,7 +323,7 @@ export default function CampCheckoutSheet({
               {camp.days.map((day) => (
                 <View key={day.id} style={styles.dayRow}>
                   <Text style={styles.dayBadge}>Day {day.day_number}</Text>
-                  <Text style={styles.dayText}>{formatDayWindow(day.starts_at, day.ends_at)}</Text>
+                  <Text style={styles.dayText}>{formatDayWindow(day.starts_at, day.ends_at, zoneOf(camp.location_id))}</Text>
                 </View>
               ))}
             </View>

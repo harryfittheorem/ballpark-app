@@ -49,10 +49,13 @@ export function BookContactSearchSheet({
   visible,
   onClose,
   onSelect,
+  onNewLead,
 }: {
   visible: boolean;
   onClose: () => void;
   onSelect: (member: MemberProfile) => void;
+  /** Shown when someone who is not a member yet can be booked. */
+  onNewLead?: () => void;
 }) {
   const owner = useOwner();
   const palette = useOwnerPalette();
@@ -163,6 +166,16 @@ export function BookContactSearchSheet({
               </Pressable>
             ) : null}
           </View>
+          {onNewLead ? (
+            <Pressable
+              testID="book-new-lead"
+              accessibilityRole="button"
+              onPress={onNewLead}
+              style={styles.newLead}
+            >
+              <Text style={styles.newLeadText}>+ New lead (not a member yet)</Text>
+            </Pressable>
+          ) : null}
           {searching ? (
             <Text testID="book-contact-searching" style={styles.statusHint}>
               Searching contacts…
@@ -224,6 +237,16 @@ export function BookContactSearchSheet({
 
 function makeStyles(palette: OwnerPalette) {
   return StyleSheet.create({
+    newLead: {
+      minHeight: ownerHit.min,
+      justifyContent: 'center',
+      alignSelf: 'flex-start',
+    },
+    newLeadText: {
+      fontFamily: fontFamilies.interSemiBold,
+      fontSize: 14,
+      color: palette.ink,
+    },
     searchWrap: { gap: 6 },
     searchBar: {
       minHeight: ownerHit.min,

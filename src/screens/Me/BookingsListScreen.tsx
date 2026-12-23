@@ -19,6 +19,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { gymWallDate } from '@/utils/gymTime';
+import { useGymZones } from '@/hooks/useGymZones';
 import { SkeletonCards } from '@/components/ui/Skeleton';
 import type { FamilyBooking } from '@/api/bookings';
 import { useFamilyBookings } from '@/hooks/useFamilyBookings';
@@ -38,8 +40,8 @@ const MONTHS = [
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ] as const;
 
-function formatDateTime(iso: string): string {
-  const d = new Date(iso);
+function formatDateTime(iso: string, timeZone: string): string {
+  const d = gymWallDate(iso, timeZone);
   const wk = WEEKDAYS[d.getDay()];
   const mo = MONTHS[d.getMonth()];
   const day = d.getDate();
@@ -88,6 +90,7 @@ function WaitlistRow({
   onLeave: () => void;
   onClaim: () => void;
 }) {
+  const zoneOf = useGymZones();
   const kidName = entry.kid
     ? `${entry.kid.first_name} ${entry.kid.last_name}`.trim()
     : 'Unknown kid';
@@ -108,7 +111,7 @@ function WaitlistRow({
           </Text>
         </View>
       </View>
-      <Text style={styles.dateTime}>{formatDateTime(entry.scheduled_start)}</Text>
+      <Text style={styles.dateTime}>{formatDateTime(entry.scheduled_start, zoneOf(entry.location_id))}</Text>
       <Text style={styles.meta}>
         {sessionName} · {coachName} · {locationName}
       </Text>
@@ -148,6 +151,7 @@ function BookingRow({
   booking: FamilyBooking;
   onPress: () => void;
 }) {
+  const zoneOf = useGymZones();
   const kidName = booking.kid
     ? `${booking.kid.first_name} ${booking.kid.last_name}`.trim()
     : 'Unknown kid';
@@ -162,7 +166,7 @@ function BookingRow({
         <Text style={styles.kidName}>{kidName}</Text>
         <StatusBadge status={booking.status} />
       </View>
-      <Text style={styles.dateTime}>{formatDateTime(booking.scheduled_start)}</Text>
+      <Text style={styles.dateTime}>{formatDateTime(booking.scheduled_start, zoneOf(booking.location_id))}</Text>
       <Text style={styles.meta}>
         {coachName} · {locationName}
       </Text>

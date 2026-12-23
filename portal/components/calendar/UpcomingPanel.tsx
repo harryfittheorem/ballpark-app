@@ -54,7 +54,7 @@ export function UpcomingPanel({
   const searchTerm = search.trim().toLowerCase();
   const visible = events
     .filter(event => {
-      if (!inUpcomingList(list, event.status, event.start, now) || !statusMatches(event.status, status)) {
+      if (!inUpcomingList(list, event.status, event.startsAt, now) || !statusMatches(event.status, status)) {
         return false;
       }
       if (!searchTerm) return true;

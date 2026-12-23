@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { gymWallDate } from '@/utils/gymTime';
 import { SkeletonCards, SkeletonTiles } from '@/components/ui/Skeleton';
 import { getFamilyCoachingRecords } from '@/api/coaching';
 import type { FamilyUpcomingCamp } from '@/api/homeFeed';
@@ -209,7 +210,7 @@ export default function HomeScreen() {
                 <SkeletonCards count={1} lines={1} />
               ) : (
               <UpcomingSessionCard
-                date={upcoming?.scheduledStart}
+                date={upcoming ? gymWallDate(upcoming.scheduledStart, upcoming.timeZone) : undefined}
                 durationMinutes={upcoming?.durationMinutes}
                 coachName={upcoming?.coachName}
                 location={upcoming?.locationName}

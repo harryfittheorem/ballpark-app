@@ -54,6 +54,7 @@ export default function TodayScreen() {
   const [callsOpen, setCallsOpen] = useState(false);
   const [bookPickOpen, setBookPickOpen] = useState(false);
   const [bookMember, setBookMember] = useState<MemberProfile | null>(null);
+  const [bookLead, setBookLead] = useState(false);
   const [callItem, setCallItem] = useState<CallDueItem | null>(null);
   const [doneCalls, setDoneCalls] = useState<Record<string, boolean>>({});
   const today = owner.today;
@@ -275,9 +276,21 @@ export default function TodayScreen() {
           setBookPickOpen(false);
           setBookMember(member);
         }}
+        onNewLead={() => {
+          setBookPickOpen(false);
+          setBookLead(true);
+        }}
       />
 
-      <BookSessionSheet visible={!!bookMember} member={bookMember} onClose={() => setBookMember(null)} />
+      <BookSessionSheet
+        visible={!!bookMember || bookLead}
+        member={bookMember}
+        newLead={bookLead}
+        onClose={() => {
+          setBookMember(null);
+          setBookLead(false);
+        }}
+      />
       <CallSheet
         visible={!!callItem}
         thread={owner.state.threads.find((thread) => thread.id === callItem?.threadId) ?? null}

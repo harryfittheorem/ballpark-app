@@ -339,6 +339,7 @@ function loadCalendarsApi(portalJson, rpc) {
     '@/lib/supabase': { supabase: { rpc } },
     '@/owner/live': { mapMembershipStatus: (v) => v },
     '@/owner/moneyLive': { portalSend: async () => ({ ok: true, json: portalJson }) },
+    '@/utils/uuid': { uuidv4: () => 'key' },
   });
 }
 

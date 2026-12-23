@@ -25,7 +25,7 @@ const session = { access_token: token, refresh_token: 'r', token_type: 'bearer',
 
 const allDay = [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, windows: [{ start: '09:00', end: '17:00' }] }));
 const tables: Record<string, Record<string, unknown>[]> = {
-  locations: [{ id: LOCATION, tenant_id: TENANT, name: 'Test Academy', timezone: 'America/Chicago' }],
+  locations: [{ id: LOCATION, tenant_id: TENANT, name: 'Test Academy', timezone: 'America/Chicago', cage_rental_enabled: true }],
   staff_locations: [{ user_id: USER, location_id: LOCATION }],
   session_types: [
     { id: LESSON, name: 'Hitting Lesson', type_category: 'private', duration_minutes: 60, capacity: 1, is_active: true },
@@ -51,6 +51,7 @@ type Overrides = {
 /** Signs in a GM and answers every outside request. */
 async function simulateBackend(page: Page, overrides: Overrides = {}) {
   const created: Record<string, unknown>[] = [];
+  const webBooked: Record<string, unknown>[] = [];
   const updated: Record<string, unknown>[] = [];
   const unhandled: string[] = [];
 
@@ -88,6 +89,10 @@ async function simulateBackend(page: Page, overrides: Overrides = {}) {
       return reply(route, single ? rows[0] ?? {} : rows);
     }
 
+    if (url.pathname.endsWith('/api/crm/calendars') && request.method() === 'POST') {
+      webBooked.push(request.postDataJSON().command);
+      return reply(route, { appointment: { id: BOOKING, host: 'Pat Lee' } });
+    }
     if (url.pathname.endsWith('/api/crm/calendars')) {
       const date = url.searchParams.get('date');
       if (date) {
@@ -96,7 +101,7 @@ async function simulateBackend(page: Page, overrides: Overrides = {}) {
           starts_at: `${date}T${hour}:00:00+00:00`, ends_at: `${date}T${hour + 1}:00:00+00:00`,
         })) } });
       }
-      return reply(route, { snapshot: { timezone: 'America/Chicago', calendars: [{
+      return reply(route, { snapshot: { timezone: 'America/Chicago', hosts: [{ id: COACH, name: 'Pat Lee' }], calendars: [{
         id: 'cal-live', slug: 'swing-check', name: 'Swing Check', mode: 'Shared pool', active: true,
         service_id: LESSON, duration: 60, horizon: 14, notice: 0, before: 0, after: 0,
         timezone: 'America/Chicago', hosts: [COACH], cage: '', weekly: allDay, exceptions: [],
@@ -123,10 +128,39 @@ async function simulateBackend(page: Page, overrides: Overrides = {}) {
       return /^sb-.*-auth-token$/.test(key) ? value : read.call(this, key);
     };
   }, JSON.stringify(session));
-  return { created, updated };
+  return { created, updated, webBooked };
 }
 
-test('live data: Front Desk calendars load, booking saves, and editing updates in place', async ({ page }) => {
+test('live data: a web calendar books a new lead through the web route', async ({ page }) => {
+  const { created, webBooked } = await simulateBackend(page);
+
+  await page.goto('/');
+  await page.getByTestId('quick-book-session').click();
+  await page.getByTestId('book-new-lead').click();
+  await page.getByTestId('book-calendar-select').click();
+  // A new lead has no membership, so only web calendars are offered.
+  await expect(page.getByTestId(`book-calendar-option-${LESSON}`)).toHaveCount(0);
+  await page.getByTestId('book-calendar-option-cal-live').click();
+  await page.getByTestId('book-day-select').click();
+  await page.locator('[data-testid^="book-day-option-"]').nth(1).click();
+  await page.getByTestId('book-time-select').click();
+  await page.locator('[data-testid^="book-slot-"]').first().click();
+  await expect(page.getByTestId('book-confirm')).toBeDisabled();
+  for (const [field, value] of Object.entries({
+    adultName: 'Dana Cruz', athleteName: 'Riley Cruz', age: '11', phone: '5125550100', email: 'dana@example.test',
+  })) {
+    await page.getByTestId(`book-guest-${field}`).fill(value);
+  }
+  await page.getByTestId('book-confirm').click();
+
+  await expect(page.getByTestId('booking-confirmation-modal-title')).toHaveText('Booking confirmed');
+  await expect(page.getByTestId('success-confirm-edit')).toHaveCount(0);
+  expect(webBooked).toHaveLength(1);
+  expect(webBooked[0]).toMatchObject({ kind: 'book', slug: 'swing-check', phone: '+15125550100', age: 11 });
+  expect(created).toHaveLength(0);
+});
+
+test('live data: a member lesson saves, and editing updates in place', async ({ page }) => {
   const { created, updated } = await simulateBackend(page);
 
   const shotsDir = process.env.BOOK_SESSION_SHOTS_DIR;
@@ -143,7 +177,7 @@ test('live data: Front Desk calendars load, booking saves, and editing updates i
   await page.getByTestId('book-calendar-select').click();
   await expect(page.getByTestId('book-calendar-option-cal-live')).toBeVisible();
   await snap('live-01-calendars');
-  await page.getByTestId('book-calendar-option-cal-live').click();
+  await page.getByTestId(`book-calendar-option-${LESSON}`).click();
   await page.getByTestId('book-day-select').click();
   await page.locator('[data-testid^="book-day-option-"]').nth(1).click();
   await page.getByTestId('book-time-select').click();
@@ -151,7 +185,7 @@ test('live data: Front Desk calendars load, booking saves, and editing updates i
   await page.getByTestId('book-confirm').click();
 
   await expect(page.getByTestId('booking-confirmation-modal-title')).toHaveText('Booking confirmed');
-  // A shared-pool booking must reserve a real coach.
+  // A lesson must reserve a real coach.
   expect(created).toHaveLength(1);
   expect(created[0]).toMatchObject({ kid_id: KID, session_type_id: LESSON, coach_id: COACH, location_id: LOCATION });
 

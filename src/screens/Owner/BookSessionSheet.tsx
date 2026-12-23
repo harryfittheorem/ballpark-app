@@ -1,6 +1,6 @@
 import { Calendar, Check, ChevronDown, ChevronUp, Clock } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import {
   listCoachAvailability,
@@ -13,7 +13,11 @@ import {
   type LocationCage,
 } from '@/api/bookings';
 import {
+  bookOwnerCalendarSlot,
+  fetchAthleteAge,
+  fetchOwnerBookingLocation,
   fetchOwnerCalendarDaySlots,
+  fetchOwnerCalendarOpenDays,
   fetchOwnerCalendarSnapshot,
   fetchStaffFreeCages,
 } from '@/api/ownerCalendars';
@@ -23,16 +27,21 @@ import {
   computeBookableDays,
   computeCalendarSlotsForDay,
   createPreviewBookingCalendars,
+  EMPTY_GUEST,
   filterSlotsByServer,
+  guestProblem,
   formatFullOrdinalDate,
   isCampOnlySessionType,
   needsCageForCalendar,
+  toE164,
+  type BookableDayOption,
   type BookableSlotOption,
   type BookingCalendarOption,
+  type CalendarGuest,
   type DayBookingRow,
 } from '@/owner/bookingAvailability';
 import { SkeletonCards } from '@/components/ui/Skeleton';
-import { zonedWallTimeToUtc } from '@/owner/dayBounds';
+import { locationDayKey, zonedWallTimeToUtc } from '@/owner/dayBounds';
 import { formatClock } from '@/owner/format';
 import { isUuid } from '@/owner/ids';
 import type { MemberProfile } from '@/owner/types';
@@ -63,7 +72,29 @@ export interface ConfirmedBookingSummary {
   coachName: string | null;
   cageNumber: string | null;
   wasEdited: boolean;
+  /** Booked into a web calendar; changes are made on the web. */
+  webCalendar?: boolean;
 }
+
+/** "Central Standard Time" for the note under the times. */
+export function timeZoneLabel(timeZone: string, at: Date = new Date()): string {
+  try {
+    const part = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'long' })
+      .formatToParts(at)
+      .find((item) => item.type === 'timeZoneName');
+    return part?.value || timeZone;
+  } catch {
+    return timeZone;
+  }
+}
+
+const GUEST_FIELDS: { key: keyof CalendarGuest; label: string; keyboard?: 'number-pad' | 'phone-pad' | 'email-address' }[] = [
+  { key: 'adultName', label: 'Parent or adult name' },
+  { key: 'athleteName', label: 'Athlete name' },
+  { key: 'age', label: 'Athlete age', keyboard: 'number-pad' },
+  { key: 'phone', label: 'Phone', keyboard: 'phone-pad' },
+  { key: 'email', label: 'Email', keyboard: 'email-address' },
+];
 
 function cageLabel(value: string): string {
   const trimmed = value.trim();
@@ -145,15 +176,26 @@ export function shouldFetchLiveBookingOptions(preview: boolean, locationId: stri
   return !preview && isUuid(locationId);
 }
 
+/** One line under each calendar choice: where it comes from, then why or how long. */
+export function calendarSummary(calendar: BookingCalendarOption): string {
+  const source = calendar.source === 'calendar' ? 'Web calendar' : 'Built-in service';
+  if (calendar.unbookableReason) return `${source} · ${calendar.unbookableReason}`;
+  const kind = calendar.source === 'calendar' && calendar.kind ? ` · ${calendar.kind}` : '';
+  return `${source} · ${calendar.durationMinutes} min${kind}`;
+}
+
 type OpenDropdown = 'calendar' | 'day' | 'time' | 'cage' | null;
 
 export function BookSessionSheet({
   visible,
   member,
+  newLead = false,
   onClose,
 }: {
   visible: boolean;
   member: MemberProfile | null;
+  /** Book someone who is not a member yet, into a web calendar. */
+  newLead?: boolean;
   onClose: () => void;
 }) {
   const owner = useOwner();
@@ -167,6 +209,7 @@ export function BookSessionSheet({
   const [coachAvailability, setCoachAvailability] = useState<CoachAvailability[]>([]);
   const [cages, setCages] = useState<LocationCage[]>([]);
 
+  const [guest, setGuest] = useState<CalendarGuest>(EMPTY_GUEST);
   const [calendarId, setCalendarId] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [coachId, setCoachId] = useState<string | null>(null);
@@ -176,7 +219,14 @@ export function BookSessionSheet({
   const [dayBookings, setDayBookings] = useState<DayBookingRow[]>([]);
   // Free cages for one exact time; `key` stops a stale list being used.
   const [freeCages, setFreeCages] = useState<{ key: string; cages: string[] } | null>(null);
-  const [calendarWarning, setCalendarWarning] = useState('');
+  const [webCalendarsFailed, setWebCalendarsFailed] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [locationTimezone, setLocationTimezone] = useState<string | null>(null);
+  // Open days for one calendar/coach choice; `key` stops a stale list being used.
+  const [openDays, setOpenDays] = useState<
+    { key: string; days: BookableDayOption[]; confirmed: boolean; failed: boolean } | null
+  >(null);
   const [openMenu, setOpenMenu] = useState<OpenDropdown>(null);
 
   const [error, setError] = useState('');
@@ -198,7 +248,9 @@ export function BookSessionSheet({
     () => slots.find((row) => row.startIso === startIso) ?? null,
     [slots, startIso],
   );
-  const cageRequired = needsCageForCalendar(selectedCalendar);
+  // Web calendars are booked the way the web books them.
+  const isWebBooking = !owner.preview && selectedCalendar?.source === 'calendar';
+  const cageRequired = !isWebBooking && needsCageForCalendar(selectedCalendar);
   const cageUse = selectedCalendar?.typeCategory === 'cage' ? 'rental' : 'instruction';
   const editingBookingId = editingBooking?.bookingId ?? null;
   const cageKey = cageRequired && selectedCalendar && selectedSlot
@@ -206,27 +258,35 @@ export function BookSessionSheet({
     : null;
   const cageOptions = cageKey && freeCages?.key === cageKey ? freeCages.cages : null;
   const isPastDue = member?.status === 'payment_overdue';
+  const guestIssue = isWebBooking ? guestProblem(guest) : null;
   const waitingForLocation = !owner.preview && !isUuid(locationId);
 
   const eligibleCoaches = useMemo(() => {
     if (!selectedCalendar) return [];
-    if (selectedCalendar.mode === 'Calendar only') return [];
+    // The server picks the free coach for a web calendar.
+    if (selectedCalendar.mode === 'Calendar only' || isWebBooking) return [];
     if (selectedCalendar.source === 'calendar' && selectedCalendar.hosts.length > 0) {
       const hostSet = new Set(selectedCalendar.hosts);
       return coaches.filter((c) => hostSet.has(c.id));
     }
     return coaches;
-  }, [selectedCalendar, coaches]);
+  }, [selectedCalendar, coaches, isWebBooking]);
 
-  const availableDays = useMemo(() => {
-    if (!selectedCalendar) return [];
+  const daysKey = selectedCalendar
+    ? [selectedCalendar.id, coachId, editingBookingId].join('|')
+    : null;
+  const previewDays = useMemo(() => {
+    if (!owner.preview || !selectedCalendar) return [];
     return computeBookableDays({
       calendar: selectedCalendar,
       coachAvailability,
       selectedCoachId: coachId,
       now: new Date(nowMsRef.current),
     });
-  }, [selectedCalendar, coachAvailability, coachId]);
+  }, [owner.preview, selectedCalendar, coachAvailability, coachId]);
+  const loadedDays = openDays && openDays.key === daysKey ? openDays : null;
+  const availableDays = owner.preview ? previewDays : (loadedDays?.days ?? []);
+  const loadingDays = !owner.preview && !!selectedCalendar && !loadedDays;
 
   useEffect(() => {
     if (!visible) {
@@ -260,6 +320,27 @@ export function BookSessionSheet({
 
   useEffect(() => {
     if (!visible) return;
+    setGuest(member ? {
+      adultName: member.parentName,
+      athleteName: member.name,
+      age: '',
+      phone: member.phone ?? '',
+      email: member.email ?? '',
+    } : EMPTY_GUEST);
+    if (!member || owner.preview || !isUuid(member.kidId)) return;
+    let cancelled = false;
+    void fetchAthleteAge(member.kidId)
+      .then((age) => {
+        if (!cancelled && age) setGuest((current) => ({ ...current, age: current.age || age }));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, member?.id, owner.preview]);
+
+  useEffect(() => {
+    if (!visible) return;
     if (owner.preview) {
       setLoadingOptions(false);
       setCalendars(createPreviewBookingCalendars(timezone));
@@ -272,7 +353,7 @@ export function BookSessionSheet({
         { id: 'preview-cage-1', cage_number: '1', purpose: 'both' },
         { id: 'preview-cage-2', cage_number: '2', purpose: 'both' },
       ]);
-      setCalendarWarning('');
+      setWebCalendarsFailed(false);
       return;
     }
     if (!shouldFetchLiveBookingOptions(owner.preview, locationId)) {
@@ -282,28 +363,39 @@ export function BookSessionSheet({
     let cancelled = false;
     setLoadingOptions(true);
     setError('');
+    setLoadFailed(false);
+    setWebCalendarsFailed(false);
+    // Never show the last opening's list while the current one is loading.
+    setCalendars([]);
     void Promise.all([
       fetchOwnerCalendarSnapshot(locationId).catch(() => null),
       listSessionTypes(),
       listCoaches(locationId),
       // Without coach hours the sheet would offer times when nobody works.
       listCoachAvailability(locationId),
+      fetchOwnerBookingLocation(locationId),
+      listLocationCages(locationId, 'rental'),
     ])
-      .then(([snapshot, sessionTypes, coachRows, availabilityRows]) => {
+      .then(([snapshot, sessionTypes, coachRows, availabilityRows, location, rentalCages]) => {
         if (cancelled) return;
         setCalendars(buildCalendarOptionsFromSnapshot({
           snapshot,
           sessionTypes,
           fallbackTimezone: timezone,
+          locationTimezone: location.timezone,
+          cageRental: { enabled: location.cageRentalEnabled, cageCount: rentalCages.length },
         }));
-        setCalendarWarning(snapshot
-          ? ''
-          : 'Front Desk calendars could not load, so only session types are listed.');
+        setWebCalendarsFailed(!snapshot);
+        setLocationTimezone(location.timezone);
         setCoaches(uniqueBy(coachRows, (row) => row.id));
-        setCoachAvailability(availabilityRows);
+        // Hours of a coach who is no longer active do not open any time.
+        const activeCoaches = new Set(coachRows.map((row) => row.id));
+        setCoachAvailability(availabilityRows.filter((row) => activeCoaches.has(row.coach_id)));
       })
       .catch((err) => {
-        if (!cancelled) setError(errorMessage(err));
+        if (cancelled) return;
+        setLoadFailed(true);
+        setError(errorMessage(err));
       })
       .finally(() => {
         if (!cancelled) setLoadingOptions(false);
@@ -311,7 +403,72 @@ export function BookSessionSheet({
     return () => {
       cancelled = true;
     };
-  }, [visible, locationId, owner.preview, timezone]);
+  }, [visible, locationId, owner.preview, timezone, reloadKey]);
+
+  useEffect(() => {
+    setOpenDays(null);
+    if (!visible || owner.preview || !selectedCalendar || !daysKey) return;
+    if (!shouldFetchLiveBookingOptions(owner.preview, locationId)) return;
+    let cancelled = false;
+    const calTz = selectedCalendar.timezone || timezone;
+    const now = new Date();
+    const today = locationDayKey(now, calTz);
+    const rangeStart = zonedWallTimeToUtc(addCalendarDays(today, -1), '00:00', calTz).toISOString();
+    const rangeEnd = zonedWallTimeToUtc(
+      addCalendarDays(today, selectedCalendar.horizonDays + 2), '00:00', calTz,
+    ).toISOString();
+
+    const loadDays = async () => {
+      const rows = await listDayBookings(rangeStart, rangeEnd);
+      const rules = {
+        calendar: selectedCalendar,
+        coachAvailability,
+        coachTimezone: locationTimezone,
+        dayBookings: editingBookingId ? rows.filter((b) => b.id !== editingBookingId) : rows,
+        locationId,
+        cageChoices: cages.map((cage) => cage.cage_number),
+        selectedCoachId: coachId,
+        now,
+      };
+      const local = computeBookableDays(rules);
+      // Same server check as the time list.
+      if (selectedCalendar.source !== 'calendar' || !selectedCalendar.slug || editingBookingId) {
+        return { days: local, confirmed: true };
+      }
+      const server = await fetchOwnerCalendarOpenDays(
+        locationId, selectedCalendar.slug, local.map((item) => item.day), () => cancelled,
+      );
+      return {
+        days: computeBookableDays({ ...rules, serverSlots: server.slotsByDay }),
+        confirmed: server.complete,
+      };
+    };
+
+    void loadDays()
+      .then((result) => {
+        if (!cancelled) setOpenDays({ key: daysKey, failed: false, ...result });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setOpenDays({ key: daysKey, days: [], confirmed: false, failed: true });
+        setError(errorMessage(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    visible,
+    selectedCalendar,
+    daysKey,
+    coachId,
+    editingBookingId,
+    coachAvailability,
+    locationTimezone,
+    cages,
+    locationId,
+    timezone,
+    owner.preview,
+  ]);
 
   // Rental cages are needed both to hide fully booked times and to choose one.
   useEffect(() => {
@@ -365,6 +522,7 @@ export function BookSessionSheet({
         calendar: selectedCalendar,
         day: selectedDay,
         coachAvailability,
+        coachTimezone: locationTimezone,
         dayBookings: others,
         selectedCoachId: coachId,
         locationId,
@@ -404,6 +562,7 @@ export function BookSessionSheet({
     selectedDay,
     coachId,
     coachAvailability,
+    locationTimezone,
     cages,
     locationId,
     timezone,
@@ -505,8 +664,12 @@ export function BookSessionSheet({
       setError('Cannot book: membership payment is past due.');
       return;
     }
-    if (!member || !selectedCalendar || !selectedDay || !selectedSlot) {
+    if ((!member && !newLead) || !selectedCalendar || !selectedDay || !selectedSlot) {
       setError('Pick a calendar, day, and time.');
+      return;
+    }
+    if (guestIssue) {
+      setError(guestIssue);
       return;
     }
     if (cageRequired && (!cageNumber || !cageOptions?.includes(cageNumber))) {
@@ -517,6 +680,42 @@ export function BookSessionSheet({
     setError('');
     try {
       const calTz = selectedCalendar.timezone || timezone;
+      const timeRangeLabel = `${formatClock(selectedSlot.startIso, calTz)} – ${formatClock(selectedSlot.endIso, calTz)}`;
+      if (isWebBooking) {
+        const booked = await bookOwnerCalendarSlot({
+          locationId,
+          slug: selectedCalendar.slug ?? '',
+          startIso: selectedSlot.startIso,
+          guest: {
+            adultName: guest.adultName.trim(),
+            athleteName: guest.athleteName.trim(),
+            age: Number(guest.age),
+            phone: toE164(guest.phone) ?? '',
+            email: guest.email.trim(),
+          },
+        });
+        setConfirmedBooking({
+          bookingId: null,
+          memberName: guest.athleteName.trim(),
+          calendarId: selectedCalendar.id,
+          calendarName: selectedCalendar.name,
+          sessionTypeId: selectedCalendar.sessionTypeId,
+          day: selectedDay,
+          dayLabel: formatFullOrdinalDate(selectedDay),
+          startIso: selectedSlot.startIso,
+          endIso: selectedSlot.endIso,
+          timeRangeLabel,
+          coachId: null,
+          coachName: booked.host,
+          cageNumber: null,
+          wasEdited: false,
+          webCalendar: true,
+        });
+        setViewMode('confirmed');
+        void owner.refreshLive();
+        return;
+      }
+      if (!member) return;
       const effectiveCoachId =
         selectedCalendar.mode === 'Calendar only'
           ? null
@@ -573,7 +772,7 @@ export function BookSessionSheet({
         dayLabel: formatFullOrdinalDate(selectedDay),
         startIso: selectedSlot.startIso,
         endIso: selectedSlot.endIso,
-        timeRangeLabel: `${formatClock(selectedSlot.startIso, calTz)} – ${formatClock(selectedSlot.endIso, calTz)}`,
+        timeRangeLabel,
         coachId: effectiveCoachId,
         coachName,
         cageNumber: effectiveCage,
@@ -591,8 +790,11 @@ export function BookSessionSheet({
 
   const showingLoading = waitingForLocation || (loadingOptions && calendars.length === 0);
   const canConfirm = !busy && !isPastDue && !showingLoading && !loadingSlots && !!selectedCalendar &&
-    !!selectedDay && !!selectedSlot && (!cageRequired || (!!cageNumber && !!cageOptions?.includes(cageNumber)));
+    !!selectedDay && !!selectedSlot && !guestIssue && (!!member || isWebBooking) && (!cageRequired || (!!cageNumber && !!cageOptions?.includes(cageNumber)));
   const isEditing = Boolean(editingBooking);
+  // A new lead has no membership, and a member session cannot move into a web calendar.
+  const listedCalendars = calendars.filter((cal) =>
+    newLead ? cal.source === 'calendar' : !(isEditing && cal.source === 'calendar' && !owner.preview));
 
   return (
     <>
@@ -612,7 +814,7 @@ export function BookSessionSheet({
       }
     >
       <View style={styles.memberCard}>
-        <Text style={styles.memberName}>{member ? member.name : 'Pick a member first'}</Text>
+        <Text style={styles.memberName}>{member ? member.name : newLead ? 'New lead' : 'Pick a member first'}</Text>
         {member?.parentName ? (
           <Text style={styles.memberSub}>
             {[member.parentName, member.phone || member.email].filter(Boolean).join(' · ')}
@@ -633,8 +835,25 @@ export function BookSessionSheet({
         <SkeletonCards testID="book-loading" count={3} lines={1} tone={{ bone: palette.hairline, surface: palette.card }} />
       ) : (
         <>
-          {calendarWarning ? (
-            <Text testID="book-calendar-warning" style={styles.meta}>{calendarWarning}</Text>
+          {webCalendarsFailed || loadFailed ? (
+            <View testID="book-calendar-warning" style={styles.warningBox}>
+              <Text style={styles.warningTitle}>
+                {loadFailed ? 'Booking options could not load' : 'Web calendars could not load'}
+              </Text>
+              <Text style={styles.warningBody}>
+                {loadFailed
+                  ? 'Check the connection and try again.'
+                  : 'This list is incomplete. Only built-in services are shown.'}
+              </Text>
+              <Pressable
+                testID="book-calendar-retry"
+                accessibilityRole="button"
+                onPress={() => setReloadKey((key) => key + 1)}
+                style={styles.retry}
+              >
+                <Text style={styles.retryText}>Retry</Text>
+              </Pressable>
+            </View>
           ) : null}
           <Text style={styles.label}>Calendar</Text>
           <Pressable
@@ -666,10 +885,16 @@ export function BookSessionSheet({
 
           {openMenu === 'calendar' ? (
             <View testID="book-calendar-menu" style={styles.menu}>
-              {calendars.length === 0 ? (
+              {!owner.preview && !webCalendarsFailed && !loadFailed &&
+              !calendars.some((cal) => cal.source === 'calendar') ? (
+                <Text testID="book-no-web-calendars" style={styles.menuEmpty}>
+                  No web calendars are set up for this location.
+                </Text>
+              ) : null}
+              {listedCalendars.length === 0 ? (
                 <Text style={styles.menuEmpty}>No active calendars are set up for this location.</Text>
               ) : (
-                calendars.map((cal) => {
+                listedCalendars.map((cal) => {
                   const isSelected = cal.id === selectedCalendar?.id;
                   return (
                     <Pressable
@@ -687,7 +912,7 @@ export function BookSessionSheet({
                       <View style={styles.menuCopy}>
                         <Text style={styles.menuTitle}>{cal.name}</Text>
                         <Text style={styles.menuSub}>
-                          {cal.unbookableReason ?? `${cal.durationMinutes} min${cal.kind ? ` · ${cal.kind}` : ''}`}
+                          {calendarSummary(cal)}
                         </Text>
                       </View>
                       {isSelected ? <Check color={palette.ink} size={18} strokeWidth={2.4} /> : null}
@@ -700,6 +925,11 @@ export function BookSessionSheet({
 
           {selectedCalendar ? (
             <>
+              <Text testID="book-hours-source" style={styles.sourceNote}>
+                {selectedCalendar.source === 'calendar'
+                  ? 'Web calendar. Saved on that calendar, with no session credit used.'
+                  : 'Built-in service. Times come from coach hours saved for this location.'}
+              </Text>
               <Text style={styles.label}>Day</Text>
               <Pressable
                 testID="book-day-select"
@@ -718,9 +948,13 @@ export function BookSessionSheet({
                 </View>
                 <View style={styles.dropdownRight}>
                   <Text style={styles.dropdownHint}>
-                    {availableDays.length
-                      ? `${availableDays.length} open`
-                      : 'None open'}
+                    {loadingDays
+                      ? 'Checking…'
+                      : loadedDays?.failed
+                        ? 'Not checked'
+                        : availableDays.length
+                          ? `${availableDays.length} open`
+                          : 'None open'}
                   </Text>
                   {openMenu === 'day' ? (
                     <ChevronUp color={palette.secondary} size={18} strokeWidth={2.2} />
@@ -732,9 +966,17 @@ export function BookSessionSheet({
 
               {openMenu === 'day' ? (
                 <View testID="book-day-menu" style={styles.menu}>
-                  {availableDays.length === 0 ? (
+                  {loadingDays ? (
+                    <Text style={styles.menuEmpty}>Checking open days…</Text>
+                  ) : loadedDays?.failed ? (
+                    <Pressable accessibilityRole="button" testID="book-day-retry" onPress={() => setReloadKey((key) => key + 1)}>
+                      <Text style={styles.menuEmpty}>Open days could not be checked. Tap to retry.</Text>
+                    </Pressable>
+                  ) : availableDays.length === 0 ? (
                     <Text testID="book-day-empty" style={styles.menuEmpty}>
-                      No open days available for this calendar.
+                      {selectedCalendar.source === 'session_type'
+                        ? 'No open days. No coach hours at this location have an open time.'
+                        : 'No open days available for this calendar.'}
                     </Text>
                   ) : (
                     availableDays.map((item) => {
@@ -754,6 +996,12 @@ export function BookSessionSheet({
                     })
                   )}
                 </View>
+              ) : null}
+
+              {loadedDays && !loadedDays.confirmed && !loadedDays.failed ? (
+                <Text testID="book-days-unconfirmed" style={styles.sourceNote}>
+                  The website could not confirm open times. These come from saved hours and bookings.
+                </Text>
               ) : null}
 
               <Text style={styles.label}>Time</Text>
@@ -825,6 +1073,36 @@ export function BookSessionSheet({
                     })
                   )}
                 </View>
+              ) : null}
+
+              {selectedDay ? (
+                <Text testID="book-timezone" style={styles.sourceNote}>
+                  Times are in {timeZoneLabel(selectedCalendar.timezone || timezone)}.
+                </Text>
+              ) : null}
+
+              {isWebBooking && selectedSlot ? (
+                <>
+                  {GUEST_FIELDS.map((field) => (
+                    <View key={field.key}>
+                      <Text style={styles.label}>{field.label}</Text>
+                      <TextInput
+                        testID={`book-guest-${field.key}`}
+                        accessibilityLabel={field.label}
+                        value={guest[field.key]}
+                        onChangeText={(text) => {
+                          setGuest((current) => ({ ...current, [field.key]: text }));
+                          setError('');
+                        }}
+                        keyboardType={field.keyboard ?? 'default'}
+                        autoCapitalize={field.keyboard ? 'none' : 'words'}
+                        autoCorrect={false}
+                        style={styles.input}
+                      />
+                    </View>
+                  ))}
+                  {guestIssue ? <Text testID="book-guest-issue" style={styles.sourceNote}>{guestIssue}</Text> : null}
+                </>
               ) : null}
 
               {cageRequired && selectedSlot ? (
@@ -934,7 +1212,9 @@ export function BookSessionSheet({
       subtitle={
         confirmedBooking?.wasEdited
           ? 'Your updated session details are saved on the schedule.'
-          : 'This session is booked and added to the schedule.'
+          : confirmedBooking?.webCalendar
+            ? 'Saved on that calendar. Reschedule or cancel it from the web calendar.'
+            : 'This session is booked and added to the schedule.'
       }
       details={confirmedBooking ? buildBookingConfirmationDetails(confirmedBooking) : []}
       primaryLabel="Done"
@@ -973,11 +1253,31 @@ function makeStyles(palette: OwnerPalette) {
       color: palette.secondary,
       fontSize: 13,
     },
-    meta: {
+    input: {
+      minHeight: ownerHit.row,
+      borderRadius: 16,
+      backgroundColor: palette.quiet,
+      paddingHorizontal: 14,
+      fontFamily: fontFamilies.interMedium,
+      fontSize: 15,
+      color: palette.ink,
+    },
+    sourceNote: {
+      marginTop: 6,
       fontFamily: fontFamilies.interRegular,
       color: palette.muted,
-      marginBottom: 6,
-      fontSize: 13,
+      fontSize: 12,
+    },
+    retry: {
+      minHeight: ownerHit.min,
+      justifyContent: 'center',
+      alignSelf: 'flex-start',
+    },
+    retryText: {
+      fontFamily: fontFamilies.interSemiBold,
+      color: palette.danger,
+      fontSize: 14,
+      textDecorationLine: 'underline',
     },
     warningBox: {
       marginTop: 4,

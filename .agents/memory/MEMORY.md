@@ -61,3 +61,6 @@
 - [Live acceptance runs](live-acceptance-runs.md) — test accounts, email sink, Frisco-only cards; booking tests leave rows; signed-in refunds stay locked.
 - [Team token role limits](team-token-role-limits.md) — shared tokens run in the issuing superadmin’s session; new handlers must check the token role, not trust RLS.
 - [Replacing saved cards](replacing-saved-cards.md) — subscription-level cards override customer default; platform vs connected; dev double-open idempotency 409.
+- [Live DB can differ from migrations](live-db-lags-migrations.md) — read the installed function before mirroring booking rules; files and history table are not proof.
+- [Test bookings trigger automations](test-bookings-trigger-live-automations.md) — Plano appointments start live SMS/email workflows; use temp calendars and fictional contacts.
+- [Server actions during URL rewrite](server-action-url-change.md) — first-load address changes leave the action pending forever; wait for the final URL.

@@ -17,6 +17,8 @@ import {
 import type { ScrollView as ScrollViewType } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { gymWallDate } from '@/utils/gymTime';
+import { useGymZones } from '@/hooks/useGymZones';
 import { useToast } from '@/components/ui';
 import { useActiveMembership } from '@/hooks/useActiveMembership';
 import { useBookingEligibility } from '@/hooks/useBookingEligibility';
@@ -259,8 +261,7 @@ export default function BookScreen() {
     [selfCheckInMut, showToast],
   );
 
-  const today = new Date(nowMs);
-  const tomorrow = new Date(nowMs + 24 * 60 * 60 * 1000);
+  const zoneOf = useGymZones();
 
   const upcoming = useMemo(() => {
     if (!bookings) return [];
@@ -563,8 +564,13 @@ export default function BookScreen() {
               </View>
             ) : (
               upcoming.map((b) => {
-                const start = new Date(b.scheduled_start);
-                const badge = dateBadgeLabel(start, today, tomorrow);
+                // "Today" and the clock both follow the gym, not the phone.
+                const zone = zoneOf(b.location_id);
+                const badge = dateBadgeLabel(
+                  gymWallDate(b.scheduled_start, zone),
+                  gymWallDate(nowMs, zone),
+                  gymWallDate(nowMs + 24 * 60 * 60 * 1000, zone),
+                );
                 const sc = statusColors(b.status ?? 'pending');
                 const locationSub = b.location?.name ?? null;
                 const checkedIn = isBookingCheckedIn(b);

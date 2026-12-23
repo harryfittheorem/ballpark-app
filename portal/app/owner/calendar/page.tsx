@@ -21,6 +21,9 @@ async function OwnerCalendarPage() {
       .then(result => result.bookings)
       .catch(() => [] as Awaited<ReturnType<typeof fetchScheduleRange>>['bookings']),
   ]);
+  const location = locationId
+    ? await client.from('locations').select('timezone').eq('id', locationId).maybeSingle()
+    : null;
   return (
     <CalendarHub
       roleBase="/owner"
@@ -28,6 +31,7 @@ async function OwnerCalendarPage() {
       locationId={locationId}
       memberBookingPath={tenant.data?.slug ? `/book/${tenant.data.slug}` : null}
       initialBookings={bookings}
+      timeZone={location?.data?.timezone || 'America/Chicago'}
     />
   );
 }

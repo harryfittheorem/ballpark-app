@@ -281,3 +281,20 @@ test('calendar events share a stable color and overlapping appointments sit side
   assert.equal(pickPortalLocation(places, 'missing'), 'a');
   assert.equal(pickPortalLocation(places, null), 'a');
 });
+
+test('calendar times are drawn on the gym clock while saving keeps the real instant', () => {
+  const { bookingToEvent, appointmentToEvent, wallDate } = require('../lib/calendar/grid.ts');
+  // 15:00Z is 9:00 AM in Chicago in winter, whatever zone this machine is in.
+  const event = bookingToEvent({ id: 'b', kidName: 'A', coachName: 'C', status: 'confirmed', timeZone: 'America/Chicago',
+    scheduledStart: '2026-12-29T15:00:00Z', scheduledEnd: '2026-12-29T15:30:00Z' });
+  assert.equal(new Date(event.start).getHours(), 9);
+  assert.equal(new Date(event.end).getMinutes(), 30);
+  assert.equal(event.startsAt, '2026-12-29T15:00:00Z');
+  const lead = appointmentToEvent({ id: 'a', calendar_id: 'c', calendar_name: 'Eval', thread_id: 't', parent: 'P', athlete: 'K',
+    starts_at: '2026-07-01T02:00:00Z', ends_at: '2026-07-01T02:30:00Z', host: '', status: 'confirmed' }, '/admin', 'America/Chicago');
+  // Summer time, and the previous day at the gym.
+  assert.equal(new Date(lead.start).getDate(), 30);
+  assert.equal(new Date(lead.start).getHours(), 21);
+  assert.equal(wallDate('not a date', 'America/Chicago').toString(), 'Invalid Date');
+  assert.equal(wallDate('2026-12-29T15:00:00Z', 'Not/AZone').getTime(), Date.parse('2026-12-29T15:00:00Z'));
+});

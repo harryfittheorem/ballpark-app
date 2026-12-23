@@ -256,6 +256,24 @@ export function windowsForCalendarDay(
   return weeklyEntry?.windows ?? [];
 }
 
+/** Whether one saved coach window covers the whole time, on the location's clock. */
+function coachHoursCover(
+  rows: CoachAvailabilityRow[],
+  coachId: string,
+  startMs: number,
+  durationMinutes: number,
+  timeZone: string,
+): boolean {
+  const day = locationDayKey(new Date(startMs), timeZone);
+  const [hh, mm] = new Intl.DateTimeFormat('en-GB', {
+    timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(new Date(startMs)).split(':').map(Number);
+  const startMin = hh * 60 + mm;
+  return coachWindowsForDay(rows, day, coachId).some(
+    (window) => window.startMin <= startMin && window.endMin >= startMin + durationMinutes,
+  );
+}
+
 function coachWindowsForDay(
   rows: CoachAvailabilityRow[],
   day: string,
@@ -340,7 +358,10 @@ function hasFreeCage(
 export function computeCalendarSlotsForDay(opts: {
   calendar: BookingCalendarOption;
   day: string;
+  /** Coach hours saved for this location. Leave out to skip the coach check. */
   coachAvailability?: CoachAvailabilityRow[];
+  /** Clock the coach hours were saved in; the calendar's when left out. */
+  coachTimezone?: string | null;
   dayBookings?: DayBookingRow[];
   selectedCoachId?: string | null;
   now?: Date;
@@ -351,7 +372,8 @@ export function computeCalendarSlotsForDay(opts: {
   const {
     calendar,
     day,
-    coachAvailability = [],
+    coachAvailability,
+    coachTimezone = null,
     dayBookings = [],
     selectedCoachId = null,
     now = new Date(),
@@ -379,7 +401,7 @@ export function computeCalendarSlotsForDay(opts: {
   // Session-type fallback (for active session types without a Front Desk calendar)
   if (calendar.source === 'session_type') {
     const dow = dayOfWeekForYmd(day);
-    const relevantRows = coachAvailability.filter(
+    const relevantRows = (coachAvailability ?? []).filter(
       (row) =>
         row.day_of_week === dow &&
         isWithinEffectiveRange(day, row.effective_from, row.effective_until) &&
@@ -425,18 +447,15 @@ export function computeCalendarSlotsForDay(opts: {
         ? [selectedCoachId]
         : calendar.hosts;
 
-  const hasAnyCoachAvailabilityData = coachAvailability.length > 0;
   const out: BookableSlotOption[] = [];
 
   for (const hostId of candidateHosts) {
     const calWindows = windowsForCalendarDay(calendar, day, hostId);
     if (calWindows.length === 0) continue;
 
-    const coachWins = hostId && hasAnyCoachAvailabilityData
-      ? coachWindowsForDay(coachAvailability, day, hostId)
-      : null;
-
-    if (coachWins && coachWins.length === 0) continue;
+    // Same rule as the website (crm_calendar_hosts): a coach with saved hours at
+    // this location must be working; one with none follows the calendar's hours.
+    const hasOwnHours = !!hostId && !!coachAvailability?.some((row) => row.coach_id === hostId);
 
     for (const win of calWindows) {
       const winStart = parseTimeToMinutes(win.start);
@@ -444,13 +463,12 @@ export function computeCalendarSlotsForDay(opts: {
       if (winEnd - winStart < duration) continue;
 
       for (let m = winStart; m + duration <= winEnd; m += duration) {
-        if (coachWins) {
-          const fitsCoach = coachWins.some((cw) => cw.startMin <= m && cw.endMin >= m + duration);
-          if (!fitsCoach) continue;
-        }
         const start = zonedWallTimeToUtc(day, formatMinutesAsHHMM(m), tz);
         const startMs = start.getTime();
         if (startMs < minStartMs) continue;
+        if (hasOwnHours && !coachHoursCover(coachAvailability!, hostId!, startMs, duration, coachTimezone || tz)) {
+          continue;
+        }
         const end = new Date(startMs + duration * 60_000);
         if (
           hasBookingConflict(dayBookings, startMs, end.getTime(), calendar, hostId, locationId) ||
@@ -482,17 +500,17 @@ export function computeCalendarSlotsForDay(opts: {
 export function computeBookableDays(opts: {
   calendar: BookingCalendarOption;
   coachAvailability?: CoachAvailabilityRow[];
+  coachTimezone?: string | null;
+  dayBookings?: DayBookingRow[];
+  locationId?: string | null;
+  cageChoices?: string[];
+  /** Website times by day. A day missing from the map was not checked. */
+  serverSlots?: Map<string, { starts_at: string }[]>;
   selectedCoachId?: string | null;
   now?: Date;
   maxDays?: number;
 }): BookableDayOption[] {
-  const {
-    calendar,
-    coachAvailability = [],
-    selectedCoachId = null,
-    now = new Date(),
-    maxDays = 365,
-  } = opts;
+  const { calendar, serverSlots, now = new Date(), maxDays = 365, ...rules } = opts;
 
   const tz = calendar.timezone || 'America/Chicago';
   const todayYmd = locationDayKey(now, tz);
@@ -501,14 +519,10 @@ export function computeBookableDays(opts: {
 
   for (let offset = 0; offset <= horizon; offset += 1) {
     const day = addCalendarDays(todayYmd, offset);
-    const slots = computeCalendarSlotsForDay({
-      calendar,
-      day,
-      coachAvailability,
-      dayBookings: [],
-      selectedCoachId,
-      now,
-    });
+    // Exactly the rules of the time list, so an offered day always has a time.
+    let slots = computeCalendarSlotsForDay({ ...rules, calendar, day, now });
+    const confirmed = serverSlots?.get(day);
+    if (confirmed) slots = filterSlotsByServer(slots, confirmed);
     if (slots.length === 0) continue;
     days.push({
       day,
@@ -541,8 +555,21 @@ export function buildCalendarOptionsFromSnapshot(opts: {
   snapshot: OwnerCalendarSnapshot | null;
   sessionTypes: SessionTypeInput[];
   fallbackTimezone: string;
+  /** The location's own clock; built-in services run on it. */
+  locationTimezone?: string | null;
+  /** Rental setup at the location. Cage services are refused without it. */
+  cageRental?: { enabled: boolean; cageCount: number };
 }): BookingCalendarOption[] {
-  const { snapshot, sessionTypes, fallbackTimezone } = opts;
+  const { snapshot, sessionTypes, fallbackTimezone, locationTimezone, cageRental } = opts;
+  const rentalReason = !cageRental
+    ? null
+    : !cageRental.enabled && !cageRental.cageCount
+      ? 'Cage rentals are turned off and no rental cages are set up at this location.'
+      : !cageRental.enabled
+        ? 'Cage rentals are turned off at this location.'
+        : !cageRental.cageCount
+          ? 'No rental cages are set up at this location.'
+          : null;
   const sessionTypeById = new Map(sessionTypes.map((st) => [st.id, st]));
   const options: BookingCalendarOption[] = [];
 
@@ -553,17 +580,29 @@ export function buildCalendarOptionsFromSnapshot(opts: {
     const sessionTypeId = linkedService?.id ?? cal.service_id ?? cal.id;
     const durationMinutes =
       Number(cal.duration) > 0 ? Number(cal.duration) : (linkedService?.duration_minutes || 60);
+    const mode =
+      cal.mode === 'Personal' || cal.mode === 'Shared pool' || cal.mode === 'Calendar only'
+        ? cal.mode
+        : null;
+    const savedHosts = Array.isArray(cal.hosts) ? cal.hosts.filter(Boolean) : [];
+    // The snapshot lists only active coaches assigned to this location.
+    const hosts = Array.isArray(snapshot?.hosts)
+      ? savedHosts.filter((id) => snapshot.hosts.some((host) => host.id === id))
+      : savedHosts;
+    const cage = cal.cage ? String(cal.cage) : null;
     // A booking must use an active service of exactly the same length.
     const unbookableReason =
       !linkedService || isCampOnlySessionType(linkedService)
         ? 'No bookable service. Save this calendar again in Front Desk > Calendars.'
         : linkedService.duration_minutes !== durationMinutes
           ? 'Length differs from its service. Save it again in Front Desk > Calendars.'
-          : null;
-    const mode =
-      cal.mode === 'Personal' || cal.mode === 'Shared pool' || cal.mode === 'Calendar only'
-        ? cal.mode
-        : null;
+          : linkedService.type_category === 'cage' && rentalReason
+            ? rentalReason
+            : mode !== 'Calendar only' && savedHosts.length > 0 && hosts.length === 0
+              ? 'None of its coaches are active at this location.'
+              : cage && Array.isArray(snapshot?.resources) && !snapshot.resources.some((row) => row.cage === cage)
+                ? 'Its cage or room is no longer active at this location.'
+                : null;
     options.push({
       id: cal.id,
       source: 'calendar',
@@ -581,8 +620,8 @@ export function buildCalendarOptionsFromSnapshot(opts: {
       noticeHours: Math.max(0, Number(cal.notice) || 0),
       horizonDays: Math.max(1, Number(cal.horizon) || 30),
       timezone: cal.timezone || snapshot?.timezone || fallbackTimezone || 'America/Chicago',
-      hosts: Array.isArray(cal.hosts) ? cal.hosts.filter(Boolean) : [],
-      cage: cal.cage ? String(cal.cage) : null,
+      hosts,
+      cage,
       weekly: Array.isArray(cal.weekly) ? cal.weekly : [],
       exceptions: Array.isArray(cal.exceptions) ? cal.exceptions : [],
     });
@@ -604,12 +643,12 @@ export function buildCalendarOptionsFromSnapshot(opts: {
       typeCategory: st.type_category,
       durationMinutes: st.duration_minutes || 60,
       capacity: Math.max(1, st.capacity || 1),
-      unbookableReason: null,
+      unbookableReason: st.type_category === 'cage' ? rentalReason : null,
       beforeMinutes: 0,
       afterMinutes: 0,
       noticeHours: 0,
       horizonDays: 30,
-      timezone: snapshot?.timezone || fallbackTimezone || 'America/Chicago',
+      timezone: locationTimezone || snapshot?.timezone || fallbackTimezone || 'America/Chicago',
       hosts: [],
       cage: null,
       weekly: [],
@@ -618,6 +657,38 @@ export function buildCalendarOptionsFromSnapshot(opts: {
   }
 
   return uniqueBy(options, (opt) => opt.id);
+}
+
+/** Contact details the web asks for when it books a calendar. */
+export interface CalendarGuest {
+  adultName: string;
+  athleteName: string;
+  age: string;
+  phone: string;
+  email: string;
+}
+
+export const EMPTY_GUEST: CalendarGuest = { adultName: '', athleteName: '', age: '', phone: '', email: '' };
+
+/** `+15125550100` form; a 10-digit number is read as US. Null when unusable. */
+export function toE164(phone: string): string | null {
+  const trimmed = phone.trim();
+  const digits = trimmed.replace(/\D/g, '');
+  const full = trimmed.startsWith('+') ? digits
+    : digits.length === 10 ? `1${digits}`
+      : digits.length === 11 && digits.startsWith('1') ? digits : '';
+  return /^[1-9]\d{7,14}$/.test(full) ? `+${full}` : null;
+}
+
+/** The first thing still wrong with the details, or null when they can be sent. */
+export function guestProblem(guest: CalendarGuest): string | null {
+  if (!guest.adultName.trim()) return 'Enter the parent or adult name.';
+  if (!guest.athleteName.trim()) return 'Enter the athlete name.';
+  const age = Number(guest.age);
+  if (!Number.isInteger(age) || age < 1 || age > 120) return 'Enter the athlete age.';
+  if (!toE164(guest.phone)) return 'Enter a 10-digit phone number.';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guest.email.trim())) return 'Enter a valid email.';
+  return null;
 }
 
 /**

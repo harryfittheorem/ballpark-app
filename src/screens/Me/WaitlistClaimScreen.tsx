@@ -18,6 +18,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { gymWallDate } from '@/utils/gymTime';
+import { useGymZones } from '@/hooks/useGymZones';
 import { SkeletonDetail } from '@/components/ui/Skeleton';
 import { useWaitlistEntries, useClaimWaitlistSpot } from '@/hooks/useWaitlistEntries';
 import type { MeStackParamList, MeStackScreenProps } from '@/navigation/types';
@@ -34,13 +36,13 @@ const MONTHS = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ] as const;
 
-function formatLongDate(iso: string): string {
-  const d = new Date(iso);
+function formatLongDate(iso: string, timeZone: string): string {
+  const d = gymWallDate(iso, timeZone);
   return `${WEEKDAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`;
 }
 
-function formatTime(iso: string): string {
-  const d = new Date(iso);
+function formatTime(iso: string, timeZone: string): string {
+  const d = gymWallDate(iso, timeZone);
   const h24 = d.getHours();
   const m = d.getMinutes().toString().padStart(2, '0');
   const period = h24 >= 12 ? 'PM' : 'AM';
@@ -48,8 +50,8 @@ function formatTime(iso: string): string {
   return `${h12}:${m} ${period}`;
 }
 
-function formatTimeRange(startISO: string, endISO: string): string {
-  return `${formatTime(startISO)} – ${formatTime(endISO)}`;
+function formatTimeRange(startISO: string, endISO: string, timeZone: string): string {
+  return `${formatTime(startISO, timeZone)} – ${formatTime(endISO, timeZone)}`;
 }
 
 function formatDeadline(iso: string): string {
@@ -63,6 +65,7 @@ function formatDeadline(iso: string): string {
 }
 
 export default function WaitlistClaimScreen() {
+  const zoneOf = useGymZones();
   const navigation = useNavigation<Nav>();
   const route = useRoute<Route>();
   const { waitlistId } = route.params;
@@ -161,8 +164,8 @@ export default function WaitlistClaimScreen() {
         <View style={styles.detailCard}>
           <DetailRow label="Session" value={sessionName} />
           <DetailRow label="Athlete" value={kidName} />
-          <DetailRow label="Date" value={formatLongDate(entry.scheduled_start)} />
-          <DetailRow label="Time" value={formatTimeRange(entry.scheduled_start, entry.scheduled_end)} />
+          <DetailRow label="Date" value={formatLongDate(entry.scheduled_start, zoneOf(entry.location_id))} />
+          <DetailRow label="Time" value={formatTimeRange(entry.scheduled_start, entry.scheduled_end, zoneOf(entry.location_id))} />
           {coachName ? <DetailRow label="Coach" value={coachName} /> : null}
           {locationName ? <DetailRow label="Location" value={locationName} /> : null}
           <DetailRow label="Queue Position" value={`#${entry.position}`} />

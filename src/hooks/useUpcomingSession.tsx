@@ -22,6 +22,7 @@ export type UpcomingSession = {
   durationMinutes: number;
   coachName: string;
   locationName: string;
+  timeZone: string | null;
 };
 
 export function upcomingSessionKey(kidId: string) {
@@ -38,7 +39,7 @@ async function fetchUpcomingSession(kidId: string): Promise<UpcomingSession | nu
         scheduled_start,
         scheduled_end,
         coach:coaches!bookings_coach_id_fkey ( first_name, last_name ),
-        location:locations!bookings_location_id_fkey ( name ),
+        location:locations!bookings_location_id_fkey ( name, timezone ),
         session_type:session_types ( name )
       `,
     )
@@ -60,7 +61,7 @@ async function fetchUpcomingSession(kidId: string): Promise<UpcomingSession | nu
     | null;
   const coach = Array.isArray(coachRaw) ? coachRaw[0] ?? null : coachRaw;
 
-  const locationRaw = data.location as { name: string } | { name: string }[] | null;
+  const locationRaw = data.location as { name: string; timezone: string | null } | { name: string; timezone: string | null }[] | null;
   const location = Array.isArray(locationRaw) ? locationRaw[0] ?? null : locationRaw;
 
   const sessionTypeRaw = (data as Record<string, unknown>).session_type as
@@ -87,6 +88,7 @@ async function fetchUpcomingSession(kidId: string): Promise<UpcomingSession | nu
     durationMinutes,
     coachName,
     locationName,
+    timeZone: location?.timezone ?? null,
   };
 }
 

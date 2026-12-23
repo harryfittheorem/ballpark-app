@@ -5,6 +5,7 @@
  */
 
 import { supabase } from '@/lib/supabase';
+import { uuidv4 } from '@/utils/uuid';
 import type {
   OwnerCalendarRecord,
   OwnerCalendarSnapshot,
@@ -79,6 +80,96 @@ export async function fetchOwnerCalendarDaySlots(
     ? (calendar.slots as { starts_at: string; ends_at: string }[])
     : [];
   return { ok: true, slots };
+}
+
+/**
+ * The website's times for several days, a few requests at a time. A day that
+ * could not be checked is left out and `complete` is false.
+ */
+export async function fetchOwnerCalendarOpenDays(
+  locationId: string,
+  slug: string,
+  days: string[],
+  isCancelled: () => boolean = () => false,
+): Promise<{ slotsByDay: Map<string, { starts_at: string }[]>; complete: boolean }> {
+  const slotsByDay = new Map<string, { starts_at: string }[]>();
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    // After one failure the rest would only queue up more timeouts.
+    while (next < days.length && !failed && !isCancelled()) {
+      const day = days[next++];
+      const result = await fetchOwnerCalendarDaySlots(locationId, slug, day);
+      if (result.ok) slotsByDay.set(day, result.slots);
+      else failed = true;
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return { slotsByDay, complete: slotsByDay.size === days.length };
+}
+
+/** One key per person and time, so a retry can never book twice. */
+const bookingKeys = new Map<string, string>();
+
+/**
+ * Book a web calendar through the same route the web uses. The appointment is
+ * filed under that calendar, uses no session credit, and a new contact becomes
+ * a lead. There is deliberately no fallback to a member session.
+ */
+export async function bookOwnerCalendarSlot(input: {
+  locationId: string;
+  slug: string;
+  startIso: string;
+  guest: { adultName: string; athleteName: string; age: number; phone: string; email: string };
+}): Promise<{ appointmentId: string; host: string | null }> {
+  const intent = JSON.stringify(input);
+  const key = bookingKeys.get(intent) ?? uuidv4();
+  bookingKeys.set(intent, key);
+  const result = await portalSend(
+    'POST',
+    `/api/crm/calendars?location_id=${encodeURIComponent(input.locationId)}`,
+    { command: {
+      kind: 'book',
+      slug: input.slug,
+      key,
+      starts_at: input.startIso,
+      adult_name: input.guest.adultName,
+      athlete_name: input.guest.athleteName,
+      age: input.guest.age,
+      phone: input.guest.phone,
+      email: input.guest.email,
+    } },
+  );
+  const appointment = result.json?.appointment as { id?: string; host?: string | null } | undefined;
+  if (!result.ok || !appointment?.id) {
+    if (/key reused/i.test(result.message)) {
+      throw new Error('This booking looks already saved. Check the web calendar before trying again.');
+    }
+    throw new Error(result.message || 'The appointment was not saved.');
+  }
+  bookingKeys.delete(intent);
+  return { appointmentId: appointment.id, host: appointment.host || null };
+}
+
+/** Athlete age from the saved birth date, or an empty string. */
+export async function fetchAthleteAge(kidId: string): Promise<string> {
+  const { data } = await supabase.from('kids').select('date_of_birth, birthday').eq('id', kidId).maybeSingle();
+  const born = Date.parse(data?.date_of_birth || data?.birthday || '');
+  const age = Math.floor((Date.now() - born) / (365.25 * 86_400_000));
+  return Number.isFinite(age) && age > 0 ? String(age) : '';
+}
+
+/** Location settings the booking sheet needs: clock and whether cages are rented. */
+export async function fetchOwnerBookingLocation(
+  locationId: string,
+): Promise<{ timezone: string | null; cageRentalEnabled: boolean }> {
+  const { data, error } = await supabase
+    .from('locations')
+    .select('timezone, cage_rental_enabled')
+    .eq('id', locationId)
+    .single();
+  if (error) throw error;
+  return { timezone: data.timezone || null, cageRentalEnabled: data.cage_rental_enabled === true };
 }
 
 /**
