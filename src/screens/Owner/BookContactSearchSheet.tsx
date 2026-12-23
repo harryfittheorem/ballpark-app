@@ -131,7 +131,10 @@ export function BookContactSearchSheet({
     [remote, owner.state.members, locationId, query],
   );
 
-  const initialLoading = !localMembers.length && !owner.preview && owner.loading;
+  // Server search results stand on their own. Otherwise an empty list only means
+  // "no members" once this location has loaded successfully.
+  const searched = remote?.key === searchKey(locationId, query);
+  const pending = !owner.preview && !searched && displayedMembers.length === 0 ? owner.memberLoad : 'ready';
 
   return (
     <Sheet
@@ -189,8 +192,20 @@ export function BookContactSearchSheet({
         </View>
       }
     >
-      {initialLoading ? (
+      {pending === 'loading' ? (
         <SkeletonList testID="book-pick-loading" rows={5} tone={{ bone: palette.hairline, surface: palette.card }} />
+      ) : pending === 'failed' ? (
+        <View testID="book-pick-error">
+          <Text style={styles.empty}>Members could not be loaded.</Text>
+          <Pressable
+            testID="book-pick-retry"
+            accessibilityRole="button"
+            onPress={owner.retryMembers}
+            style={styles.retry}
+          >
+            <Text style={styles.newLeadText}>Retry</Text>
+          </Pressable>
+        </View>
       ) : displayedMembers.length === 0 ? (
         <Text testID="book-pick-empty" style={styles.empty}>
           {query.trim()
@@ -248,6 +263,12 @@ function makeStyles(palette: OwnerPalette) {
       color: palette.ink,
     },
     searchWrap: { gap: 6 },
+    retry: {
+      minHeight: ownerHit.min,
+      alignSelf: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 16,
+    },
     searchBar: {
       minHeight: ownerHit.min,
       borderRadius: 16,

@@ -30,6 +30,9 @@ export type BookingAppointmentDetail = {
   status: string | null;
   note: string;
 };
+export type RescheduleOptions = {
+  timezone: string; calendar_name: string; slots: { starts_at: string; ends_at: string }[];
+};
 export type CalendarSnapshot = {
   calendars: LeadCalendar[]; hosts: { id: string; name: string }[];
   services: { id: string; name: string; duration: number }[];

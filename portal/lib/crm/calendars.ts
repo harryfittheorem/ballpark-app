@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { assertUUID, literal, localSQL, previewReady } from './local';
 import { localSigner } from './provider';
+import { rescheduleOptions } from './reschedule-options';
 import type { CRMContext } from './http';
 import type { BookingAppointmentDetail } from './calendar-types';
 import { BookingClosedError, bookingSigningKey, livePublicBooking, publicBookingEnabled, throttlePublicBooking, type PublicBookingClient } from './public-booking';
@@ -520,6 +521,12 @@ export function calendarHandlers(resolve: (r: Request) => Promise<CRMContext>) {
         if (!ctx.client) throw new Error('Calendar storage is unavailable. Please retry.');
         const appointment = await fetchLiveBookingDetail(ctx, bookingId);
         return Response.json({ note: appointment?.note ?? '', appointment }, { headers: noStore });
+      }
+      const rescheduleParam = url.searchParams.get('reschedule_id') || '';
+      if (!write && rescheduleParam) {
+        if (ctx.preview) enabled();
+        const reschedule = await rescheduleOptions(ctx, loc, rescheduleParam, dateParam);
+        return Response.json({ reschedule }, { headers: noStore });
       }
       if (!write && slugParam && dateParam) {
         if (!/^[a-z0-9][a-z0-9-]{2,99}$/.test(slugParam) || !/^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {

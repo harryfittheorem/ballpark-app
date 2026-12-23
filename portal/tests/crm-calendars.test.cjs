@@ -158,6 +158,26 @@ test('persisted lead calendar scheduling contract', async t => {
     const cancelled = await sql(`SELECT crm_calendar_outcome('${L}','${original.id}','cancelled');`, staff);
     assert.equal(cancelled.appointments.find(a => a.id === original.id).status, 'cancelled');
   });
+  await t.test('reschedule times ignore the appointment being moved, unlike the public lookup', async () => {
+    const original = await execute(payload('2030-07-10T18:00Z', 'Mover'), 'self-exclusion');
+    const handlers = calendarHandlers(async () => staff);
+    const get = query => handlers.GET(new Request(`http://fixture/api/crm/calendars?location_id=${L}&${query}`));
+    const times = list => list.map(slot => new Date(slot.starts_at).toISOString());
+    const open = await (await publicCalendar(new Request(`http://fixture/api/crm/lead-booking?preview=1&slug=${cfg.slug}&date=2030-07-10`))).json();
+    // One hour later overlaps only this appointment's own buffer.
+    const nextHour = '2030-07-10T19:00:00.000Z';
+    assert.ok(!times(open.calendar.slots).includes(nextHour));
+    const body = await (await get(`reschedule_id=${original.id}&date=2030-07-10`)).json();
+    assert.equal(body.error, undefined);
+    const { reschedule } = body;
+    assert.equal(reschedule.timezone, cfg.timezone);
+    assert.ok(times(reschedule.slots).includes(nextHour));
+    assert.ok(!times(reschedule.slots).includes('2030-07-10T18:00:00.000Z'), 'The current time is not a move');
+    const saved = await sql(`SELECT crm_calendar_reschedule('${L}','${original.id}','${nextHour}','${randomUUID()}');`, staff);
+    assert.equal(new Date(saved.appointments.find(a => a.id === original.id).starts_at).toISOString(), nextHour);
+    const foreign = await handlers.GET(new Request(`http://fixture/api/crm/calendars?location_id=20000000-0000-0000-0000-000000000002&reschedule_id=${original.id}`));
+    assert.equal(foreign.status, 403);
+  });
   await t.test('configuration create retry and stale edits preserve the accepted configuration', async () => {
     const created = await save({ ...cfg, slug: 'config-retry' });
     const id = created.calendars.find(c => c.slug === 'config-retry').id;

@@ -81,7 +81,6 @@ export function AppointmentPanel({
         key={`${locationId}:${event.id}:${event.status}`}
         event={event}
         locationId={locationId}
-        snapshot={snapshot}
         onClose={onClose}
         onSaved={onSaved}
         onSnapshot={onSnapshot}
@@ -103,10 +102,9 @@ export function AppointmentPanel({
   );
 }
 
-function Detail({ event, locationId, snapshot, onClose, onSaved, onSnapshot }: {
+function Detail({ event, locationId, onClose, onSaved, onSnapshot }: {
   event: GridEvent;
   locationId: string;
-  snapshot: CalendarSnapshot | null;
   onClose: () => void;
   onSaved: () => void;
   onSnapshot: (snapshot: CalendarSnapshot) => void;
@@ -163,10 +161,9 @@ function Detail({ event, locationId, snapshot, onClose, onSaved, onSnapshot }: {
           <button type="button" className="ui-btn ui-btn--danger ui-btn--sm" disabled={busy} onClick={() => void outcome('cancelled')}>Cancel</button>
         </>}
       </div>
-      {event.leadAppointmentId && snapshot && (
+      {event.leadAppointmentId && locationId && (
         <CRMAppointmentReschedule
           appointment={appointment}
-          snapshot={snapshot}
           locationId={locationId}
           live
           onSaved={next => { onSnapshot(next); onSaved(); }}

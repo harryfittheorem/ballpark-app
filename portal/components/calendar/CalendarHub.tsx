@@ -66,12 +66,20 @@ export function CalendarHub({
   const dateKey = params.get('date') || formatDay(gymToday);
   const cursor = useMemo(() => parseDay(dateKey), [dateKey]);
   const [bookings, setBookings] = useState(initialBookings);
-  const [snapshot, setSnapshot] = useState<CalendarSnapshot | null>(null);
+  // Tagged with its location so a switch never shows the previous one's calendars.
+  const [loadedCalendars, setLoadedCalendars] = useState<{ locationId: string; snapshot: CalendarSnapshot } | null>(null);
+  const snapshot = loadedCalendars?.locationId === locationId ? loadedCalendars.snapshot : null;
+  const setSnapshot = (next: CalendarSnapshot) => setLoadedCalendars({ locationId, snapshot: next });
   const [locationStaff, setLocationStaff] = useState<StaffChoice[]>([]);
   const [scheduleError, setScheduleError] = useState('');
   const [loading, setLoading] = useState(false);
   const [revision, setRevision] = useState(0);
   const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [sheetLocation, setSheetLocation] = useState(locationId);
+  if (sheetLocation !== locationId) {
+    setSheetLocation(locationId);
+    setSheet(null);
+  }
   const restored = useRef(false);
 
   useEffect(() => {
@@ -151,13 +159,13 @@ export function CalendarHub({
   }, [view, list]);
 
   useEffect(() => {
-    if (!locationId) { setSnapshot(null); return; }
+    if (!locationId) { setLoadedCalendars(null); return; }
     let cancelled = false;
     fetch(`/api/crm/calendars?${new URLSearchParams({ location_id: locationId })}`, { cache: 'no-store' }).then(async response => {
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(body?.error || 'Calendars could not be loaded.');
-      if (!cancelled) setSnapshot(body?.snapshot as CalendarSnapshot);
-    }).catch(() => { if (!cancelled) setSnapshot(null); });
+      if (!cancelled) setLoadedCalendars({ locationId, snapshot: body?.snapshot as CalendarSnapshot });
+    }).catch(() => { if (!cancelled) setLoadedCalendars(null); });
     return () => { cancelled = true; };
   }, [locationId, revision]);
 

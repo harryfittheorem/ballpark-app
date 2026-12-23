@@ -81,6 +81,9 @@ export interface OwnerApi {
   today: TodaySnapshot | null;
   clearNotice: () => void;
   setLocation: (locationId: string) => void;
+  /** Whether the selected location's members have arrived. */
+  memberLoad: 'loading' | 'ready' | 'failed';
+  retryMembers: () => void;
   setCoachFilter: (coachId: string | null) => void;
   toggleChecklist: (id: string) => void;
   checkIn: (bookingId: string) => void;
@@ -267,12 +270,41 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
   const releaseFresh = useRef<(() => void) | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const [memberLoad, setMemberLoad] = useState<OwnerApi['memberLoad']>(preview ? 'ready' : 'loading');
+  /** Moves on each location choice, so earlier answers can be told apart. */
+  const locationEpoch = useRef(0);
 
   const dispatch = useCallback((action: OwnerAction) => {
     const next = ownerReducer(stateRef.current, action);
     stateRef.current = next;
     setState(next);
   }, []);
+
+  /**
+   * Loads and applies one location. Resolves null, changing nothing, when
+   * another location was chosen while this one was in flight.
+   */
+  const loadOwner = useCallback(async (input: Parameters<typeof loadLiveOwner>[0]) => {
+    const epoch = locationEpoch.current;
+    try {
+      const loaded = await loadLiveOwner(input);
+      if (epoch !== locationEpoch.current) return null;
+      const noLocations = loaded.notices.some((item) => item.startsWith('Locations:'));
+      setMemberLoad(noLocations || loaded.notices.some((item) => item.startsWith('People:')) ? 'failed' : 'ready');
+      // A failed location list must not swap the chosen location for a blank one.
+      if (noLocations && isUuid(input.locationId) && loaded.state.locationId !== input.locationId) {
+        setNotice(loaded.notices[0] ?? null);
+        return null;
+      }
+      dispatch({ type: 'replace', state: loaded.state });
+      return loaded;
+    } catch (error) {
+      if (epoch !== locationEpoch.current) return null;
+      // A failed refresh leaves an already loaded list in place.
+      setMemberLoad((current) => (current === 'loading' ? 'failed' : current));
+      throw error;
+    }
+  }, [dispatch]);
 
   const run = useCallback(async (optimistic: OwnerAction, task?: () => Promise<void>, revert?: OwnerAction) => {
     dispatch(optimistic);
@@ -337,6 +369,8 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
     if (preview || !signedInUserId) return;
     let cancelled = false;
     setLoading(true);
+    locationEpoch.current += 1;
+    setMemberLoad('loading');
     void (async () => {
       const locationId = isUuid(stateRef.current.locationId) ? stateRef.current.locationId : '';
       const cached = locationId ? await readTodayCache(locationId) : null;
@@ -346,13 +380,12 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         setLoading(false);
       }
       try {
-        const loaded = await loadLiveOwner({
+        const loaded = await loadOwner({
           rawAppRole: rawAppRoleRef.current,
           userId: signedInUserId,
           locationId: isUuid(locationId) && (stateRef.current.locations.length === 0 || stateRef.current.locations.some((location) => location.id === locationId)) ? locationId : null,
         });
-        if (cancelled) return;
-        dispatch({ type: 'replace', state: loaded.state });
+        if (cancelled || !loaded) return;
         setHydration('fresh');
         setNotice(loaded.notices[0] ?? null);
         const today = loaded.state.todayByLocation[loaded.state.locationId];
@@ -366,7 +399,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
     return () => {
       cancelled = true;
     };
-  }, [dispatch, preview, signedInUserId]);
+  }, [dispatch, loadOwner, preview, signedInUserId]);
 
   const api = useMemo<OwnerApi>(() => {
     const today = currentToday(state);
@@ -375,12 +408,11 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
     const refreshAfterBooking = async (): Promise<boolean> => {
       if (!auth.user) return false;
       try {
-        const loaded = await loadLiveOwner({
+        await loadOwner({
           rawAppRole: auth.rawAppRole,
           userId: auth.user.id,
-          locationId: state.locationId,
+          locationId: stateRef.current.locationId,
         });
-        dispatch({ type: 'replace', state: loaded.state });
         return true;
       } catch {
         setNotice('Saved, but the schedule could not reload. Pull to refresh.');
@@ -388,28 +420,36 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       }
     };
 
+    const reloadLocation = (locationId: string) => {
+      if (preview || !auth.user) return;
+      locationEpoch.current += 1;
+      setMemberLoad('loading');
+      void loadOwner({
+        rawAppRole: auth.rawAppRole,
+        userId: auth.user.id,
+        locationId: isUuid(locationId) ? locationId : null,
+      }).then((loaded) => {
+        if (!loaded) return;
+        setHydration('fresh');
+        setNotice(loaded.notices[0] ?? null);
+        const next = loaded.state.todayByLocation[loaded.state.locationId];
+        if (next) void writeTodayCache(next);
+      }).catch((error) => setNotice(errorMessage(error)));
+    };
+
     return {
       preview,
       loading,
       hydration,
+      memberLoad,
+      retryMembers: () => reloadLocation(stateRef.current.locationId),
       notice,
       state,
       today,
       clearNotice: () => setNotice(null),
       setLocation: (locationId) => {
         dispatch({ type: 'set-location', locationId });
-        if (preview || !auth.user || !isUuid(locationId)) return;
-        void loadLiveOwner({
-          rawAppRole: auth.rawAppRole,
-          userId: auth.user.id,
-          locationId,
-        }).then((loaded) => {
-          dispatch({ type: 'replace', state: loaded.state });
-          setHydration('fresh');
-          setNotice(loaded.notices[0] ?? null);
-          const next = loaded.state.todayByLocation[loaded.state.locationId];
-          if (next) void writeTodayCache(next);
-        }).catch((error) => setNotice(errorMessage(error)));
+        if (isUuid(locationId)) reloadLocation(locationId);
       },
       setCoachFilter: (coachId) => dispatch({ type: 'set-coach-filter', coachId }),
       toggleChecklist: (id) => {
@@ -617,13 +657,12 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       refreshLive: async () => {
         if (preview || !auth.user) return;
         try {
-          const loaded = await loadLiveOwner({
+          const loaded = await loadOwner({
             rawAppRole: auth.rawAppRole,
             userId: auth.user.id,
             locationId: isUuid(stateRef.current.locationId) ? stateRef.current.locationId : null,
           });
-          dispatch({ type: 'replace', state: loaded.state });
-          setNotice(loaded.notices[0] ?? null);
+          if (loaded) setNotice(loaded.notices[0] ?? null);
         } catch (error) {
           setNotice(errorMessage(error));
         }
@@ -1373,12 +1412,10 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         }
         const refreshLiveAfterEnroll = () => {
           if (preview || !auth.user) return;
-          void loadLiveOwner({
+          void loadOwner({
             rawAppRole: auth.rawAppRole,
             userId: auth.user.id,
             locationId: isUuid(stateRef.current.locationId) ? stateRef.current.locationId : null,
-          }).then((loaded) => {
-            dispatch({ type: 'replace', state: loaded.state });
           }).catch((error) => setNotice(errorMessage(error)));
         };
         const ensureMobileEnrollment = async (): Promise<
@@ -1694,12 +1731,10 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             },
           });
           if (!preview && auth.user) {
-            void loadLiveOwner({
+            void loadOwner({
               rawAppRole: auth.rawAppRole,
               userId: auth.user.id,
               locationId: isUuid(stateRef.current.locationId) ? stateRef.current.locationId : null,
-            }).then((loaded) => {
-              dispatch({ type: 'replace', state: loaded.state });
             }).catch((error) => setNotice(errorMessage(error)));
           }
         })();
@@ -1802,16 +1837,16 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       },
       refreshPeople: async () => {
         if (preview || !auth.user) return;
-        const loaded = await loadLiveOwner({
+        const loaded = await loadOwner({
           rawAppRole: auth.rawAppRole,
           userId: auth.user.id,
           locationId: stateRef.current.locationId,
         });
-        dispatch({ type: 'replace', state: loaded.state });
+        if (!loaded) return;
         setNotice(loaded.notices.find((item) => item.startsWith('People:')) ?? loaded.notices[0] ?? null);
       },
     };
-  }, [auth.rawAppRole, auth.tenantId, auth.user, dispatch, hydration, loading, notice, posBusy, posPayment, posPaymentLinkUrl, preview, run, signupPayment, state, purchaseConfirmation, clearedSales]);
+  }, [auth.rawAppRole, auth.tenantId, auth.user, dispatch, hydration, loading, notice, posBusy, posPayment, posPaymentLinkUrl, loadOwner, memberLoad, preview, run, signupPayment, state, purchaseConfirmation, clearedSales]);
 
   return <OwnerContext.Provider value={api}>{children}</OwnerContext.Provider>;
 }

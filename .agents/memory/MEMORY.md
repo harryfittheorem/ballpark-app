@@ -64,3 +64,4 @@
 - [Live DB can differ from migrations](live-db-lags-migrations.md) — read the installed function before mirroring booking rules; files and history table are not proof.
 - [Test bookings trigger automations](test-bookings-trigger-live-automations.md) — Plano appointments start live SMS/email workflows; use temp calendars and fictional contacts.
 - [Server actions during URL rewrite](server-action-url-change.md) — first-load address changes leave the action pending forever; wait for the final URL.
+- [Calendar tests reach live](calendar-tests-live-lookup.md) — public booking flag is on in the workspace; force preview=1 or route tests hit shared Supabase.

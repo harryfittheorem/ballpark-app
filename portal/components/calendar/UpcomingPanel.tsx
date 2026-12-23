@@ -32,6 +32,11 @@ export function UpcomingPanel({
   onSnapshot: (snapshot: CalendarSnapshot) => void;
 }) {
   const [selected, setSelected] = useState<GridEvent | null>(null);
+  const [selectedLocation, setSelectedLocation] = useState(locationId);
+  if (selectedLocation !== locationId) {
+    setSelectedLocation(locationId);
+    setSelected(null);
+  }
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -209,7 +214,7 @@ export function UpcomingPanel({
         {selected && (
           <AppointmentPanel
             mode="detail"
-            locationId={locationId}
+            locationId={selected.locationId ?? locationId}
             event={selected}
             start={null}
             calendars={calendars}
