@@ -38,7 +38,7 @@ export function TrainingApp() {
   const overview = useResource<TrainingOverview>('/api/training');
   return <div className={styles.app}>
     <TopProgress/>
-    <header className={styles.header}><div><p className={styles.eyebrow}>Team training / Operations</p><h1>Training Playbook</h1><p className={`${styles.muted} mt-3`}>The playbook for how we coach, serve families and run the facility.</p></div><span className={`${styles.badge} mt-1`}>Ballpark Training</span></header>
+    <header className={styles.header}><div><p className={styles.eyebrow}>Team training / Operations</p><h1>Training Playbook</h1><p className={`${styles.muted} mt-3`}>The playbook for how we coach, serve families and run the facility.</p></div><span className={`${styles.badge} mt-1`}>Clubhouse Training</span></header>
     {!overview.data ? overview.error ? <LoadError error={overview.error} retry={() => void overview.reload()}/> : <Loading variant={courseId ? 'course' : 'overview'}/> : <div className={styles.fadeIn}><Feedback error={overview.error}/>{courseId ? <CourseScreen courseId={courseId} startEditing={editing} initialAssignment={assignmentId || ''} overview={overview.data} refreshOverview={overview.reload}/> : <Overview overview={overview.data} onSaved={overview.reload}/>}</div>}
   </div>;
 }

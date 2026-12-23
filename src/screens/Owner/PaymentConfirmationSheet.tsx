@@ -1,68 +1,62 @@
-import { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useRef } from 'react';
 
-import { receiptCardLabel, receiptDate, receiptEmailStatus } from '@/owner/enrollReceipt';
+import { receiptDate, receiptEmailStatus } from '@/owner/enrollReceipt';
 import { moneyExact } from '@/owner/money';
+import { confirmationRows } from '@/owner/purchaseConfirmation';
 import type { SignupForm } from '@/owner/types';
-import { useOwnerPalette } from '@/theme/ownerTheme';
-import { fontFamilies } from '@/theme';
 
-import { Sheet } from './chrome';
-import { PrimaryButton, QuietButton } from './moneyUi';
+import { SuccessConfirmationModal } from './SuccessConfirmationModal';
 
+/** The enrollment success pop-up, with the next steps a front desk needs. */
 export function PaymentConfirmationSheet({
   confirmation,
   onBook,
   onEnrollAnother,
-  onClose,
+  onDone,
 }: {
   confirmation: SignupForm['confirmation'];
   onBook: () => void;
   onEnrollAnother: () => void;
-  onClose: () => void;
+  onDone: () => void;
 }) {
-  const palette = useOwnerPalette();
-  const styles = useMemo(() => StyleSheet.create({
-    headline: { fontFamily: fontFamilies.interBold, fontSize: 20, color: palette.success },
-    lead: { fontFamily: fontFamilies.interMedium, fontSize: 14, color: palette.secondary, marginTop: 4, marginBottom: 8 },
-    row: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 9, borderTopWidth: 1, borderTopColor: palette.hairline },
-    label: { fontFamily: fontFamilies.interMedium, fontSize: 14, color: palette.secondary },
-    value: { flex: 1, textAlign: 'right', fontFamily: fontFamilies.interSemiBold, fontSize: 14, color: palette.ink },
-    actions: { gap: 8, marginTop: 14 },
-  }), [palette]);
+  const last = useRef(confirmation);
+  // Keep the text in place while the native window fades out.
+  if (confirmation) last.current = confirmation;
+  const shown = last.current;
+  const receipt = shown?.receipt ?? null;
+  const charged = shown?.amountCents != null;
+  const cash = shown?.paymentMethod.startsWith('Cash');
 
-  const rows: Array<[string, string, string]> = confirmation ? [
-    ['amount', 'Amount charged', moneyExact(confirmation.amount_cents)],
-    ...(confirmation.tax_cents > 0 ? [['tax', 'Includes tax', moneyExact(confirmation.tax_cents)] as [string, string, string]] : []),
-    ['card', 'Card', receiptCardLabel(confirmation) ?? 'Card'],
-    ['plan', 'Membership', confirmation.plan_name],
-    ['next-billing', 'Next billing', confirmation.plan_type === 'otc'
+  const rows = shown ? confirmationRows([
+    ['member', 'Member', shown.memberName],
+    ['plan', 'Membership', shown.planName],
+    ['amount', charged ? 'Amount charged' : 'Charged today', charged ? moneyExact(shown.amountCents!) : moneyExact(0)],
+    ['tax', 'Includes tax', receipt && receipt.tax_cents > 0 ? moneyExact(receipt.tax_cents) : null],
+    ['card', 'Payment', shown.paymentMethod],
+    ['next-billing', 'Next billing', !receipt ? null : receipt.plan_type === 'otc'
       ? 'One-time payment'
-      : confirmation.next_billing_at ? receiptDate(confirmation.next_billing_at) : 'Monthly'],
-    ['receipt-id', 'Receipt', confirmation.receipt_id],
-    ['email', 'Email receipt', receiptEmailStatus(confirmation)],
-  ] : [];
+      : receipt.next_billing_at ? receiptDate(receipt.next_billing_at) : 'Monthly'],
+    ['receipt-id', 'Receipt', receipt?.receipt_id],
+    ['email', 'Email receipt', receipt ? receiptEmailStatus(receipt) : null],
+  ]).map((row) => ({ ...row, testID: row.testID!.replace('purchase-confirmation', 'payment-confirmation') })) : [];
 
   return (
-    <Sheet testID="payment-confirmation" visible={Boolean(confirmation)} title="Payment confirmation" onClose={onClose}>
-      {confirmation ? (
-        <>
-          <Text testID="payment-confirmation-headline" style={styles.headline}>Payment successful</Text>
-          <Text style={styles.lead}>
-            The card was charged and {confirmation.memberName}’s member profile was created.
-          </Text>
-          {rows.map(([key, label, value]) => (
-            <View key={key} style={styles.row}>
-              <Text style={styles.label}>{label}</Text>
-              <Text testID={`payment-confirmation-${key}`} style={styles.value}>{value}</Text>
-            </View>
-          ))}
-          <View style={styles.actions}>
-            <PrimaryButton testID="payment-confirmation-book" label="Book first session" onPress={onBook} />
-            <QuietButton testID="payment-confirmation-another" label="Enroll another member" onPress={onEnrollAnother} />
-          </View>
-        </>
-      ) : null}
-    </Sheet>
+    <SuccessConfirmationModal
+      testID="payment-confirmation"
+      visible={Boolean(confirmation)}
+      title={charged ? 'Payment successful' : 'Member enrolled'}
+      subtitle={!shown ? undefined : !charged
+        ? `${shown.memberName}’s member profile was created. Nothing was charged today.`
+        : cash
+          ? `Cash was recorded and ${shown.memberName}’s member profile was created.`
+          : `The card was charged and ${shown.memberName}’s member profile was created.`}
+      details={rows}
+      dismissOnBackdrop={false}
+      extraActions={[
+        { testID: 'payment-confirmation-book', label: 'Book first session', onPress: onBook },
+        { testID: 'payment-confirmation-another', label: 'Enroll another member', onPress: onEnrollAnother },
+      ]}
+      onPrimary={onDone}
+    />
   );
 }

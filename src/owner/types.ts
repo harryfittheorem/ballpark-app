@@ -539,7 +539,14 @@ export interface SignupForm {
   enrollmentFamilyId?: string | null;
   enrollmentKidId?: string | null;
   /** Set after a card enrollment is charged, until staff close the confirmation. */
-  confirmation?: (EnrollmentReceipt & { memberName: string }) | null;
+  confirmation?: {
+    memberName: string;
+    planName: string;
+    /** Null when nothing was charged today. */
+    amountCents: number | null;
+    paymentMethod: string;
+    receipt: EnrollmentReceipt | null;
+  } | null;
 }
 
 export interface MoneyDesk {

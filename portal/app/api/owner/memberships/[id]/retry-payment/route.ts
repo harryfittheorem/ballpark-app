@@ -256,6 +256,8 @@ async function onPOST(
     invoice_id: invoiceId,
     status: payData.status,
     membership_status: membershipStatus,
+    // Read-only: lets the phone state what was collected.
+    ...(typeof payData.amount_paid === 'number' && payData.status === 'paid' ? { amount_cents: payData.amount_paid } : {}),
     message:
       payData.status === 'paid'
         ? `Payment succeeded for invoice ${invoiceId}. Membership is now active.`

@@ -37,6 +37,7 @@ import { ownerRoute } from '@/lib/owner/scope';
  * Mobile card enrollments also record the charge in payment_events, email an
  * itemized receipt, and return it as `receipt` (see lib/enrollmentReceipt.ts).
  */
+import { ANDROID_APP_URL, IOS_APP_URL } from '@/lib/appStores';
 import { NextRequest, NextResponse } from 'next/server';
 import { enrollmentAuth, isMobileEnrollment } from '@/lib/enrollmentAuth';
 import { POST as activateMembership } from '@/app/api/memberships/activate/route';
@@ -123,8 +124,8 @@ async function sendPaymentScheduledEmail(opts: {
     paragraphs: [
       'Download the mobile app to track progress, book sessions, and stay connected with your coaches.',
     ],
-    cta: { label: 'Download on iOS', url: 'https://apps.apple.com/app/ballpark' },
-    secondaryCta: { label: 'Get on Android', url: 'https://play.google.com/store/apps/ballpark' },
+    cta: { label: 'Download on iOS', url: IOS_APP_URL },
+    secondaryCta: ANDROID_APP_URL ? { label: 'Get on Android', url: ANDROID_APP_URL } : null,
   });
 
   const sender = buildEmailSender({ businessName: opts.businessName, replyToEmail: opts.replyToEmail });
@@ -214,8 +215,8 @@ async function sendWelcomeEmail(opts: {
     paragraphs: [
       'Your signed agreement is on file. Download the mobile app to track progress, book sessions, and stay connected with your coaches.',
     ],
-    cta: { label: 'Download on iOS', url: 'https://apps.apple.com/app/ballpark' },
-    secondaryCta: { label: 'Get on Android', url: 'https://play.google.com/store/apps/ballpark' },
+    cta: { label: 'Download on iOS', url: IOS_APP_URL },
+    secondaryCta: ANDROID_APP_URL ? { label: 'Get on Android', url: ANDROID_APP_URL } : null,
     afterCtaHtml: resetHtml,
   });
 

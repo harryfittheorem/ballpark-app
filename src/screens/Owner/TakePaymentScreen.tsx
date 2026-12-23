@@ -1,7 +1,7 @@
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useMemo, useEffect, useState } from 'react';
+import { useMemo, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Search } from 'lucide-react-native';
@@ -94,10 +94,14 @@ export default function TakePaymentScreen() {
     setCardOpen(true);
   };
 
+  // Apply the customer a link asked for once, so a cleared sale stays cleared.
+  const appliedParams = useRef<object | undefined>(undefined);
   useEffect(() => {
     if (owner.preview && owner.hydration !== 'fresh') return;
     const memberId = route.params?.memberId;
-    if (memberId && owner.state.money.checkout.memberId !== memberId) {
+    const fresh = appliedParams.current !== route.params;
+    appliedParams.current = route.params;
+    if (fresh && memberId && owner.state.money.checkout.memberId !== memberId) {
       owner.patchCheckout({ memberId, method: 'saved-card', error: null });
     }
     if (shot === 'split-pay' && owner.state.money.checkout.splitFirst !== 'cash') {
@@ -108,7 +112,16 @@ export default function TakePaymentScreen() {
         splitFirstCents: 10000,
       });
     }
-  }, [owner, route.params?.memberId, shot]);
+  }, [owner, route.params, shot]);
+
+  useEffect(() => {
+    if (!owner.clearedSales) return;
+    setPan('');
+    setExp('');
+    setCvc('');
+    setPromoCode('');
+    setCardOpen(false);
+  }, [owner.clearedSales]);
 
   const charge = (method: PayMethod, card?: { pan: string; exp: string; cvc: string }) => {
     if (!customerChosen(checkout.memberId)) {
@@ -640,9 +653,10 @@ function makeStyles(ownerBright: OwnerPalette) {
   receiptRow: { flexDirection: 'row', alignItems: 'center' },
   receiptState: { fontFamily: fontFamilies.interSemiBold, color: ownerBright.success, marginRight: 4 },
   totalRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', paddingVertical: 14 },
-  totalPanel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginVertical: 8, paddingHorizontal: 16, paddingVertical: 14, borderRadius: 18, backgroundColor: ownerBright.ink },
-  totalLabel: { fontFamily: fontFamilies.interSemiBold, fontSize: 14, color: ownerBright.onInk },
-  total: { fontFamily: fontFamilies.interBold, fontSize: 30, color: ownerBright.onInk, letterSpacing: -0.6 },
+  // A summary, not a control: no fill, so it never reads as a button.
+  totalPanel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginVertical: 8, paddingVertical: 12, borderTopWidth: 2, borderTopColor: ownerBright.ink },
+  totalLabel: { fontFamily: fontFamilies.interSemiBold, fontSize: 14, color: ownerBright.ink },
+  total: { fontFamily: fontFamilies.interBold, fontSize: 30, color: ownerBright.ink, letterSpacing: -0.6 },
   splitRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
   splitInline: {
     flexDirection: 'row',

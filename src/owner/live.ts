@@ -861,10 +861,17 @@ export async function liveCallStatus(locationId: string, threadId: string): Prom
   return calling?.calls?.[0]?.status || 'No active call';
 }
 
-export async function liveRetry(membershipId: string): Promise<string> {
+export async function liveRetry(membershipId: string): Promise<{
+  message: string;
+  /** True only when the invoice was collected, not merely retried. */
+  paid: boolean;
+  amountCents: number | null;
+  invoiceId: string | null;
+}> {
+  const unpaid = (message: string) => ({ message, paid: false, amountCents: null, invoiceId: null });
   const base = process.env.EXPO_PUBLIC_PORTAL_URL?.replace(/\/$/, '');
   if (!base) {
-    return 'This phone can see the failed charge. Card retry stays on the front desk until the portal link is set.';
+    return unpaid('This phone can see the failed charge. Card retry stays on the front desk until the portal link is set.');
   }
   const { data: { session } } = await supabase.auth.getSession();
   const response = await fetch(`${base}/api/owner/memberships/${membershipId}/retry-payment`, {
@@ -875,11 +882,17 @@ export async function liveRetry(membershipId: string): Promise<string> {
     },
   });
   if (response.status === 401 || response.status === 403) {
-    return 'Retry needs the front-desk web session. No charge was made from this phone.';
+    return unpaid('Retry needs the front-desk web session. No charge was made from this phone.');
   }
-  const body = await response.json().catch(() => null) as { error?: string } | null;
-  if (!response.ok) return body?.error || 'The card was not charged. Try again from the front desk.';
-  return 'Card retry sent.';
+  const body = await response.json().catch(() => null) as
+    { error?: string; status?: string; amount_cents?: number; invoice_id?: string } | null;
+  if (!response.ok) return unpaid(body?.error || 'The card was not charged. Try again from the front desk.');
+  return {
+    message: 'Card retry sent.',
+    paid: body?.status === 'paid',
+    amountCents: typeof body?.amount_cents === 'number' ? body.amount_cents : null,
+    invoiceId: typeof body?.invoice_id === 'string' ? body.invoice_id : null,
+  };
 }
 
 export async function livePause(membershipId: string): Promise<void> {
@@ -1187,7 +1200,10 @@ export async function liveUpdateMembership(
 export async function liveActivateMembership(
   membershipId: string,
   options?: { promoCode?: string; linkOnly?: boolean },
-): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+): Promise<
+  { ok: true; message: string; confirmed: boolean; charged: boolean; nextBillingAt: string | null }
+  | { ok: false; error: string }
+> {
   const body: Record<string, unknown> = {
     membership_id: membershipId,
     ...(options?.linkOnly ? { link_only: true } : {}),
@@ -1196,13 +1212,22 @@ export async function liveActivateMembership(
   };
   const result = await portalSend('POST', '/api/memberships/activate', body, 30_000);
   if (!result.ok) return { ok: false, error: result.message };
+  const skipped = Boolean(result.json?.stripe_skipped);
+  const subscription = result.json?.subscription_status;
+  // An incomplete first invoice is not an activation yet.
+  const confirmed = skipped || subscription === 'active' || subscription === 'trialing';
   return {
     ok: true,
-    message: result.json?.stripe_skipped
-      ? 'Membership activated.'
-      : options?.linkOnly
-        ? 'Stripe billing linked and active.'
-        : 'Membership activated and billing started.',
+    confirmed,
+    charged: !skipped,
+    nextBillingAt: typeof result.json?.next_billing_at === 'string' ? result.json.next_billing_at : null,
+    message: !confirmed
+      ? 'Billing was started, but the first payment is not confirmed yet.'
+      : skipped
+        ? 'Membership activated.'
+        : options?.linkOnly
+          ? 'Stripe billing linked and active.'
+          : 'Membership activated and billing started.',
   };
 }
 
@@ -1216,12 +1241,13 @@ export async function liveRenewMembership(
     payment_method?: 'cash' | 'card' | 'eft';
     note?: string;
   },
-): Promise<{ ok: true; newEndDate?: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; newEndDate?: string; paymentEventId: string | null } | { ok: false; error: string }> {
   const result = await portalSend('POST', `/api/owner/memberships/${encodeURIComponent(membershipId)}/renew`, payload);
   if (!result.ok) return { ok: false, error: result.message };
   return {
     ok: true,
     newEndDate: typeof result.json?.new_end_date === 'string' ? result.json.new_end_date : undefined,
+    paymentEventId: typeof result.json?.payment_event_id === 'string' ? result.json.payment_event_id : null,
   };
 }
 
@@ -1274,7 +1300,10 @@ export async function liveResumeMembership(
 
 export async function liveRetryMembershipPayment(
   membershipId: string,
-): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+): Promise<
+  { ok: true; message: string; paid: boolean; amountCents: number | null; invoiceId: string | null }
+  | { ok: false; error: string }
+> {
   const result = await portalSend('POST', `/api/owner/memberships/${encodeURIComponent(membershipId)}/retry-payment`, {}, 25_000);
   if (!result.ok) {
     const detailMsg = typeof result.json?.message === 'string' && result.json.message.trim()
@@ -1285,7 +1314,13 @@ export async function liveRetryMembershipPayment(
   const msg = typeof result.json?.message === 'string' && result.json.message.trim()
     ? result.json.message.trim()
     : 'Payment retry succeeded.';
-  return { ok: true, message: msg };
+  return {
+    ok: true,
+    message: msg,
+    paid: result.json?.status === 'paid',
+    amountCents: typeof result.json?.amount_cents === 'number' ? result.json.amount_cents : null,
+    invoiceId: typeof result.json?.invoice_id === 'string' ? result.json.invoice_id : null,
+  };
 }
 
 export async function liveLogReEval(

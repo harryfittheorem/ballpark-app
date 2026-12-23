@@ -13,7 +13,8 @@ import { useAuth } from '@/hooks/useAuth';
 import { errorMessage } from '@/utils/error';
 import { uuidv4 } from '@/utils/uuid';
 
-import { chargedLine, previewEnrollmentReceipt } from './enrollReceipt';
+import { chargedLine, previewEnrollmentReceipt, receiptCardLabel } from './enrollReceipt';
+import { confirmationRows, receiptReference, saleConfirmation, type PurchaseConfirmation } from './purchaseConfirmation';
 import { findThreadForMember } from './comms';
 import { readTodayCache, writeTodayCache } from './cache';
 import { createEmptyOwnerState } from './empty';
@@ -61,7 +62,7 @@ import {
 import { finishPhonePromote, phoneGroupPromoteBody } from './promoteFallback';
 import { REVIEWS_NOT_CONNECTED } from './reviewsCopy';
 import { happyReviewThreadIds } from './reviewRecipients';
-import { quoteCheckout, cartChargeSummary, isE2eLabel, moneyExact, planCharge, posIntentItems, validateSignup, type ChargeInput } from './money';
+import { quoteCheckout, cartChargeSummary, formatSplitMethodLabel, isE2eLabel, moneyExact, planCharge, posIntentItems, validateSignup, type ChargeInput } from './money';
 import type { PosPaymentIntent } from '@/screens/Owner/PosPaymentSheet';
 import { liveValidatePromo, PORTAL_ENROLL_TIMEOUT_MS, portalPost, portalSend } from './moneyLive';
 import { holdFreshOnLoad, publishQaBridge } from './qa';
@@ -116,6 +117,12 @@ export interface OwnerApi {
   cancelPosCardPayment: () => void;
   failPosCardPayment: (message: string) => void;
   retryFailedCharge: (id: string) => void;
+  /** Set only once a payment or purchase is confirmed. */
+  purchaseConfirmation: PurchaseConfirmation | null;
+  showPurchaseConfirmation: (confirmation: PurchaseConfirmation) => void;
+  closePurchaseConfirmation: () => void;
+  /** Counts cleared sales so screens can drop their own cart and customer. */
+  clearedSales: number;
   sendFailedLink: (id: string) => void;
   addTask: (title: string) => void;
   completeTask: (id: string) => void;
@@ -217,6 +224,22 @@ async function enrollNewMember(current: OwnerState): Promise<{ ok: true; linkSen
   };
 }
 
+/** Who bought what, read from the desk as it was when the charge was sent. */
+function saleSummary(current: OwnerState) {
+  const { checkout } = current.money;
+  const member = checkout.memberId === 'walk-in'
+    ? null
+    : current.members.find((row) => row.id === checkout.memberId) ?? null;
+  return {
+    customer: member?.name ?? 'Walk-in',
+    items: cartChargeSummary(current.money),
+    cardLabel: member?.cardLabel ?? null,
+    note: membershipNote(current.money),
+  };
+}
+
+const UNCONFIRMED_CARD = 'The card payment is not confirmed. Check billing history before charging again.';
+
 function membershipNote(desk: OwnerState['money']): string {
   return quoteCheckout(desk, 0).lines.some((line) => line.item.category === 'membership')
     ? ' Recurring membership billing is not started from this phone.'
@@ -233,6 +256,11 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
   const [posPayment, setPosPayment] = useState<PosPaymentIntent | null>(null);
   const [posPaymentLinkUrl, setPosPaymentLinkUrl] = useState<string | null>(null);
   const [posBusy, setPosBusy] = useState(false);
+  const [purchaseConfirmation, setPurchaseConfirmation] = useState<PurchaseConfirmation | null>(null);
+  const [clearedSales, setClearedSales] = useState(0);
+  /** The sale behind the open card sheet. */
+  const cardSale = useRef<ReturnType<typeof saleSummary> | null>(null);
+  const finishingSignup = useRef<SignupPaymentIntent | null>(null);
   const posInFlight = useRef(false);
   const failNext = useRef(false);
   const failCharge = useRef(false);
@@ -530,8 +558,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             setNotice('This charge has no membership to retry.');
             return;
           }
-          const message = await liveRetry(membershipId);
-          setNotice(message);
+          setNotice((await liveRetry(membershipId)).message);
         });
       },
       pauseMember: (memberId) => {
@@ -897,10 +924,32 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         }
         const shouldFail = failCharge.current;
         failCharge.current = false;
+        const sale = saleSummary(current);
+        const confirmSale = (method: string, receipt?: string | null) => setPurchaseConfirmation(saleConfirmation({
+          customer: sale.customer,
+          items: sale.items,
+          totalCents: planned.totalCents,
+          method,
+          receipt,
+          note: sale.note,
+        }));
+        const { splitOn, splitFirst, splitSecond, splitFirstCents } = current.money.checkout;
+        const splitMethod = () => `${formatSplitMethodLabel(splitFirst, sale.cardLabel)} ${moneyExact(splitFirstCents ?? 0)} + ${formatSplitMethodLabel(splitSecond, sale.cardLabel)} ${moneyExact(planned.totalCents - (splitFirstCents ?? 0))}`;
+        // A split with a card link is only part paid until the family pays it.
+        const partPaid = splitOn && (splitFirst === 'link' || splitSecond === 'link');
+        const cardText = () => sale.cardLabel ?? 'Saved card';
         if (preview) {
-          dispatch(shouldFail
-            ? { type: 'fail-charge', message: 'The card was declined. Nothing was charged.' }
-            : { type: 'complete-charge', status: planned.status, receipt: planned.receipt, last4: planned.last4, totalCents: planned.totalCents });
+          if (shouldFail) {
+            dispatch({ type: 'fail-charge', message: 'The card was declined. Nothing was charged.' });
+            return;
+          }
+          dispatch({ type: 'complete-charge', status: planned.status, receipt: planned.receipt, last4: planned.last4, totalCents: planned.totalCents });
+          if (planned.status === 'paid' && !partPaid) {
+            confirmSale(splitOn ? splitMethod()
+              : planned.method === 'cash' ? 'Cash'
+              : planned.method === 'card' ? `Card •• ${planned.last4}`
+              : cardText());
+          }
           return;
         }
         if (posInFlight.current) return;
@@ -926,6 +975,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             const linkLeg = legs.find((leg) => leg.method === 'link') ?? null;
             const cashLeg = legs.find((leg) => leg.method === 'cash') ?? null;
             const receiptParts: string[] = [];
+            let splitReceipt: string | null = null;
 
             if (savedCardLeg) {
               const cardResult = await portalSend('POST', '/api/owner/pos/create-intent', {
@@ -944,6 +994,11 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
                 dispatch({ type: 'fail-charge', message: cardResult.message });
                 return;
               }
+              if (cardResult.json?.status !== 'succeeded') {
+                dispatch({ type: 'fail-charge', message: UNCONFIRMED_CARD });
+                return;
+              }
+              splitReceipt = receiptReference(cardResult.json.transaction_id, cardResult.json.payment_intent_id);
               receiptParts.push(`Charged saved card ${moneyExact(savedCardLeg.amountCents)}`);
             }
 
@@ -990,6 +1045,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
               last4: planned.last4,
               totalCents: planned.totalCents,
             });
+            if (!linkLeg) confirmSale(splitMethod(), splitReceipt);
             return;
           }
 
@@ -1009,7 +1065,12 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
               dispatch({ type: 'fail-charge', message: result.message });
               return;
             }
+            if (result.json?.status !== 'succeeded') {
+              dispatch({ type: 'fail-charge', message: UNCONFIRMED_CARD });
+              return;
+            }
             dispatch({ type: 'complete-charge', status: 'paid', receipt: `${result.message}${membershipNote(current.money)}`, last4: planned.last4, totalCents: planned.totalCents });
+            confirmSale(cardText(), receiptReference(result.json.transaction_id, result.json.payment_intent_id));
             return;
           }
           if (planned.method === 'cash') {
@@ -1031,6 +1092,8 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
               last4: planned.last4,
               totalCents: planned.totalCents,
             });
+            const recorded: unknown = result.json?.recorded;
+            confirmSale('Cash (desk ledger)', receiptReference(Array.isArray(recorded) ? recorded[0] : null));
             return;
           }
           if (planned.method === 'link') {
@@ -1065,6 +1128,26 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       posPayment,
       posPaymentLinkUrl,
       posBusy,
+      purchaseConfirmation,
+      showPurchaseConfirmation: setPurchaseConfirmation,
+      clearedSales,
+      closePurchaseConfirmation: () => {
+        const kind = purchaseConfirmation?.kind;
+        setPurchaseConfirmation(null);
+        if (kind !== 'sale') return;
+        // Nothing left to charge again: no customer, method, promo or split.
+        const { itemId } = stateRef.current.money.checkout;
+        dispatch({
+          type: 'checkout-patch',
+          patch: {
+            memberId: '', method: null, cart: itemId ? [{ id: itemId, qty: 1 }] : [], promoCode: null, promoError: null,
+            redeemRewards: false, splitOn: false, splitFirst: null, splitSecond: null, splitFirstCents: null,
+            status: 'editing', receipt: null, error: null,
+          },
+        });
+        setPosPaymentLinkUrl(null);
+        setClearedSales((count) => count + 1);
+      },
       startPosCardPayment: () => {
         const current = stateRef.current;
         if (preview || posInFlight.current) return;
@@ -1078,6 +1161,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           return;
         }
         dispatch({ type: 'checkout-patch', patch: { error: null } });
+        cardSale.current = saleSummary(current);
         posInFlight.current = true;
         setPosBusy(true);
         void (async () => {
@@ -1130,6 +1214,11 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             dispatch({ type: 'fail-charge', message: confirmed.message });
             return;
           }
+          if (confirmed.json?.status !== 'succeeded') {
+            dispatch({ type: 'fail-charge', message: UNCONFIRMED_CARD });
+            return;
+          }
+          const sale = cardSale.current ?? saleSummary(stateRef.current);
           const last4 = typeof confirmed.json?.card_last4 === 'string' ? confirmed.json.card_last4 : null;
           dispatch({
             type: 'complete-charge',
@@ -1138,6 +1227,14 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             last4,
             totalCents: active.total_cents,
           });
+          setPurchaseConfirmation(saleConfirmation({
+            customer: sale.customer,
+            items: sale.items,
+            totalCents: active.total_cents,
+            method: last4 ? `Card •• ${last4}` : 'Card',
+            receipt: receiptReference(confirmed.json.transaction_id, active.payment_intent_id),
+            note: sale.note,
+          }));
         })().finally(() => {
           posInFlight.current = false;
           setPosBusy(false);
@@ -1155,10 +1252,21 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         const charge = state.money.books.flatMap((book) => book.failed).find((row) => row.id === id);
         const shouldFail = failCharge.current;
         failCharge.current = false;
+        const confirmRetry = (amountCents: number | null, receipt: string | null) => setPurchaseConfirmation({
+          kind: 'retry',
+          title: 'Payment successful',
+          details: confirmationRows([
+            ['customer', 'Member', charge?.name],
+            ['amount', 'Amount', amountCents == null ? null : moneyExact(amountCents)],
+            ['method', 'Paid with', 'Card on file'],
+            ['receipt', 'Receipt', receipt],
+          ]),
+        });
         if (preview) {
           dispatch(shouldFail
             ? { type: 'retry-failed', id, outcome: 'failed', error: 'The card was declined. Nothing was charged.' }
             : { type: 'retry-failed', id, outcome: 'retried', error: null });
+          if (!shouldFail && charge) confirmRetry(charge.amountCents, null);
           return;
         }
         void (async () => {
@@ -1166,10 +1274,11 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             dispatch({ type: 'retry-failed', id, outcome: 'failed', error: 'This charge has no membership to retry. Nothing was charged.' });
             return;
           }
-          const message = await liveRetry(charge.membershipId);
-          dispatch(message === 'Card retry sent.'
+          const retried = await liveRetry(charge.membershipId);
+          dispatch(retried.message === 'Card retry sent.'
             ? { type: 'retry-failed', id, outcome: 'retried', error: null }
-            : { type: 'retry-failed', id, outcome: 'failed', error: message });
+            : { type: 'retry-failed', id, outcome: 'failed', error: retried.message });
+          if (retried.paid) confirmRetry(retried.amountCents, retried.invoiceId);
         })();
       },
       sendFailedLink: (id) => {
@@ -1347,6 +1456,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             familyId: createdIds.familyId ?? null,
             kidId: createdIds.kidId ?? null,
             membershipId: createdIds.membershipId ?? null,
+            confirmed: { amountCents: null, paymentMethod: 'Charge later' },
           });
           refreshLiveAfterEnroll();
           return true;
@@ -1419,6 +1529,10 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
               kidId: created.kidId,
               membershipId: created.membershipId,
               receipt: charged.receipt,
+              confirmed: {
+                amountCents: planned.totalCents,
+                paymentMethod: planned.last4 ? `Card •• ${planned.last4}` : 'Card',
+              },
             });
             refreshLiveAfterEnroll();
             return true;
@@ -1536,6 +1650,10 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           familyId: liveCreated?.familyId ?? null,
           kidId: liveCreated?.kidId ?? null,
           membershipId: liveCreated?.membershipId ?? null,
+          // Only cash is money in hand here; a split still has a part to collect.
+          confirmed: input.method === 'cash' && !desk.checkout.splitOn
+            ? { amountCents: planned.totalCents, paymentMethod: 'Cash (desk ledger)' }
+            : null,
         });
         refreshLiveAfterEnroll();
         return true;
@@ -1544,7 +1662,9 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       finishSignupPayment: () => {
         const intent = signupPayment;
         const current = stateRef.current;
-        if (!intent) return;
+        // The card sheet can report success again on a re-render; confirm once.
+        if (!intent || finishingSignup.current === intent) return;
+        finishingSignup.current = intent;
         void (async () => {
           const attached = await attachMobileSignupPayment(intent);
           setSignupPayment(null);
@@ -1568,6 +1688,10 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
             kidId: intent.kid_id ?? null,
             membershipId: intent.membership_id,
             receipt: attached.receipt,
+            confirmed: {
+              amountCents: current.money.catalog.find((item) => item.id === current.money.signup.planId)?.priceCents ?? null,
+              paymentMethod: (attached.receipt && receiptCardLabel(attached.receipt)) || 'Card',
+            },
           });
           if (!preview && auth.user) {
             void loadLiveOwner({
@@ -1687,7 +1811,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         setNotice(loaded.notices.find((item) => item.startsWith('People:')) ?? loaded.notices[0] ?? null);
       },
     };
-  }, [auth.rawAppRole, auth.tenantId, auth.user, dispatch, hydration, loading, notice, posBusy, posPayment, posPaymentLinkUrl, preview, run, signupPayment, state]);
+  }, [auth.rawAppRole, auth.tenantId, auth.user, dispatch, hydration, loading, notice, posBusy, posPayment, posPaymentLinkUrl, preview, run, signupPayment, state, purchaseConfirmation, clearedSales]);
 
   return <OwnerContext.Provider value={api}>{children}</OwnerContext.Provider>;
 }

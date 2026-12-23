@@ -10,6 +10,9 @@ import { SkeletonCards } from '@/components/ui/Skeleton';
 import type { OwnerPeopleStackParamList, OwnerTabParamList } from '@/navigation/types';
 import { summarizePerson } from '@/owner/askAssistant';
 import { findThreadForMember } from '@/owner/comms';
+import { receiptDate } from '@/owner/enrollReceipt';
+import { moneyExact } from '@/owner/money';
+import { confirmationRows, receiptReference } from '@/owner/purchaseConfirmation';
 import {
   liveActivateMembership,
   liveCancelMembership,
@@ -191,7 +194,8 @@ export default function MemberProfileScreen() {
     setActiveSheet(sheet);
   };
 
-  const refreshAfterMutation = async (message: string) => {
+  // A confirmed purchase is announced by the pop-up, so it passes no message.
+  const refreshAfterMutation = async (message: string | null) => {
     setActiveSheet(null);
     await loadDetail();
     setLocalNotice(message);
@@ -239,6 +243,37 @@ export default function MemberProfileScreen() {
     } finally {
       setActionBusy(false);
     }
+  };
+
+  const confirmPurchase = (
+    title: string,
+    rows: Array<[string, string, string | null | undefined]>,
+    subtitle?: string,
+  ) => {
+    const name = [effectiveDetail?.kidFirstName, effectiveDetail?.kidLastName].filter(Boolean).join(' ') || member?.name;
+    owner.showPurchaseConfirmation({
+      kind: 'membership',
+      title,
+      ...(subtitle ? { subtitle } : {}),
+      details: confirmationRows([['customer', 'Member', name], ['plan', 'Membership', effectiveDetail?.program], ...rows]),
+    });
+  };
+  const savedCard = () => (effectiveDetail?.cardLast4
+    ? `${(effectiveDetail.cardBrand ?? 'Card').toUpperCase()} •• ${effectiveDetail.cardLast4}`
+    : member?.cardLabel ?? 'Card on file');
+
+  const confirmRenewal = (
+    payload: Parameters<typeof liveRenewMembership>[1],
+    paymentEventId: string | null,
+    newEndDate?: string,
+  ) => {
+    const method = payload.payment_method === 'cash' ? 'Cash' : payload.payment_method === 'eft' ? 'EFT' : 'Card';
+    confirmPurchase('Membership renewed', [
+      ['amount', 'Amount', moneyExact(payload.payment_amount_cents!)],
+      ['method', 'Paid with', `${method} (recorded at the desk)`],
+      ['until', 'Renewed through', newEndDate ? formatIsoDateShort(newEndDate) : null],
+      ['receipt', 'Receipt', receiptReference(paymentEventId)],
+    ]);
   };
 
   const handleEditSave = async (payload: Parameters<typeof liveUpdateMembership>[1]) => {
@@ -353,13 +388,20 @@ export default function MemberProfileScreen() {
     setActionError(null);
     try {
       if (owner.preview) {
-        setLocalNotice('Membership renewed.');
         setActiveSheet(null);
+        if (payload.payment_amount_cents) confirmRenewal(payload, null);
+        else setLocalNotice('Membership renewed.');
         return;
       }
       const res = await liveRenewMembership(membershipId, payload);
       if (!res.ok) {
         setActionError(res.error);
+        return;
+      }
+      // Only a renewal that took money is a purchase.
+      if (payload.payment_amount_cents) {
+        confirmRenewal(payload, res.paymentEventId, res.newEndDate);
+        await refreshAfterMutation(null);
         return;
       }
       await refreshAfterMutation(
@@ -448,8 +490,8 @@ export default function MemberProfileScreen() {
           subscriptionStatus: 'active',
           stripeSubscriptionId: 'sub_preview_active',
         } : prev);
-        setLocalNotice('Membership activated.');
         setActiveSheet(null);
+        confirmPurchase('Membership activated', [['method', 'Payment', savedCard()]]);
         return;
       }
       if (promoCode) {
@@ -470,7 +512,15 @@ export default function MemberProfileScreen() {
         setActionError(res.error);
         return;
       }
-      await refreshAfterMutation(res.message);
+      if (!res.confirmed) {
+        await refreshAfterMutation(res.message);
+        return;
+      }
+      confirmPurchase(isLinkingActiveEft ? 'Billing started' : 'Membership activated', [
+        ['method', 'Payment', res.charged ? savedCard() : 'No charge now'],
+        ['next-billing', 'Next billing', res.nextBillingAt ? receiptDate(res.nextBillingAt) : null],
+      ]);
+      await refreshAfterMutation(null);
     } finally {
       setActionBusy(false);
     }
@@ -490,8 +540,8 @@ export default function MemberProfileScreen() {
           subscriptionStatus: 'active',
           hasDeclinedPayment: false,
         } : prev);
-        setLocalNotice('Payment retry succeeded.');
         setActiveSheet(null);
+        confirmPurchase('Payment successful', [['method', 'Paid with', savedCard()]]);
         return;
       }
       const res = await liveRetryMembershipPayment(membershipId);
@@ -499,7 +549,16 @@ export default function MemberProfileScreen() {
         setActionError(res.error);
         return;
       }
-      await refreshAfterMutation(res.message);
+      if (!res.paid) {
+        await refreshAfterMutation(res.message);
+        return;
+      }
+      confirmPurchase('Payment successful', [
+        ['amount', 'Amount', res.amountCents == null ? null : moneyExact(res.amountCents)],
+        ['method', 'Paid with', savedCard()],
+        ['receipt', 'Receipt', res.invoiceId],
+      ]);
+      await refreshAfterMutation(null);
     } finally {
       setActionBusy(false);
     }

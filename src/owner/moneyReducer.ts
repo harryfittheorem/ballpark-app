@@ -27,7 +27,9 @@ export type MoneyAction =
   | { type: 'resume-draft'; id: string }
   | { type: 'signup-patch'; patch: Partial<SignupForm> }
   | { type: 'signup-reset'; customerMode?: 'new' | 'existing'; keepPlan?: boolean }
-  | { type: 'create-member'; memberId: string; familyId?: string | null; kidId?: string | null; membershipId?: string | null; receipt?: EnrollmentReceipt | null }
+  | { type: 'create-member'; memberId: string; familyId?: string | null; kidId?: string | null; membershipId?: string | null; receipt?: EnrollmentReceipt | null;
+    /** Money taken (or knowingly deferred) without a portal receipt. */
+    confirmed?: { amountCents: number | null; paymentMethod: string } | null }
   | { type: 'close-book-prompt' }
   | { type: 'close-payment-confirmation'; next?: 'book' }
   | { type: 'purge-e2e' };
@@ -292,9 +294,15 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
       next.money.signup.status = 'created';
       next.money.signup.error = null;
       next.money.signup.memberId = member.id;
-      // A charged card shows its confirmation first; booking is its next step.
-      next.money.signup.bookOpen = !receipt;
-      next.money.signup.confirmation = receipt ? { ...receipt, memberName: member.name } : null;
+      // A confirmed enrollment shows its pop-up first; booking is its next step.
+      const summary = receipt
+        ? { amountCents: receipt.amount_cents, paymentMethod: receiptCardLabel(receipt) ?? 'Card' }
+        : action.confirmed ?? null;
+      next.money.signup.confirmation = summary
+        ? { memberName: member.name, planName: receipt?.plan_name ?? member.packName, ...summary, receipt }
+        : null;
+      next.money.signup.bookOpen = !summary;
+      if (summary) next.money.checkout.receipt = null;
       next.money.signup.enrollmentRequestId = null;
       next.money.signup.enrollmentMembershipId = null;
       next.money.signup.enrollmentFamilyId = null;

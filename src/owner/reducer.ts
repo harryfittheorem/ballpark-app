@@ -75,15 +75,24 @@ function findPerson(state: OwnerState, bookingId: string): { today: TodaySnapsho
 
 export function ownerReducer(state: OwnerState, action: OwnerAction): OwnerState {
   switch (action.type) {
-    case 'replace':
+    case 'replace': {
+      // A roster reloaded right after enrollment may not list the new member yet,
+      // and they must stay selectable for their first booking.
+      const { signup } = state.money;
+      const enrolled = signup.status === 'created' && (signup.bookOpen || signup.confirmation)
+        ? state.members.find((row) => row.id === signup.memberId)
+        : undefined;
+      const missing = enrolled && !action.state.members.some((row) => row.id === enrolled.id);
       return {
         ...action.state,
+        members: missing ? [enrolled, ...action.state.members] : action.state.members,
         money: {
           ...action.state.money,
           signup: preserveSignupOnReplace(state.money.signup, action.state.money.signup),
           drafts: state.money.drafts.length ? state.money.drafts : action.state.money.drafts,
         },
       };
+    }
     case 'hydrate-today': {
       const next = clone(state);
       next.todayByLocation[action.today.locationId] = action.today;

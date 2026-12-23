@@ -256,15 +256,11 @@ test('callingStore classifies distinct readiness failures and CallSheet prefligh
   assert.match(callSheet, /\{callStarted \? \(/);
 });
 
-test('post-enrollment book-prompt checks non-cancelled sessions and always offers full BookSessionSheet + dismiss', () => {
+test('post-enrollment booking opens the full BookSessionSheet with no in-between list', () => {
   const src = fs.readFileSync(path.join(repo, 'src/screens/Owner/NewMemberScreen.tsx'), 'utf8');
   assert.match(src, /import \{ BookSessionSheet \} from '\.\/BookSessionSheet'/);
-  assert.match(src, /const todaySessions = \(owner\.today\?\.sessions \?\? \[\]\)\.filter\(\(session\) => !session\.cancelled\)/);
-  assert.match(src, /testID="book-prompt"/);
-  assert.match(src, /testID=\{`book-first-\$\{session\.id\}`\}/);
-  assert.match(src, /testID="book-prompt-pick-session"/);
-  assert.match(src, /testID="book-prompt-later"/);
-  assert.match(src, /<BookSessionSheet/);
+  assert.match(src, /<BookSessionSheet visible=\{form\.bookOpen\}/);
+  assert.doesNotMatch(src, /testID="book-prompt/);
 });
 
 test('Owner account sheet formats roles/email and is wired into TopBar and all four top-level Owner tabs', () => {

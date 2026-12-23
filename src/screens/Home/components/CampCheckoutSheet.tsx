@@ -18,7 +18,10 @@ import {
   type FamilyUpcomingCamp,
 } from '@/api/homeFeed';
 import { Button } from '@/components/ui/Button';
+import { paymentReference } from '@/owner/enrollReceipt';
+import { SuccessConfirmationModal } from '@/screens/Owner/SuccessConfirmationModal';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
+import { ownerDark } from '@/theme/ownerBright';
 import { errorMessage } from '@/utils/error';
 
 type Props = {
@@ -141,7 +144,7 @@ export default function CampCheckoutSheet({
   const [confirming, setConfirming] = useState(false);
   const [activeIntent, setActiveIntent] = useState<CampCheckoutIntentResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [enrolledBookingCount, setEnrolledBookingCount] = useState<number | null>(null);
+  const [enrolled, setEnrolled] = useState<{ bookings: number; paymentIntentId: string | null } | null>(null);
   const idempotencyRef = useRef<{ campId: string; kidId: string; key: string } | null>(null);
 
   useEffect(() => {
@@ -149,7 +152,7 @@ export default function CampCheckoutSheet({
     setConfirming(false);
     setActiveIntent(null);
     setErrorMsg(null);
-    setEnrolledBookingCount(null);
+    setEnrolled(null);
   }, [camp?.id, kidId]);
 
   const finishConfirmation = useCallback(
@@ -162,7 +165,7 @@ export default function CampCheckoutSheet({
           checkoutIntentId: intent.checkout_intent_id,
           paymentIntentId: intent.payment_intent_id,
         });
-        setEnrolledBookingCount(res.booking_ids.length);
+        setEnrolled({ bookings: res.booking_ids.length, paymentIntentId: intent.payment_intent_id ?? null });
         onEnrolled();
       } catch (err) {
         setErrorMsg(errorMessage(err));
@@ -197,7 +200,8 @@ export default function CampCheckoutSheet({
       });
 
       if (intent.already_enrolled) {
-        setEnrolledBookingCount(camp.days.length);
+        // Nothing was taken by this tap, so the pop-up states no payment.
+        setEnrolled({ bookings: camp.days.length, paymentIntentId: null });
         onEnrolled();
         return;
       }
@@ -220,6 +224,33 @@ export default function CampCheckoutSheet({
   const priceFormatted = `$${(camp.price_cents / 100).toFixed(2)}`;
   const soldOut = camp.remaining_spots <= 0;
   const disabled = loading || confirming || soldOut || camp.already_enrolled || !camp.stripe_ready;
+
+  if (enrolled) {
+    const paid = enrolled.paymentIntentId;
+    const rows: Array<[string, string, string | null]> = [
+      ['who', 'Athlete', kidFirstName],
+      ['item', 'Registered for', camp.name],
+      ['sessions', 'Sessions added', `${enrolled.bookings} ${enrolled.bookings === 1 ? 'session' : 'daily sessions'}`],
+      ['amount', 'Paid', paid ? priceFormatted : null],
+      ['method', 'Paid with', paid ? 'Card' : null],
+      ['receipt', 'Receipt', paid ? paymentReference('', paid) : null],
+    ];
+    return (
+      <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+        <SuccessConfirmationModal
+          testID="camp-success"
+          embedded
+          visible
+          palette={ownerDark}
+          title="You’re enrolled!"
+          subtitle="The camp days are on your upcoming schedule."
+          details={rows.flatMap(([key, label, value]) => (value ? [{ label, value, testID: `camp-success-${key}` }] : []))}
+          dismissOnBackdrop={false}
+          onPrimary={onClose}
+        />
+      </Modal>
+    );
+  }
 
   return (
     <Modal visible={!!camp} transparent animationType="slide" onRequestClose={onClose}>
@@ -246,140 +277,126 @@ export default function CampCheckoutSheet({
           </View>
 
           <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-            {enrolledBookingCount !== null ? (
-              <View style={styles.successBox}>
-                <CheckCircle2 size={48} color={colors.gold} />
-                <Text style={styles.successTitle}>You’re Enrolled!</Text>
-                <Text style={styles.successBody}>
-                  {kidFirstName} is registered for {camp.name}. {enrolledBookingCount}{' '}
-                  {enrolledBookingCount === 1 ? 'session has' : 'daily sessions have'} been added to your upcoming schedule.
-                </Text>
-                <Button label="Done" onPress={onClose} fullWidth />
+            {camp.description ? <Text style={styles.desc}>{camp.description}</Text> : null}
+
+            <View style={styles.metaCard}>
+              <View style={styles.metaRow}>
+                <Text style={styles.metaLabel}>Athlete</Text>
+                <Text style={styles.metaValue}>{kidFirstName}</Text>
               </View>
-            ) : (
-              <>
-                {camp.description ? <Text style={styles.desc}>{camp.description}</Text> : null}
-
-                <View style={styles.metaCard}>
-                  <View style={styles.metaRow}>
-                    <Text style={styles.metaLabel}>Athlete</Text>
-                    <Text style={styles.metaValue}>{kidFirstName}</Text>
-                  </View>
-                  <View style={styles.metaRow}>
-                    <View style={styles.metaIconLabel}>
-                      <MapPin size={14} color={colors.gold} />
-                      <Text style={styles.metaLabel}>Location</Text>
-                    </View>
-                    <Text style={styles.metaValue}>{camp.location_name}</Text>
-                  </View>
-                  <View style={styles.metaRow}>
-                    <View style={styles.metaIconLabel}>
-                      <Users size={14} color={colors.gold} />
-                      <Text style={styles.metaLabel}>Availability</Text>
-                    </View>
-                    <Text style={styles.metaValue}>
-                      {soldOut
-                        ? 'Sold Out'
-                        : `${camp.remaining_spots} of ${camp.capacity} spots left`}
-                    </Text>
-                  </View>
-                  <View style={styles.divider} />
-                  <View style={styles.metaRow}>
-                    <Text style={styles.metaLabel}>Total</Text>
-                    <Text style={styles.priceValue}>{priceFormatted}</Text>
-                  </View>
+              <View style={styles.metaRow}>
+                <View style={styles.metaIconLabel}>
+                  <MapPin size={14} color={colors.gold} />
+                  <Text style={styles.metaLabel}>Location</Text>
                 </View>
-
-                <View style={styles.daysBlock}>
-                  <View style={styles.daysHeader}>
-                    <Calendar size={14} color={colors.gold} />
-                    <Text style={styles.daysTitle}>
-                      SCHEDULE ({camp.days.length} {camp.days.length === 1 ? 'DAY' : 'DAYS'})
-                    </Text>
-                  </View>
-                  {camp.days.map((day) => (
-                    <View key={day.id} style={styles.dayRow}>
-                      <Text style={styles.dayBadge}>Day {day.day_number}</Text>
-                      <Text style={styles.dayText}>{formatDayWindow(day.starts_at, day.ends_at)}</Text>
-                    </View>
-                  ))}
+                <Text style={styles.metaValue}>{camp.location_name}</Text>
+              </View>
+              <View style={styles.metaRow}>
+                <View style={styles.metaIconLabel}>
+                  <Users size={14} color={colors.gold} />
+                  <Text style={styles.metaLabel}>Availability</Text>
                 </View>
-
-                {!camp.stripe_ready ? (
-                  <View style={styles.banner}>
-                    <WifiOff size={18} color={colors.textMuted} />
-                    <Text style={styles.bannerText}>
-                      Online card checkout is not yet enabled at {camp.location_name}. Please register at the front desk.
-                    </Text>
-                  </View>
-                ) : null}
-
-                {camp.already_enrolled ? (
-                  <View style={styles.enrolledBanner}>
-                    <CheckCircle2 size={18} color={colors.gold} />
-                    <Text style={styles.enrolledBannerText}>
-                      {kidFirstName} is already enrolled in this {camp.offering_category}.
-                    </Text>
-                  </View>
-                ) : null}
-
-                {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
-
-                {confirming ? (
-                  <View style={styles.presentingWrap}>
-                    <ActivityIndicator color={colors.gold} size="small" />
-                    <Text style={styles.presentingText}>Confirming enrollment &amp; creating daily bookings…</Text>
-                  </View>
-                ) : null}
-
-                {activeIntent && activeIntent.publishable_key ? (
-                  <StripeProvider
-                    publishableKey={activeIntent.publishable_key}
-                    stripeAccountId={activeIntent.connected_account_id || undefined}
-                    urlScheme="ballpark"
-                  >
-                    <CampPaymentSheetPresenter
-                      intent={activeIntent}
-                      onSuccess={() => void finishConfirmation(activeIntent)}
-                      onCancel={() => setActiveIntent(null)}
-                      onError={(msg) => {
-                        setActiveIntent(null);
-                        setErrorMsg(msg);
-                      }}
-                    />
-                  </StripeProvider>
-                ) : null}
-
-                <View style={styles.actions}>
-                  {!camp.already_enrolled ? (
-                    <Button
-                      label={
-                        loading
-                          ? 'Starting checkout…'
-                          : soldOut
-                            ? 'Sold Out'
-                            : `Pay ${priceFormatted} & Enroll`
-                      }
-                      leftIcon={
-                        <CreditCard
-                          size={18}
-                          color={disabled ? colors.textMuted : colors.dark}
-                        />
-                      }
-                      onPress={() => void handleStartCheckout()}
-                      loading={loading}
-                      disabled={disabled || !!activeIntent}
-                      fullWidth
-                    />
-                  ) : null}
-                  <Button label="Close" variant="secondary" onPress={onClose} fullWidth />
-                </View>
-
-                <Text style={styles.disclaimer}>
-                  Payments are processed securely by Stripe. Enrollment and daily camp sessions are added automatically upon confirmation.
+                <Text style={styles.metaValue}>
+                  {soldOut
+                    ? 'Sold Out'
+                    : `${camp.remaining_spots} of ${camp.capacity} spots left`}
                 </Text>
-              </>
-            )}
+              </View>
+              <View style={styles.divider} />
+              <View style={styles.metaRow}>
+                <Text style={styles.metaLabel}>Total</Text>
+                <Text style={styles.priceValue}>{priceFormatted}</Text>
+              </View>
+            </View>
+
+            <View style={styles.daysBlock}>
+              <View style={styles.daysHeader}>
+                <Calendar size={14} color={colors.gold} />
+                <Text style={styles.daysTitle}>
+                  SCHEDULE ({camp.days.length} {camp.days.length === 1 ? 'DAY' : 'DAYS'})
+                </Text>
+              </View>
+              {camp.days.map((day) => (
+                <View key={day.id} style={styles.dayRow}>
+                  <Text style={styles.dayBadge}>Day {day.day_number}</Text>
+                  <Text style={styles.dayText}>{formatDayWindow(day.starts_at, day.ends_at)}</Text>
+                </View>
+              ))}
+            </View>
+
+            {!camp.stripe_ready ? (
+              <View style={styles.banner}>
+                <WifiOff size={18} color={colors.textMuted} />
+                <Text style={styles.bannerText}>
+                  Online card checkout is not yet enabled at {camp.location_name}. Please register at the front desk.
+                </Text>
+              </View>
+            ) : null}
+
+            {camp.already_enrolled ? (
+              <View style={styles.enrolledBanner}>
+                <CheckCircle2 size={18} color={colors.gold} />
+                <Text style={styles.enrolledBannerText}>
+                  {kidFirstName} is already enrolled in this {camp.offering_category}.
+                </Text>
+              </View>
+            ) : null}
+
+            {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+
+            {confirming ? (
+              <View style={styles.presentingWrap}>
+                <ActivityIndicator color={colors.gold} size="small" />
+                <Text style={styles.presentingText}>Confirming enrollment &amp; creating daily bookings…</Text>
+              </View>
+            ) : null}
+
+            {activeIntent && activeIntent.publishable_key ? (
+              <StripeProvider
+                publishableKey={activeIntent.publishable_key}
+                stripeAccountId={activeIntent.connected_account_id || undefined}
+                urlScheme="ballpark"
+              >
+                <CampPaymentSheetPresenter
+                  intent={activeIntent}
+                  onSuccess={() => void finishConfirmation(activeIntent)}
+                  onCancel={() => setActiveIntent(null)}
+                  onError={(msg) => {
+                    setActiveIntent(null);
+                    setErrorMsg(msg);
+                  }}
+                />
+              </StripeProvider>
+            ) : null}
+
+            <View style={styles.actions}>
+              {!camp.already_enrolled ? (
+                <Button
+                  label={
+                    loading
+                      ? 'Starting checkout…'
+                      : soldOut
+                        ? 'Sold Out'
+                        : `Pay ${priceFormatted} & Enroll`
+                  }
+                  leftIcon={
+                    <CreditCard
+                      size={18}
+                      color={disabled ? colors.textMuted : colors.dark}
+                    />
+                  }
+                  onPress={() => void handleStartCheckout()}
+                  loading={loading}
+                  disabled={disabled || !!activeIntent}
+                  fullWidth
+                />
+              ) : null}
+              <Button label="Close" variant="secondary" onPress={onClose} fullWidth />
+            </View>
+
+            <Text style={styles.disclaimer}>
+              Payments are processed securely by Stripe. Enrollment and daily camp sessions are added automatically upon confirmation.
+            </Text>
           </ScrollView>
         </View>
       </View>
@@ -579,23 +596,5 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     textAlign: 'center',
     lineHeight: 17,
-  },
-  successBox: {
-    alignItems: 'center',
-    gap: spacing.lg,
-    paddingVertical: spacing['2xl'],
-  },
-  successTitle: {
-    fontFamily: fontFamilies.oswaldBold,
-    fontSize: fontSizes['2xl'],
-    color: colors.gold,
-  },
-  successBody: {
-    fontFamily: fontFamilies.interRegular,
-    fontSize: fontSizes.md,
-    color: colors.textLight,
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: spacing.md,
   },
 });

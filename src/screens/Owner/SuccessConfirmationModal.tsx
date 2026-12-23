@@ -1,7 +1,7 @@
 import { Check, Pencil, Sparkles } from 'lucide-react-native';
-import { useEffect, useId, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useId, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
 import { useOwnerPalette } from '@/theme/ownerTheme';
@@ -21,6 +21,11 @@ export interface ConfirmationDetailRow {
 /**
  * Reusable celebratory success pop-up for completed GM mobile actions
  * (bookings, edits, subscriptions, purchases, etc.).
+ *
+ * `embedded` draws the pop-up inside the current screen (or an open Modal)
+ * instead of presenting a second native window, which iOS can silently drop
+ * right after a payment sheet closes. Parent and coach screens pass `palette`
+ * because they sit outside the owner theme provider.
  */
 export function SuccessConfirmationModal({
   visible,
@@ -32,6 +37,12 @@ export function SuccessConfirmationModal({
   secondaryLabel,
   onSecondary,
   testID = 'success-confirm-modal',
+  palette: paletteOverride,
+  embedded = false,
+  dismissOnBackdrop = true,
+  extraActions,
+  secondaryEdits = true,
+  children,
 }: {
   visible: boolean;
   title: string;
@@ -42,52 +53,65 @@ export function SuccessConfirmationModal({
   secondaryLabel?: string;
   onSecondary?: () => void;
   testID?: string;
+  palette?: OwnerPalette;
+  embedded?: boolean;
+  /** Purchases turn this off so only a button can close the confirmation. */
+  dismissOnBackdrop?: boolean;
+  /** Full-width buttons shown above the Done row. */
+  extraActions?: Array<{ label: string; onPress: () => void; testID: string }>;
+  /** The secondary button shows a pencil unless it is not an edit. */
+  secondaryEdits?: boolean;
+  children?: ReactNode;
 }) {
-  const palette = useOwnerPalette();
+  const ownerPalette = useOwnerPalette();
+  const palette = paletteOverride ?? ownerPalette;
   const styles = useMemo(() => makeStyles(palette), [palette]);
   const modalId = useId();
   const isWeb = Platform.OS === 'web';
+  // Web and embedded pop-ups have no native window to queue behind.
+  const inline = isWeb || embedded;
 
   const phase = useSyncExternalStore(
     nativeSheetCoordinator.subscribe,
-    () => (isWeb ? (visible ? 'open' : 'hidden') : nativeSheetCoordinator.getPhase(modalId)),
+    () => (inline ? (visible ? 'open' : 'hidden') : nativeSheetCoordinator.getPhase(modalId)),
     () => (visible ? 'open' : 'hidden'),
   );
 
   useEffect(() => {
-    if (isWeb) return;
+    if (inline) return;
     if (visible) {
       nativeSheetCoordinator.requestOpen(modalId);
     } else {
       nativeSheetCoordinator.requestClose(modalId);
     }
-  }, [isWeb, modalId, visible]);
+  }, [inline, modalId, visible]);
 
   useEffect(() => {
-    if (isWeb) return;
+    if (inline) return;
     return () => {
       nativeSheetCoordinator.release(modalId);
     };
-  }, [isWeb, modalId]);
+  }, [inline, modalId]);
 
   useEffect(() => {
-    if (isWeb || phase !== 'closing') return;
+    if (inline || phase !== 'closing') return;
     const delayMs = Platform.OS === 'android' ? ANDROID_DISMISS_FALLBACK_MS : IOS_DISMISS_FALLBACK_MS;
     const timer = setTimeout(() => {
       nativeSheetCoordinator.notifyDismissed(modalId);
     }, delayMs);
     return () => clearTimeout(timer);
-  }, [isWeb, phase, modalId]);
+  }, [inline, phase, modalId]);
 
-  if (isWeb) {
+  if (inline) {
     if (!visible) return null;
   } else if (phase !== 'open' && phase !== 'closing') {
     return null;
   }
 
   const layer = (
-    <View style={[styles.backdrop, isWeb && styles.backdropWeb]}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onPrimary} />
+    <View style={[styles.backdrop, embedded && styles.backdropEmbedded, isWeb && !embedded && styles.backdropWeb]}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={dismissOnBackdrop ? onPrimary : undefined} />
+      <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
       <View testID={testID} style={styles.card}>
         <View style={styles.heroWrap}>
           <View style={styles.haloOuter}>
@@ -123,11 +147,29 @@ export function SuccessConfirmationModal({
                 <Text
                   testID={row.testID}
                   style={styles.detailValue}
-                  numberOfLines={2}
+                  numberOfLines={3}
                 >
                   {row.value}
                 </Text>
               </View>
+            ))}
+          </View>
+        ) : null}
+
+        {children}
+
+        {extraActions?.length ? (
+          <View style={styles.extraActions}>
+            {extraActions.map((action) => (
+              <Pressable
+                key={action.testID}
+                testID={action.testID}
+                accessibilityRole="button"
+                onPress={action.onPress}
+                style={styles.extraBtn}
+              >
+                <Text style={styles.secondaryText}>{action.label}</Text>
+              </Pressable>
             ))}
           </View>
         ) : null}
@@ -140,7 +182,7 @@ export function SuccessConfirmationModal({
               onPress={onSecondary}
               style={styles.secondaryBtn}
             >
-              <Pencil color={palette.ink} size={16} strokeWidth={2.2} />
+              {secondaryEdits ? <Pencil color={palette.ink} size={16} strokeWidth={2.2} /> : null}
               <Text style={styles.secondaryText}>{secondaryLabel}</Text>
             </Pressable>
           ) : null}
@@ -154,8 +196,11 @@ export function SuccessConfirmationModal({
           </Pressable>
         </View>
       </View>
+      </ScrollView>
     </View>
   );
+
+  if (embedded) return layer;
 
   if (isWeb && typeof document !== 'undefined') {
     return createPortal(layer, document.body);
@@ -191,9 +236,32 @@ function makeStyles(palette: OwnerPalette) {
       left: 0,
       zIndex: 999,
     },
-    card: {
+    backdropEmbedded: {
+      ...StyleSheet.absoluteFillObject,
+      zIndex: 999,
+      elevation: 20,
+    },
+    scroll: {
+      flexGrow: 0,
       width: '100%',
       maxWidth: 380,
+      maxHeight: '92%',
+    },
+    extraActions: {
+      width: '100%',
+      marginTop: 18,
+      gap: 8,
+    },
+    extraBtn: {
+      minHeight: ownerHit.primary,
+      borderRadius: 999,
+      backgroundColor: palette.quiet,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 14,
+    },
+    card: {
+      width: '100%',
       backgroundColor: palette.card,
       borderRadius: 28,
       paddingHorizontal: 22,

@@ -99,7 +99,7 @@ export function SetupContent() {
             required
             value={form.email}
             onChange={(e) => set('email', e.target.value)}
-            placeholder="admin@ballparkapp.com"
+            placeholder="admin@example.com"
             disabled={loading}
           />
 

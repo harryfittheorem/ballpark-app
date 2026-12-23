@@ -872,3 +872,87 @@ mtime_ms = 1797924310923
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/053b7745-ea40-4beb-887c-e543b78a199c/c598bb8d-8245-4e90-9869-5ac18faf8750"
 storage_version_token = "1797924344977783"
 content_type = "image/png"
+
+[[outputs]]
+id = "kDcNfWyH4rod6Me68TGvD"
+uri = "file://screenshots/purchase-success/pos-total-row.png"
+type = "image"
+title = "New Total due today row"
+description = "Quick Sale screen with the plain total row (demo data)"
+logical_id = "1e32ad20-1cf1-4beb-bc34-9b332f7934c4"
+content_hash = "sha256:572375bfd03bacb299433fe950b32d9504fcd1e741c33fffac906db8630e3e2a"
+size = 23261
+mtime_ms = 1798014500225
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/1e32ad20-1cf1-4beb-bc34-9b332f7934c4/a9c0e371-400b-43d9-b24f-95b8c902b913"
+storage_version_token = "1798015278546638"
+content_type = "image/png"
+
+[[outputs]]
+id = "L7nkWU70Dg_VqkYxGa5DH"
+uri = "file://screenshots/purchase-success/book-first-session.png"
+type = "image"
+title = "Book first session now opens booking"
+description = "Booking screen for the newly enrolled member (demo data)"
+logical_id = "fd2d43b5-1531-4569-9807-02579f1ef811"
+content_hash = "sha256:b15d8d07d6c39fd8cea73547f28507959462c40af4808e1f275b534a6e85e76c"
+size = 41811
+mtime_ms = 1798015964928
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/fd2d43b5-1531-4569-9807-02579f1ef811/9474a2ec-af32-46df-95eb-477f8a2f23b6"
+storage_version_token = "1798016001536409"
+content_type = "image/png"
+
+[[outputs]]
+id = "_puzuKjLNNr7xrhizbVQR"
+uri = "file://generated-artifacts/popups/popups-1-pos.png"
+type = "image"
+title = "Pop-ups: point of sale"
+description = "Screenshots with demo data"
+logical_id = "f2d94fa4-5b3e-4f64-8f99-7f4c94dad041"
+content_hash = "sha256:4d355bfdbb2dc2b9fd10ddb6180547729eed27834c03af9cbd55a22aeab42597"
+size = 179640
+mtime_ms = 1798016374621
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/f2d94fa4-5b3e-4f64-8f99-7f4c94dad041/5c45d431-de4c-4e61-9ec5-ddaa803e5781"
+storage_version_token = "1798016378685306"
+content_type = "image/png"
+
+[[outputs]]
+id = "AsmqUauLBULTO7zzV45nV"
+uri = "file://generated-artifacts/popups/popups-2-members.png"
+type = "image"
+title = "Pop-ups: enrollment and memberships"
+description = "Screenshots with demo data"
+logical_id = "97fe589f-c3fd-4848-8ae0-c853f79c3b43"
+content_hash = "sha256:d4e9318becef6a95a684e889498d0b538bfdb64f5b41684ba0ba4992973ab020"
+size = 230914
+mtime_ms = 1798016374788
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/97fe589f-c3fd-4848-8ae0-c853f79c3b43/97420891-64b7-4db3-8278-511b989355d7"
+storage_version_token = "1798016379308732"
+content_type = "image/png"
+
+[[outputs]]
+id = "tAIEZgA-EY5SCAeQLmaae"
+uri = "file://generated-artifacts/popups/popups-3-parents-hq.png"
+type = "image"
+title = "Pop-ups: parents and HQ"
+description = "Screenshots with demo data"
+logical_id = "7381479a-17b4-4ced-a225-d38ab378d839"
+content_hash = "sha256:9dde910c39ad2fbef8039763d00683e8426687265c9bc95c2c5c60c59d927bea"
+size = 127363
+mtime_ms = 1798016374912
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/7381479a-17b4-4ced-a225-d38ab378d839/1947ba42-201b-4740-8ce7-1bfb50c372de"
+storage_version_token = "1798016379908598"
+content_type = "image/png"
+
+[[outputs]]
+id = "yJnGh_ccFZRZaOS-RvU6V"
+uri = "file://generated-artifacts/password/iphone.png"
+type = "image"
+title = "Password saved screen on iPhone"
+description = "Simulated iPhone, test password, no real account touched"
+logical_id = "d3d46d76-3918-4335-be02-e9a010d3faed"
+content_hash = "sha256:dcac918029d2901016e3de88106f2199149ff22bf856fc146c5e660b4a824ec3"
+size = 672419
+mtime_ms = 1798018729362
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/d3d46d76-3918-4335-be02-e9a010d3faed/9280df7c-d84e-4c74-9e3f-d90e734d7d79"
+storage_version_token = "1798018740140890"
+content_type = "image/png"

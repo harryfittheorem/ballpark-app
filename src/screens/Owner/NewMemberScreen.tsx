@@ -1,7 +1,7 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Search, X } from 'lucide-react-native';
-import { useMemo, useEffect, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useEffect, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { OwnerMoneyStackParamList } from '@/navigation/types';
@@ -57,8 +57,8 @@ export default function NewMemberScreen() {
   const [cardOpen, setCardOpen] = useState(false);
   const [submittingCard, setSubmittingCard] = useState(false);
   const [sendingLink, setSendingLink] = useState<'card-link' | 'text-link' | null>(null);
-  const [bookSessionOpen, setBookSessionOpen] = useState(false);
-  const [bookingMemberId, setBookingMemberId] = useState<string | null>(null);
+  /** Set when booking was opened from a confirmed enrollment, which is finished. */
+  const resetAfterBooking = useRef(false);
   const [lastMethod, setLastMethod] = useState<PayMethod | 'later'>('card');
   const [pan, setPan] = useState('');
   const [exp, setExp] = useState('');
@@ -73,6 +73,8 @@ export default function NewMemberScreen() {
   const paths = form.signaturePaths ?? [];
   const amount = plan?.priceCents ?? quote.totalCents;
   const existingMode = form.customerMode === 'existing';
+  // Once enrolled, the same details must not be charged or enrolled again.
+  const enrolled = form.status === 'created';
 
   const clearCardFields = () => {
     setPan('');
@@ -92,6 +94,19 @@ export default function NewMemberScreen() {
     setSplitOpen(false);
     owner.clearNotice();
     owner.resetSignup({ customerMode: mode });
+  };
+
+  const finishEnrollment = () => {
+    setContactSearchOpen(false);
+    resetForNewUser('new');
+    owner.patchCheckout({ status: 'editing', receipt: null });
+  };
+
+  const closeBooking = () => {
+    owner.closeBookPrompt();
+    if (!resetAfterBooking.current) return;
+    resetAfterBooking.current = false;
+    finishEnrollment();
   };
 
   useEffect(() => {
@@ -420,12 +435,13 @@ export default function NewMemberScreen() {
             <PrimaryButton
               testID="signup-pay"
               label={desk.checkout.splitOn ? `Charge split · ${moneyExact(amount)}` : `${SIGNUP_PRIMARY_PAY_LABEL} · ${moneyExact(amount)}`}
+              disabled={enrolled}
               onPress={() => submit(desk.checkout.splitOn ? 'cash' : 'card')}
             />
             <QuietButton
               testID="signup-text-link"
               label={sendingLink === 'text-link' ? 'Sending payment + waiver link…' : SIGNUP_TEXT_LINK_LABEL}
-              disabled={submittingCard || sendingLink !== null}
+              disabled={enrolled || submittingCard || sendingLink !== null}
               onPress={() => {
                 void sendLink('text-link');
               }}
@@ -457,10 +473,10 @@ export default function NewMemberScreen() {
             ) : null}
             <View style={styles.row}>
               <QuietButton testID="signup-split" label={SIGNUP_SPLIT_LABEL} onPress={() => setSplitOpen(true)} />
-              <QuietButton testID="signup-later" label={SIGNUP_LATER_LABEL} onPress={() => submit('later')} />
+              <QuietButton testID="signup-later" label={SIGNUP_LATER_LABEL} disabled={enrolled} onPress={() => submit('later')} />
             </View>
             <View style={styles.row}>
-              <QuietButton testID="signup-cash" label={SIGNUP_CASH_LABEL} onPress={() => submit('cash')} />
+              <QuietButton testID="signup-cash" label={SIGNUP_CASH_LABEL} disabled={enrolled} onPress={() => submit('cash')} />
             </View>
             <Text testID="tap-to-pay-soon" style={styles.foot}>Tap to Pay is coming soon.</Text>
             <Text testID="signup-foot" style={styles.foot}>{form.waiver === 'text' ? 'Texts a checkout link. The waiver stays unsigned until they sign it.' : 'Creates the profile, activates the membership, and prompts to book the first session.'}</Text>
@@ -668,63 +684,21 @@ export default function NewMemberScreen() {
 
       <PaymentConfirmationSheet
         confirmation={form.confirmation}
-        onBook={() => owner.closePaymentConfirmation('book')}
+        onBook={() => {
+          resetAfterBooking.current = true;
+          owner.closePaymentConfirmation('book');
+        }}
         onEnrollAnother={() => {
           setContactSearchOpen(false);
           resetForNewUser('new');
         }}
-        onClose={() => owner.closePaymentConfirmation()}
+        onDone={() => {
+          owner.closePaymentConfirmation();
+          finishEnrollment();
+        }}
       />
 
-      <Sheet testID="book-prompt" visible={form.bookOpen} title="Book the first session" onClose={() => owner.closeBookPrompt()}>
-        {(() => {
-          const todaySessions = (owner.today?.sessions ?? []).filter((session) => !session.cancelled);
-          return (
-            <>
-              <Text style={styles.kicker}>
-                {todaySessions.length > 0
-                  ? 'Membership is active. Tap a session on today’s floor, or pick any session type, day, coach, and time.'
-                  : 'Membership is active. No sessions are on today’s floor yet — pick a session type, day, coach, and time below.'}
-              </Text>
-              {todaySessions.map((session) => (
-                <Pressable
-                  key={session.id}
-                  testID={`book-first-${session.id}`}
-                  style={styles.planOption}
-                  onPress={() => {
-                    if (form.memberId) owner.bookMember(session.id, form.memberId);
-                    owner.closeBookPrompt();
-                  }}
-                >
-                  <Text style={styles.planName}>{session.title}</Text>
-                </Pressable>
-              ))}
-              <View style={styles.spacer} />
-              <PrimaryButton
-                testID="book-prompt-pick-session"
-                label="Pick a session & time"
-                onPress={() => {
-                  setBookingMemberId(form.memberId);
-                  owner.closeBookPrompt();
-                  setBookSessionOpen(true);
-                }}
-              />
-              <View style={styles.spacer} />
-              <QuietButton
-                testID="book-prompt-later"
-                label="Not now"
-                onPress={() => owner.closeBookPrompt()}
-              />
-            </>
-          );
-        })()}
-      </Sheet>
-
-      <BookSessionSheet
-        visible={bookSessionOpen}
-        member={(bookingMemberId ?? form.memberId) ? owner.member((bookingMemberId ?? form.memberId)!) : null}
-        onClose={() => setBookSessionOpen(false)}
-      />
+      <BookSessionSheet visible={form.bookOpen} member={form.memberId ? owner.member(form.memberId) : null} onClose={closeBooking} />
     </OwnerPage>
   );
 }

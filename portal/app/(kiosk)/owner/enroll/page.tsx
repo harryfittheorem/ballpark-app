@@ -18,7 +18,7 @@ import { EnrollContent } from './EnrollContent';
 import type { EnrollFormData, PaymentSummaryItem } from './KioskStripePayment';
 
 export const metadata = {
-  title: 'Enroll New Member — Ballpark',
+  title: 'Enroll New Member — Clubhouse',
 };
 
 type ResumeRow = {

@@ -28,7 +28,9 @@ import { useOrders } from '@/hooks/useOrders';
 import { useProducts } from '@/hooks/useProducts';
 import { useRedeemReward } from '@/hooks/useRedeemReward';
 import type { EarnStackScreenProps } from '@/navigation/types';
+import { SuccessConfirmationModal } from '@/screens/Owner/SuccessConfirmationModal';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
+import { ownerDark } from '@/theme/ownerBright';
 import { errorMessage } from '@/utils/error';
 
 type Props = EarnStackScreenProps<'RewardRedeem'>;
@@ -49,6 +51,8 @@ export default function RewardRedeemScreen({ route, navigation }: Props) {
   const [code, setCode] = useState<string | null>(null);
   const [newBalance, setNewBalance] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
+  // True only for a redemption made just now, not an old code opened again.
+  const [justRedeemed, setJustRedeemed] = useState(false);
 
   // Short-circuit to success view when navigated with an existing order id.
   useEffect(() => {
@@ -66,6 +70,7 @@ export default function RewardRedeemScreen({ route, navigation }: Props) {
       const res = await redeem.mutateAsync({ kidId, productId });
       setCode(res.redemptionCode);
       setNewBalance(res.newBalance);
+      setJustRedeemed(true);
     } catch {
       // Surfaced via redeem.error below.
     }
@@ -101,6 +106,46 @@ export default function RewardRedeemScreen({ route, navigation }: Props) {
   }
 
   // Success state ----------------------------------------------------------
+  if (code && justRedeemed) {
+    const rows: Array<[string, string, string | null]> = [
+      ['who', 'For', kid?.first_name ?? null],
+      ['item', 'Reward', product.name],
+      ['amount', 'Spent', product.points_cost === null ? null : `${product.points_cost.toLocaleString()} pts`],
+      ['method', 'Paid with', 'Points'],
+      ['balance', 'New balance', newBalance === null ? null : `${newBalance.toLocaleString()} pts`],
+    ];
+    return (
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <SuccessConfirmationModal
+          testID="reward-success"
+          embedded
+          visible
+          palette={ownerDark}
+          title="Reward redeemed"
+          subtitle="Show this code at the front desk to claim."
+          details={rows.flatMap(([key, label, value]) => (value ? [{ label, value, testID: `reward-success-${key}` }] : []))}
+          dismissOnBackdrop={false}
+          secondaryLabel="My orders"
+          secondaryEdits={false}
+          onSecondary={() => {
+            navigation.popToTop();
+            handleViewOrders();
+          }}
+          onPrimary={() => navigation.popToTop()}
+        >
+          <View style={[styles.qrFrame, styles.popupQr]}>
+            <QRCode value={code} size={150} color={colors.dark} backgroundColor={colors.cream} />
+          </View>
+          <TouchableOpacity testID="reward-success-code" style={styles.codeBlock} onPress={() => handleCopy(code)} activeOpacity={0.75}>
+            <Text style={styles.codeText}>{code}</Text>
+            <Copy size={18} color={colors.gold} style={styles.copyIcon} />
+          </TouchableOpacity>
+          {copied ? <Text style={styles.copiedLabel}>Copied ✓</Text> : null}
+        </SuccessConfirmationModal>
+      </SafeAreaView>
+    );
+  }
+
   if (code) {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -314,6 +359,9 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
   },
   // Success state
+  popupQr: {
+    marginTop: spacing['2xl'],
+  },
   successContent: {
     flexGrow: 1,
     padding: spacing['4xl'],

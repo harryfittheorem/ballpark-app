@@ -3,8 +3,8 @@ import { GlassPublicFrame } from "@/components/glass/GlassPublicFrame";
 import { PublicThemeScope } from "@/components/glass/PublicThemeScope";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy — Ballpark",
-  description: "Ballpark app privacy policy.",
+  title: "Privacy Policy — Clubhouse",
+  description: "Clubhouse app privacy policy.",
 };
 
 export default function PrivacyPage() {
@@ -30,15 +30,15 @@ export default function PrivacyPage() {
 
         <Section title="1. Who we are">
           <p>
-            Ballpark is a mobile app operated by Fit Theorem (&quot;we&quot;,
+            Clubhouse is a mobile app operated by Fit Theorem (&quot;we&quot;,
             &quot;us&quot;) and offered to families through participating youth
             sports performance facility franchises (each, a &quot;facility&quot;
             ). Our pilot facility is Infinite Hitting. Each facility is a
-            separate &quot;tenant&quot; inside Ballpark, and your data is
+            separate &quot;tenant&quot; inside Clubhouse, and your data is
             associated with the facility where your family trains.
           </p>
           <p className="mt-3">
-            This policy covers the Ballpark mobile app for parents and kids. A
+            This policy covers the Clubhouse mobile app for parents and kids. A
             separate notice will cover the coach and franchise admin tools when
             they ship.
           </p>
@@ -207,7 +207,7 @@ export default function PrivacyPage() {
 
         <Section title="5. Multi-tenant isolation">
           <p>
-            Ballpark is a multi-tenant platform: each franchise facility is a
+            Clubhouse is a multi-tenant platform: each franchise facility is a
             separate tenant. Every tenant-scoped row in our database carries a
             tenant_id, and access is enforced inside Postgres using row-level
             security (RLS) policies. A parent at one facility cannot see another
@@ -218,7 +218,7 @@ export default function PrivacyPage() {
 
         <Section title="6. Children's data (under 13) and COPPA">
           <p>
-            Ballpark is designed for kids ages roughly 8–16 to use alongside
+            Clubhouse is designed for kids ages roughly 8–16 to use alongside
             their parents. Kids do not have their own logins — kid profiles live
             inside the parent&apos;s account. The parent creates and manages the
             profile.

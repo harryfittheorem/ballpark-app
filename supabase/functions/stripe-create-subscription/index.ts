@@ -318,7 +318,7 @@ async function handleRequest(req: Request): Promise<Response> {
     }
     const pmData = await pmRes.json() as { data: unknown[] };
     if (!pmData.data || pmData.data.length === 0) {
-      return json({ error: { code: 'no_payment_method', message: 'The customer has no attached card. Ask the family to add a payment method in the Ballpark app (Me → Payment Method) before activating billing.' } }, 422);
+      return json({ error: { code: 'no_payment_method', message: 'The customer has no attached card. Ask the family to add a payment method in the Clubhouse app (Me → Payment Method) before activating billing.' } }, 422);
     }
   }
 

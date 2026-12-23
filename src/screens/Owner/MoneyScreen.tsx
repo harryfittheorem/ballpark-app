@@ -167,6 +167,24 @@ export default function MoneyScreen() {
     setCart([]);
     setRedeemRewards(false);
   }, [desk.checkout.status]);
+  // Done on the success pop-up also forgets who bought and any typed card.
+  useEffect(() => {
+    if (!owner.clearedSales) return;
+    setCart([]);
+    setCustomerId('');
+    setCustomerMode('family');
+    setFamilyQuery('');
+    setFamilyPickerOpen(true);
+    setRedeemRewards(false);
+    setPromoCode('');
+    setPan('');
+    setExp('');
+    setCvc('');
+    setCardHere(false);
+    setPosError('');
+  }, [owner.clearedSales]);
+  // A split with a card link still has money to collect.
+  const partPaid = desk.checkout.status === 'paid' && /payment link sent|card link/i.test(desk.checkout.receipt ?? '');
   const failed = todayBook?.failed ?? [];
   const openFailed = failed.filter((charge) => charge.state === 'open' || charge.state === 'failed');
   const ledger = [...(todayBook?.disputes ?? []), ...(todayBook?.refunds ?? [])];
@@ -201,7 +219,7 @@ export default function MoneyScreen() {
                     <Check color={ownerBright.card} size={20} strokeWidth={3} />
                   </View>
                   <View style={styles.flex}>
-                    <Text style={styles.successTitle}>{desk.checkout.status === 'link-sent' ? 'Link ready' : 'Sale complete'}</Text>
+                    <Text style={styles.successTitle}>{desk.checkout.status === 'link-sent' ? 'Link ready' : partPaid ? 'Part paid · link pending' : 'Sale complete'}</Text>
                     <Text testID="pos-receipt" style={styles.successText}>{desk.checkout.receipt}</Text>
                     {owner.posPaymentLinkUrl ? (
                       <Pressable
@@ -838,9 +856,10 @@ function makeStyles(ownerBright: OwnerPalette) {
   removeHit: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
   removeText: { fontFamily: fontFamilies.interSemiBold, fontSize: 14, color: ownerBright.danger },
   lineTotal: { fontFamily: fontFamilies.interBold, fontSize: 16, color: ownerBright.ink },
-  totalPanel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 8, paddingHorizontal: 16, paddingVertical: 14, borderRadius: 18, backgroundColor: ownerBright.ink },
-  totalLabel: { fontFamily: fontFamilies.interSemiBold, fontSize: 14, color: ownerBright.onInk },
-  heroSmall: { fontFamily: fontFamilies.interBold, fontSize: 30, letterSpacing: -0.6, color: ownerBright.onInk },
+  // A summary, not a control: no fill, so it never reads as a button.
+  totalPanel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 8, paddingVertical: 12, borderTopWidth: 2, borderTopColor: ownerBright.ink },
+  totalLabel: { fontFamily: fontFamilies.interSemiBold, fontSize: 14, color: ownerBright.ink },
+  heroSmall: { fontFamily: fontFamilies.interBold, fontSize: 30, letterSpacing: -0.6, color: ownerBright.ink },
   timing: { fontFamily: fontFamilies.interRegular, fontSize: 12, lineHeight: 17, color: ownerBright.muted, marginTop: 8, marginBottom: 8 },
   processing: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: 12 },
   payRow: { paddingHorizontal: 16, gap: 10, marginTop: 8 },

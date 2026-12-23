@@ -106,7 +106,7 @@ export const ENROLLMENT_CATALOG: readonly EnrollmentOffering[] = [
     description: '2 private lessons per month with recurring monthly billing.',
     benefits: [
       '2 private coaching lessons every month',
-      'Member booking access in the Ballpark app',
+      'Member booking access in the Clubhouse app',
       'Automatic monthly recurring billing',
     ],
     lessonCount: null,
@@ -124,7 +124,7 @@ export const ENROLLMENT_CATALOG: readonly EnrollmentOffering[] = [
     description: '4 private lessons per month with recurring monthly billing.',
     benefits: [
       '4 private coaching lessons every month',
-      'Member booking access in the Ballpark app',
+      'Member booking access in the Clubhouse app',
       'Automatic monthly recurring billing',
     ],
     lessonCount: null,
@@ -142,7 +142,7 @@ export const ENROLLMENT_CATALOG: readonly EnrollmentOffering[] = [
     description: '6 private lessons per month with recurring monthly billing.',
     benefits: [
       '6 private coaching lessons every month',
-      'Member booking access in the Ballpark app',
+      'Member booking access in the Clubhouse app',
       'Automatic monthly recurring billing',
     ],
     lessonCount: null,
@@ -160,7 +160,7 @@ export const ENROLLMENT_CATALOG: readonly EnrollmentOffering[] = [
     description: '8 private lessons per month with recurring monthly billing.',
     benefits: [
       '8 private coaching lessons every month',
-      'Member booking access in the Ballpark app',
+      'Member booking access in the Clubhouse app',
       'Automatic monthly recurring billing',
     ],
     lessonCount: null,
@@ -178,7 +178,7 @@ export const ENROLLMENT_CATALOG: readonly EnrollmentOffering[] = [
     description: 'Unlimited monthly lessons with recurring monthly billing.',
     benefits: [
       'Unlimited monthly coaching lessons',
-      'Priority member booking in the Ballpark app',
+      'Priority member booking in the Clubhouse app',
       'Automatic monthly recurring billing',
     ],
     lessonCount: null,
@@ -196,7 +196,7 @@ export const ENROLLMENT_CATALOG: readonly EnrollmentOffering[] = [
     description: 'Monthly batting cage access with recurring monthly billing.',
     benefits: [
       'Monthly member batting cage access',
-      'Member scheduling in the Ballpark app',
+      'Member scheduling in the Clubhouse app',
       'Automatic monthly recurring billing',
     ],
     lessonCount: null,
@@ -214,7 +214,7 @@ export const ENROLLMENT_CATALOG: readonly EnrollmentOffering[] = [
     description: 'Special monthly membership for travel team athletes.',
     benefits: [
       'Travel team member facility access',
-      'Member booking in the Ballpark app',
+      'Member booking in the Clubhouse app',
       'Automatic monthly recurring billing',
     ],
     lessonCount: null,

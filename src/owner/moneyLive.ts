@@ -524,7 +524,7 @@ export async function portalSend(
   return { ok: true, status: response.status, message: 'Saved.', json };
 }
 
-export async function portalPost(path: string, body: unknown): Promise<{ ok: boolean; message: string }> {
+export async function portalPost(path: string, body: unknown): Promise<{ ok: boolean; message: string; json?: Record<string, unknown> }> {
   const base = portalBaseUrl();
   if (!base) {
     return { ok: false, message: 'This phone can prepare the sale. The front desk portal link is not set, so nothing was charged.' };
@@ -543,12 +543,12 @@ export async function portalPost(path: string, body: unknown): Promise<{ ok: boo
   } catch {
     return { ok: false, message: 'Could not reach the front desk portal. Nothing was charged.' };
   }
-  const payload = await response.json().catch(() => null) as { error?: string; ok?: boolean } | null;
+  const payload = await response.json().catch(() => null) as (Record<string, unknown> & { error?: string; ok?: boolean }) | null;
   if (response.status === 401 || response.status === 403) {
     return { ok: false, message: 'The front desk web session has to approve this. Nothing was charged from this phone.' };
   }
   if (!response.ok || payload?.ok === false) {
     return { ok: false, message: payload?.error || 'The sale did not go through. Nothing was charged.' };
   }
-  return { ok: true, message: 'Saved card charged.' };
+  return { ok: true, message: 'Saved card charged.', json: payload ?? undefined };
 }

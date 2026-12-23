@@ -1,6 +1,6 @@
 import { useStripe } from '@stripe/stripe-react-native';
 import * as Linking from 'expo-linking';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import type { SignupPaymentIntent } from '@/owner/signupPayment';
@@ -25,12 +25,17 @@ export function SignupPaymentSheet({
     return () => subscription.remove();
   }, [handleURLCallback]);
 
+  // The parent re-creates these on every state change. Holding them in a ref
+  // keeps the card sheet from being opened a second time mid-payment.
+  const handlers = useRef({ onSuccess, onCancel, onFailure });
+  handlers.current = { onSuccess, onCancel, onFailure };
+
   useEffect(() => {
     let active = true;
     void (async () => {
       try {
         if (intent.payment_confirmed) {
-          onSuccess();
+          handlers.current.onSuccess();
           return;
         }
         const params = intent.intent_type === 'setup'
@@ -46,15 +51,15 @@ export function SignupPaymentSheet({
         if (!active) return;
         const { error } = await presentPaymentSheet();
         if (!active) return;
-        if (error?.code === 'Canceled') onCancel();
-        else if (error) onFailure(error.message);
-        else onSuccess();
+        if (error?.code === 'Canceled') handlers.current.onCancel();
+        else if (error) handlers.current.onFailure(error.message);
+        else handlers.current.onSuccess();
       } catch (error) {
-        if (active) onFailure(errorMessage(error));
+        if (active) handlers.current.onFailure(errorMessage(error));
       }
     })();
     return () => { active = false; };
-  }, [handleURLCallback, initPaymentSheet, intent, onCancel, onFailure, onSuccess, presentPaymentSheet]);
+  }, [handleURLCallback, initPaymentSheet, intent, presentPaymentSheet]);
 
   return (
     <View testID="signup-payment-sheet" style={{ paddingVertical: 16, alignItems: 'center', gap: 8 }}>

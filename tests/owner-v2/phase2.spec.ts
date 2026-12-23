@@ -135,6 +135,8 @@ test.describe('money snapshot', () => {
     await expect(page.getByTestId('failed-error-fail-carlos')).toContainText('declined');
     await page.getByTestId('retry-charge-fail-carlos').click();
     await expect(page.getByTestId('failed-charge-fail-carlos')).toContainText('Retry sent');
+    await expect(page.getByTestId('purchase-confirmation-title')).toHaveText('Payment successful');
+    await page.getByTestId('success-confirm-done').click();
     await page.getByTestId('send-link-fail-tessa').click();
     await expect(page.getByTestId('failed-charge-fail-tessa')).toContainText('Card link sent');
     await page.getByTestId('review-dispute-owen').click();
@@ -213,7 +215,9 @@ test.describe('pos overhaul', () => {
     await page.getByTestId('pos-card-exp').fill('12/30');
     await page.getByTestId('pos-card-cvc').fill('123');
     await page.getByTestId('pos-card-submit').click();
-    await expect(page.getByTestId('pos-receipt')).toContainText('4242');
+    await expect(page.getByTestId('purchase-confirmation-method')).toContainText('4242');
+    await page.getByTestId('success-confirm-done').click();
+    await expect(page.getByTestId('pos-receipt')).toHaveCount(0);
     await expect(page.getByText('Reporting comes later')).toHaveCount(0);
   });
 });
@@ -266,11 +270,21 @@ test.describe('take payment', () => {
     await page.getByTestId('charge-retry').click();
     await expect(page.getByTestId('charge-receipt')).toContainText('Cash');
     await expect(page.getByTestId('charge-receipt')).toContainText('not posted to Stripe');
+    await expect(page.getByTestId('purchase-confirmation-method')).toHaveText('Cash');
+    await page.getByTestId('success-confirm-done').click();
+    await expect(page.getByTestId('pay-primary')).toHaveText('Select a customer');
+    const pickMaya = async () => {
+      await page.getByTestId('checkout-change').click();
+      await page.getByTestId('member-option-maya').click();
+    };
 
+    await pickMaya();
     await page.getByTestId('method-saved').click();
     await page.getByTestId('pay-primary').click();
     await expect(page.getByTestId('charge-receipt')).toContainText('Visa •• 4242');
+    await page.getByTestId('success-confirm-done').click();
 
+    await pickMaya();
     await page.getByTestId('method-link').click();
     await expect(page.getByTestId('card-sheet')).toBeVisible();
     await page.getByTestId('card-pan').fill('4000000000009995');
@@ -290,7 +304,9 @@ test.describe('take payment', () => {
     await page.getByTestId('card-cvc').fill('123');
     await page.getByTestId('card-submit').click();
     await expect(page.getByTestId('charge-receipt')).toContainText('•• 4242');
+    await page.getByTestId('success-confirm-done').click();
 
+    await pickMaya();
     await page.getByTestId('method-link').click();
     await page.getByTestId('card-link-send').click();
     await expect(page.getByTestId('charge-receipt')).toContainText('Card link ready');
@@ -303,6 +319,7 @@ test.describe('take payment', () => {
     await page.getByTestId('split-confirm').click();
     await page.getByTestId('pay-primary').click();
     await expect(page.getByTestId('charge-receipt')).toContainText('Split');
+    await page.getByTestId('success-confirm-done').click();
 
     await page.getByTestId('new-member').click();
     await expect(page.getByTestId('new-member-screen')).toBeVisible();
@@ -338,14 +355,14 @@ test.describe('new member', () => {
     await page.getByTestId('signup-card-exp').fill('12/30');
     await page.getByTestId('signup-card-cvc').fill('123');
     await page.getByTestId('signup-card-submit').click();
-    await expect(page.getByTestId('payment-confirmation-headline')).toHaveText('Payment successful');
+    await expect(page.getByTestId('payment-confirmation-title')).toHaveText('Payment successful');
     await expect(page.getByTestId('payment-confirmation-card')).toContainText('4242');
-    await expect(page.getByTestId('book-prompt')).toHaveCount(0);
+    await expect(page.getByTestId('book-member-sheet')).toHaveCount(0);
     await page.getByTestId('payment-confirmation-book').click();
-    await expect(page.getByTestId('signup-created')).toBeVisible();
-    await expect(page.getByTestId('book-prompt')).toBeVisible();
-    await page.getByTestId('book-first-youth-4pm').click();
-    await expect(page.getByTestId('book-prompt')).toHaveCount(0);
+    await expect(page.getByTestId('book-member-sheet')).toBeVisible();
+    await expect(page.getByTestId('book-member-sheet')).toContainText('Jordan');
+    await page.mouse.click(16, 16);
+    await expect(page.getByTestId('book-member-sheet')).toHaveCount(0);
 
     await page.evaluate(() => {
       (window as unknown as { __ownerQa?: { purgeE2e: () => void } }).__ownerQa?.purgeE2e();
@@ -360,8 +377,9 @@ test.describe('new member', () => {
     await drawSignature(page);
     await page.getByTestId('waiver-done').click();
     await page.getByTestId('signup-cash').click();
-    await expect(page.getByTestId('signup-receipt')).toContainText('Cash');
-    await page.getByTestId('book-prompt').getByText('Book the first session').waitFor();
+    await expect(page.getByTestId('payment-confirmation-card')).toContainText('Cash');
+    await page.getByTestId('payment-confirmation-book').click();
+    await page.getByTestId('book-member-sheet').waitFor();
     await page.mouse.click(16, 16);
 
     await signup.getByTestId('header-back').click();
@@ -383,8 +401,8 @@ test.describe('new member', () => {
     await page.getByTestId('signup-card-cvc').fill('123');
     await page.getByTestId('signup-card-submit').click();
     await expect(page.getByTestId('payment-confirmation-card')).toContainText('4242');
-    await page.getByTestId('payment-confirmation-close').click();
-    await expect(page.getByTestId('signup-receipt')).toContainText('4242');
+    await page.getByTestId('success-confirm-done').click();
+    await expect(page.getByTestId('signup-first-name')).toHaveValue('');
 
     await signup.getByTestId('header-back').click();
     await page.getByTestId('new-member').click();
@@ -392,8 +410,10 @@ test.describe('new member', () => {
     await fillParentName(page, 'e2e-Jordan Later');
     await page.getByTestId('waiver-text').click();
     await page.getByTestId('signup-later').click();
-    await expect(page.getByTestId('signup-receipt')).toContainText('Charge later');
-    await expect(page.getByTestId('book-prompt')).toBeVisible();
+    await expect(page.getByTestId('payment-confirmation-title')).toHaveText('Member enrolled');
+    await expect(page.getByTestId('payment-confirmation-card')).toContainText('Charge later');
+    await page.getByTestId('payment-confirmation-book').click();
+    await expect(page.getByTestId('book-member-sheet')).toBeVisible();
     await page.mouse.click(16, 16);
 
     await signup.getByTestId('header-back').click();
@@ -407,7 +427,7 @@ test.describe('new member', () => {
     await page.getByTestId('signup-pay').click();
     await expect(page.getByTestId('signup-receipt')).toContainText('Split');
     await page.mouse.click(16, 16);
-    await expect(page.getByTestId('book-prompt')).toHaveCount(0);
+    await expect(page.getByTestId('book-member-sheet')).toHaveCount(0);
 
     await signup.getByTestId('header-back').click();
     await page.getByTestId('new-member').click();

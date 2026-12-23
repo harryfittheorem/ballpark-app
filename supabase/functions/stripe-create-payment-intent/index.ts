@@ -279,7 +279,7 @@ Deno.serve(async (req) => {
   if (!customerId) {
     try {
       const customer = await stripePost('customers', stripeSecretKey, {
-        description: `Ballpark family ${family.id}`,
+        description: `Clubhouse family ${family.id}`,
         metadata: {
           family_id: family.id,
           tenant_id: kid.tenant_id,

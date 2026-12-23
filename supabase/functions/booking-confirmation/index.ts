@@ -139,8 +139,7 @@ function buildConfirmationHtml(opts: {
       text: "Download the mobile app to manage bookings, view coach feedback, and track athlete progress.",
       tone: "info",
     },
-    cta: { label: "Download on iOS", url: "https://apps.apple.com/app/ballpark" },
-    secondaryCta: { label: "Get on Google Play", url: "https://play.google.com/store/apps/details?id=com.ballpark" },
+    cta: { label: "Download on iOS", url: "https://apps.apple.com/app/id6773873454" },
     footerNote: `Booked via the ${opts.tenantName} online booking page.`,
   });
 }
@@ -173,9 +172,8 @@ function buildConfirmationText(opts: {
     ``,
     `Confirmation ref: ${opts.bookingRef}`,
     ``,
-    `Track your progress in the Ballpark app:`,
-    `  App Store:    https://apps.apple.com/app/ballpark`,
-    `  Google Play:  https://play.google.com/store/apps/details?id=com.ballpark`,
+    `Track your progress in the Clubhouse app:`,
+    `  App Store:    https://apps.apple.com/app/id6773873454`,
     ``,
     `Booked via the ${opts.tenantName} online booking page.`,
   ].join("\n");
