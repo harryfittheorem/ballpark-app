@@ -2,6 +2,21 @@
 
 **Current gate: Monitoring storage installed; synthetic delivery verified. Published verification outstanding.** Approved live migrations: `20261223090000_agent_live_access_batch`, `20261223090100_crm_snapshot_reads`, `20261223090200_owner_member_window`, `20261223090300_crm_minute_jobs`, `20261223090400_portal_policy_initplans`, `20261223090500_portal_metrics`. No publication, region change, customer outreach, payment or production load test. The Plano/Frisco release hold in [the rehearsal](clubhouse-dec23.md) remains open. Earlier gate entries below are historical; no local time counts as a deployed browser result.
 
+## Plano-only family isolation — release blocked
+
+**24 December 2026 — deployed synthetic QA.** The historical 186-family response remains unresolved. The previous source (`bcc79803^`) returned the entire matching list and relied on the owner wrapper for location scoping. The current `portal/app/api/owner/families/route.ts` also filters primary location before ordering and paging (25 default, 50 maximum). A single 186-row response is incompatible with that limit. This does not establish which build, role, scope or request produced the original report. `portal/lib/owner/memberPage.ts` supplies request-derived locations to `owner_member_window`, intersecting delegated and owner locations when both exist.
+
+Tested the existing `https://ih.fittcoaching.ai` deployment, not a new publication or a verified release SHA. Created a separate QA-only tenant on the same database, **not** an isolated database. `scripts/plano-qa-fixtures.mjs` defines the independent expectations before seeding. Confirmed the family, child and zero-dollar plan IDs and site assignments for all 27 Plano and four Frisco fixtures, then checked the synthetic owner's live role, tenant-wide false, sole Plano assignment and session claims. No customer enumeration, real bookings or charges.
+
+|Deployed check|Result against the manifest|
+|---|---|
+|Direct families and read-only delegated `list_families`|Both passed: default and explicit empty search agreed; offsets 0/25/50 returned 25/2/0. Exact family IDs and child IDs per family, no duplicates or omissions.|
+|Parent and child searches|Direct families, `list_families`, `find_members` and Members each matched the expected Plano fixture for both names and returned zero for each Frisco control search. `find_members` compared child IDs.|
+|Members directory and export responses|Exact plan IDs, totals and page sizes: 10/10/7 unfiltered; Hitting 14, Pitching 13; active 18, cancelled 9, paused/pending/at-risk/card-expiring 0 each. Compared every filter and search with its full export response. No Frisco. The SQL clamps out-of-range Members pages to the last page, unlike family offsets.|
+|Browser CSV|First Export click reported failure and created no file. Retry showed “Exported 27 plans as CSV”. Parsed the 4,894-byte browser download Blob while allowing the normal download: 14 columns, 27 distinct rows, all 27 expected player and parent keys, zero Frisco. The CSV has no ID columns; the API checks above compared plan IDs. No separate on-disk verification. First failure cause unknown.|
+
+Revoked the read-only grant and signed out the temporary API sessions. Confirmed zero remaining sessions and unrevoked grants for this QA owner after the API checks and again after browser sign-out and rotation of the temporary QA password. Do not lift the release hold without reconciling the historical report with sanitized build, request and effective-scope evidence. Do not replay unfiltered reads against the mixed tenant.
+
 ## Deployed baseline, not an after result
 
 Production `portal_request` logs, 08:30–08:39 UTC (14:00–14:09 IST), current build created 08:06 UTC. Filtered by route, owner, finished and status 200; one JSON object per log entry (the log viewer repeats the message on each line). Nearest rank, ms except counts. Samples are not unique users or necessarily documents: the old logger combined actions, RSC and HTML. MCP includes protocol traffic, not just read tools. Small samples make p95 close to the maximum.
