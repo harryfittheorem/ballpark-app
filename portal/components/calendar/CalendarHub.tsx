@@ -1,5 +1,6 @@
 'use client';
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { StaffPage, StaffPageHeader } from '@/components/staff/StaffUI';
@@ -135,14 +136,7 @@ export function CalendarHub({
         setRevision(value => value + 1);
       }
     };
-    const timer = window.setInterval(triggerRefresh, 30_000);
-    window.addEventListener('focus', triggerRefresh);
-    document.addEventListener('visibilitychange', triggerRefresh);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('focus', triggerRefresh);
-      document.removeEventListener('visibilitychange', triggerRefresh);
-    };
+    return visiblePoll(triggerRefresh, 30_000, true);
   }, [view, list]);
 
   useEffect(() => {

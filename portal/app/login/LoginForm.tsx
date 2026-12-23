@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { createClient } from "@/lib/supabase/client";
+
 import { Button } from "@/components/ui/Button";
 import { BallLoader } from "@/components/ui/Loader";
 import { Input } from "@/components/ui/Input";
@@ -62,7 +62,13 @@ export function LoginForm({ initialError, next }: { initialError?: string; next?
       return;
     }
 
-    const supabase = createClient();
+    const auth = await import('@/lib/supabase/client').catch(() => null);
+    if (!auth) {
+      setError('Sign-in could not load. You were not signed in. Refresh and try again.');
+      setLoading(false);
+      return;
+    }
+    const supabase = auth.createClient();
     const { data, error: authError } = await supabase.auth.signInWithPassword({ email, password });
 
     if (authError || !data.session) {

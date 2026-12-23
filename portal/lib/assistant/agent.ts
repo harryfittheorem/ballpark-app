@@ -280,6 +280,7 @@ async function sessionCookieStore(): Promise<DelegatedCookieStore> {
 }
 
 export interface AskDeps {
+  notify?: import('./answerStream').Notify;
   /** Defaults to the request's cookie session. Tests pass their own store. */
   store?: DelegatedCookieStore;
   /** Threaded requests already have an interaction row. */
@@ -292,14 +293,14 @@ export interface AskDeps {
 
 /** Run something as the signed-in person's Ask or jump principal. */
 export async function asAssistant<T>(ctx: AssistantContext, origin: string, deps: AskDeps, run: (d: DelegatedContext) => Promise<T>): Promise<T> {
-  const grant = await askOrJumpGrant(ctx.userId, ctx.tenantId);
+  const [grant,store] = await Promise.all([askOrJumpGrant(ctx.userId,ctx.tenantId),
+    deps.store ?? (ctx.bearer ? null : sessionCookieStore())]);
   const d: DelegatedContext = { ctx:{...ctx,grant}, grant, origin,source:'ask_or_jump', mobile: deps.mobile, thread: deps.thread, request: deps.request };
-  const store = deps.store ?? (ctx.bearer?(await delegatedStoreFor(grant.id,ctx.userId)).store:await sessionCookieStore());
-  return runDelegated(store, () => run(d));
+  return runDelegated(store ?? (await delegatedStoreFor(grant.id,ctx.userId)).store, () => run(d));
 }
 
 export async function askAssistant(ctx: AssistantContext, question: string, history: AskTurn[] = [], origin = '', deps: AskDeps = {}): Promise<AskResult> {
-  return asAssistant(ctx, origin, deps, d => runAsk({ ...d, question }, question, history, deps));
+  return asAssistant(ctx, origin, deps, d => runAsk({ ...d, question, recentReads: deps.thread ? new Map() : undefined }, question, history, deps));
 }
 
 const uncertainStatus = (status: ActionStatus) => status === 'needs_reconciliation' || status === 'running';
@@ -365,6 +366,7 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
           // Recorded first: if this process dies mid-change, the chat says "not confirmed", never "nothing changed".
           await deps.recording?.onProgress([...actions, { tool: toolMeta.name, title: toolMeta.title, operationId: null, status: 'running', error: null }], cards);
         }
+        if (toolMeta) deps.notify?.({tool:toolMeta.title});
         // Same registry call, same reply text and error flag as /api/mcp tools/call.
         const result = agentCallReply(await callAgentTool(d, call.name!, call.input));
         const data = result.data as { status?: number; user_message?: UserMessage } | null;
@@ -424,6 +426,10 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
   const bookingTurn = actions.some(action => action.tool === 'create_booking');
   const answer = [booked.join('\n') || (bookingTurn && notices.length ? '' : spoken), ...(booked.length || !spoken || bookingTurn ? notices.map(messageText) : [])].filter(Boolean).join('\n')
     || (cards.length ? 'Check the details below, then choose.' : actions.length ? 'I ran the steps listed below.' : 'I could not find an answer to that. Try asking it another way.');
+  // Raw model tokens can be replaced by denials, booking receipts or uncertainty.
+  // Send only reconciled text; never announce a change before durable completion.
+  if (!actions.length && !cards.length && !notices.length && !down && !denial && !unknown)
+    deps.notify?.({answer});
   const links = denial && !receipts.length ? [] : receipts.length
     ? receipts.map(({ href }, index) => ({ href, label: receipts.length > 1 ? `View booking ${index + 1}` : 'View booking' })).slice(0, 4)
     : unverifiedBooking ? linkFor(ctx, 'calendar')

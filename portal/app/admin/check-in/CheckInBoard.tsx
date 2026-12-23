@@ -1,5 +1,6 @@
 'use client';
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { checkInBookingAction, markNoShowAction, undoCheckInAction, fetchCheckInRoster, fetchCheckInInstructors, correctInstructorAction, fetchCheckInWaitlistCounts } from './actions';
@@ -146,12 +147,12 @@ export function CheckInBoard({ initialBookings, waitlistCounts, tenantId }: Prop
       )
       .subscribe(status => { if (status === 'SUBSCRIBED') void reload(); });
     void reload();
-    const timer = setInterval(() => { void reload(); }, 30000);
-    const refresh = () => { void reload(); };
+    const timer = visiblePoll(() => { void reload(); }, 30000, true);
+    const refresh = () => { if (!document.hidden) void reload(); };
     window.addEventListener('online', refresh);
-    window.addEventListener('focus', refresh);
+
     return () => {
-      clearInterval(timer); window.removeEventListener('online', refresh); window.removeEventListener('focus', refresh);
+      timer(); window.removeEventListener('online', refresh);
       void supabase.removeChannel(channel);
     };
   }, [tenantId, reload]);

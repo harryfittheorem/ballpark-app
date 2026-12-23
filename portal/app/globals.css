@@ -1,12 +1,9 @@
 @import "tailwindcss";
 @import "./theme.css";
 @import "./glass.css";
-@import "./glass-dashboard.css";
 @import "./glass-public.css";
-@import "./glass-booking.css";
 @import "./glass-staff.css";
 @import "./ui-kit.css";
-@import "./glass-owner.css";
 
 /* Colours resolve through app/theme.css so every utility follows the active theme. */
 @theme inline {

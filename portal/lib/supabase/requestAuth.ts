@@ -1,3 +1,6 @@
+import { once, recordRole } from '@/lib/performance';
+import { execution } from '@/lib/agent/requestScope';
+import { readAppRole } from '@/lib/auth';
 import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import { getCoachCapabilities, readTenantId } from '@/lib/auth';
@@ -12,14 +15,17 @@ import { authUnreachable } from '@/lib/agent/unavailable';
  * `user` comes from getUser() (verified by the auth server, exactly as
  * before). `session` is read afterwards, as every caller already did.
  */
-export const getRequestAuth = cache(async () => {
+async function verify() {
   const client = await createClient();
   const { data: { user }, error } = await client.auth.getUser();
   const verifiedUser = error ? null : user;
   const { data: { session } } = await client.auth.getSession();
   // `unavailable`: the auth server gave no answer, so `user` is null without being rejected.
+  if (verifiedUser && session?.user?.id === verifiedUser.id) recordRole(readAppRole(session));
   return { client, user: verifiedUser, session, unavailable: authUnreachable(error) };
-});
+}
+const cookieAuth = cache(() => once('cookie', verify));
+export const getRequestAuth = () => execution.getStore() ? verify() : cookieAuth();
 
 /**
  * Unverified hint read from the session cookie, with no network call. Only
@@ -29,7 +35,7 @@ export const getRequestAuth = cache(async () => {
 export const getSessionHint = cache(async () => {
   const client = await createClient();
   const { data: { session } } = await client.auth.getSession();
-  return { userId: session?.user?.id ?? null, tenantId: readTenantId(session) };
+  return { role: readAppRole(session), userId: session?.user?.id ?? null, tenantId: readTenantId(session) };
 });
 
 /** One coach-capabilities lookup per request (layout and page share it). */

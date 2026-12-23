@@ -204,6 +204,7 @@ async function delegatedPost(request: Request, token: string) {
     if (grant.tenantId && ctx.tenantId && grant.tenantId !== ctx.tenantId) {
       return unauthorized(origin, 'The person who connected this agent now works at a different location. Reconnect the agent.', 403);
     }
+    if (Array.isArray(payload)) ctx.batch = true;
     const d: DelegatedContext = { ctx, grant, origin };
     return respond(payload, rpc => handleDelegated(d, rpc));
   });

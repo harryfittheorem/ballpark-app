@@ -14,7 +14,9 @@ import { useNavigationSearch } from './navigation/useNavigationSearch';
 import { legacyPortalNavigation } from './navigation/legacyPortalNavigation';
 import { activeDestination, portalDestinations, portalSectionList } from './navigation/portalNavigation';
 import type { GlassItem, GlassSector } from './navigation/GlassNavigation';
-import { AskOrJump, type JumpDestination } from './navigation/AskOrJump';
+import dynamic from 'next/dynamic';
+import type { JumpDestination } from './navigation/AskOrJump';
+const AskOrJump = dynamic(() => import('./navigation/AskOrJump').then(m => m.AskOrJump));
 import { GlassShellFrame, type Crumb } from './navigation/GlassShellFrame';
 import { UserMenu } from './navigation/UserMenu';
 import { LocationSwitcher } from './navigation/LocationSwitcher';
@@ -277,7 +279,7 @@ export function PortalShell({
       )}
       beforeContent={groupedNavigation ? <PortalFollowupNavigation role={role as 'owner' | 'admin'} /> : undefined}
       palette={({ open, onClose, onNavigate, recentHrefs }) => (
-        <AskOrJump
+        open && <AskOrJump
           open={open}
           onClose={onClose}
           role={role}

@@ -224,6 +224,7 @@ Row-level policies are still tenant-wide for owners. These paths read the databa
 | `app/api/owner/members/competition-level/route.ts` | scoped |
 | `app/api/owner/members/exit-interview/route.ts` | scoped |
 | `app/api/owner/members/invite/route.ts` | scoped |
+| `app/api/owner/members/directory/route.ts` | scoped |
 | `app/api/owner/members/message/route.ts` | scoped |
 | `app/api/owner/membership-plans/route.ts` | scoped |
 | `app/api/owner/memberships/[id]/billing-date/route.ts` | scoped |

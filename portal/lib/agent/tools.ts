@@ -74,7 +74,7 @@ function suiteSummary(body: unknown) {
     generated_at: suite.generated_at, timezone: suite.timezone, capabilities: suite.capabilities, stages: suite.stages,
     workflows: (suite.workflows ?? []).map(w => ({ id: w.id, name: w.name, trigger: w.trigger, version: w.version, status: w.status, pause_new: w.pause_new, pause_outbound: w.pause_outbound, reentry: w.reentry, authority: w.authority, approved_sms: w.approved_sms, filters: w.filters, draft_steps: w.steps, published_steps: w.published_steps })),
     opportunities: (suite.opportunities ?? []).map(o => ({ id: o.id, thread_id: o.thread_id, athlete: o.athlete, stage: o.stage, owner: o.owner, program: o.program, source: o.source, next_action: o.next_action, due_at: o.due_at, booking_id: o.booking_id, enrollment_id: o.enrollment_id })),
-    workflow_runs: (suite.records ?? []).filter(r => r.kind === 'run').slice(0, 100).map(r => ({ id: r.id, workflow_id: r.data.workflow_id, version: r.data.version, thread_id: r.data.thread_id, status: r.data.status, next_at: r.data.next_at })),
+    workflow_runs: (suite.records ?? []).filter(r => r.kind === 'run').map(r => ({ id: r.id, workflow_id: r.data.workflow_id, version: r.data.version, thread_id: r.data.thread_id, status: r.data.status, next_at: r.data.next_at })),
     ...(suite.affected_records !== undefined ? { affected_records: suite.affected_records } : {}),
     ...(suite.preview !== undefined ? { preview: suite.preview, preview_reason: suite.preview_reason } : {}),
     ...(suite.audience ? { audience: { included: suite.audience.included.length, excluded: suite.audience.excluded.length } } : {}),
@@ -211,8 +211,8 @@ export const AGENT_TOOLS: AgentTool[] = [
   // ── CRM ──
   {
     name: 'crm_overview', title: 'CRM conversations, pipeline and workflows', kind: 'read', group: 'read', allowed: adminOrAbove,
-    description: 'Authorized CRM locations, conversations (consent, stage, revision), opportunities by stage, workflows with draft and published versions, workflow runs, and stage names. Pass thread_id for one conversation’s recent message statuses.',
-    inputSchema: { type: 'object', properties: { ...LOCATION_PROP, thread_id: { type: 'string' }, search: { type: 'string', description: 'Filter conversations by parent or athlete name.' } } },
+    description: 'Authorized CRM locations, conversations (consent, stage, revision), opportunities by stage, workflows with draft and published versions, workflow runs, and stage names. Pass thread_id for recent statuses. Use detail=true for full fields. Offset pages conversations, opportunities, workflows and runs together.',
+    inputSchema: { type: 'object', properties: { ...LOCATION_PROP, detail:{type:'boolean'}, offset:{type:'integer',minimum:0}, limit:{type:'integer',minimum:1,maximum:50}, thread_id: { type: 'string' }, search: { type: 'string', description: 'Filter conversations by parent or athlete name.' } } },
     run: async (d, args) => {
       const location = locationParam(args);
       const q = location ? `?location_id=${location}` : '';
@@ -221,10 +221,20 @@ export const AGENT_TOOLS: AgentTool[] = [
       const threadId = optStr(args, 'thread_id', 40);
       const search = optStr(args, 'search', 80)?.toLowerCase();
       const threads = (body.state?.threads ?? []).filter(t => !search || `${t.parent} ${t.athlete}`.toLowerCase().includes(search));
+      const start = Number.isSafeInteger(args.offset) ? Math.max(0,Number(args.offset)) : 0;
+      const end = start + (Number.isSafeInteger(args.limit) ? Math.max(1,Math.min(50,Number(args.limit))) : 8);
+      const summary = ('unavailable' in (suite as object) ? suite : suiteSummary(suite)) as Record<string,unknown>;
+      const paged = {...summary};
+      for (const key of ['workflows','opportunities','workflow_runs']) {
+        const rows = summary[key]; if (!Array.isArray(rows)) continue;
+        paged[key+'_total'] = rows.length;
+        paged[key] = rows.slice(start,end).map(row => args.detail === true ? row :
+          {id:row.id,name:row.name,thread_id:row.thread_id,stage:row.stage,status:row.status,workflow_id:row.workflow_id});
+      }
       return {
         locations: d.ctx.allowedLocations, location_id: body.location_id,
-        ...(threadId ? crmStateSummary(crm, threadId) as Record<string, unknown> : { location: (crmStateSummary(crm) as { location?: unknown }).location, conversations: threads.slice(0, 100).map(t => threadSummary(t)), conversations_total: threads.length }),
-        suite: 'unavailable' in (suite as object) ? suite : suiteSummary(suite),
+        ...(threadId ? crmStateSummary(crm, threadId) as Record<string, unknown> : { location: (crmStateSummary(crm) as { location?: unknown }).location, conversations: threads.slice(start,end).map(t => args.detail === true ? threadSummary(t) : {id:t.id,parent:t.parent,athlete:t.athlete,stage:t.stage,revision:t.revision}), conversations_total: threads.length }),
+        suite: paged, offset:start, limit:end-start,
       };
     },
   },
@@ -594,7 +604,20 @@ export async function callAgentTool(d: DelegatedContext, name: string, args: unk
     return message;
   };
   try {
-    const data = await scopedExecution(ctx,d.grant,d.source??'mcp',name,tool?.kind,input,(scoped,a)=>tool!.run({...d,ctx:scoped,tool:name,args:a,trace},a));
+    // A single turn owns this map. The live/grant/record guards and audit still
+    // run on every hit. Nothing survives clearing the chat or another request.
+    if (tool?.kind !== 'read') d.recentReads?.clear();
+    const data = await scopedExecution(ctx,d.grant,d.source??'mcp',name,tool?.kind,input,async (scoped,a)=>{
+      const cache = d.source === 'ask_or_jump' && d.thread && tool?.kind==='read' &&
+        ['get_today','get_schedule','find_members','list_families','get_location_overview'].includes(name) ? d.recentReads : undefined;
+      const key = cache ? JSON.stringify([d.thread,d.grant.id,scoped.userId,scoped.effectiveRole,scoped.coachId,scoped.tenantId,scoped.effectiveLocationIds,name,a]) : '';
+      const hit = cache?.get(key);
+      if (hit && hit.until>performance.now()) return hit.value;
+      const value = await tool!.run({...d,ctx:scoped,tool:name,args:a,trace},a);
+      if (value && typeof value==='object' && !('error' in value) && !('ok' in value && !value.ok))
+        cache?.set(key,{value,until:performance.now()+4000});
+      return value;
+    });
     const op = data as { operation_id?: string; status?: string; error?: string | null; result?: unknown } | null;
     if (tool?.kind !== 'write' || !op || typeof op !== 'object' || !op.operation_id) return { ok: true, data };
     return { ok: true, data, message: await tell({ status: op.status, operationId: op.operation_id, error: op.error, result: op.result }) };

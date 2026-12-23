@@ -1,3 +1,5 @@
+import '@/app/glass-dashboard.css';
+import '@/app/glass-owner.css';
 import { requireOwnerPageScope } from '@/lib/owner/scope';
 import { runInOwnerScope } from '@/lib/owner/scopeStore';
 import type { ReactNode } from 'react';

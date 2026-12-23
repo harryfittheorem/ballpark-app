@@ -3,9 +3,9 @@ import { json, failure } from '@/lib/assistant/http';
 import { createHeaderTokenConnection, publicOrigin, revokeGrant, setStopped } from '@/lib/agent/grants';
 import { dashboard, issuance, teamIssuance } from '@/lib/agent/connectors';
 export const dynamic = 'force-dynamic';
-export async function GET() {
+export async function GET(request:Request) {
   try {
-    return json(await dashboard(await assistantContextFromCookies()));
+    return json(await dashboard(await assistantContextFromCookies(),undefined,new URL(request.url).searchParams.get('before')));
   } catch (e) {
     return failure(e);
   }

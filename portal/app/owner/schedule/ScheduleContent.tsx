@@ -1,5 +1,6 @@
 'use client';
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, OCard, BarChart, DonutChart, FlashToast, OOverlay } from '@/components/owner/ui';
@@ -222,11 +223,11 @@ export function ScheduleContent({
   }, [tenantId, currentDate, viewMode, revision, locationId]);
 
   useEffect(() => {
-    const refresh = () => setRevision(n => n + 1);
-    const timer = setInterval(refresh, 30000);
-    window.addEventListener('focus', refresh);
+    const refresh = () => { if (!document.hidden) setRevision(n => n + 1); };
+    const timer = visiblePoll(refresh, 30000, true);
+
     window.addEventListener('online', refresh);
-    return () => { clearInterval(timer); window.removeEventListener('focus', refresh); window.removeEventListener('online', refresh); };
+    return () => { timer();  window.removeEventListener('online', refresh); };
   }, []);
 
   // ── Toast auto-clear ─────────────────────────────────────────────────────

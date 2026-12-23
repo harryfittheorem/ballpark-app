@@ -1,5 +1,6 @@
 "use client";
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Phone, PhoneCall, PhoneOff, RefreshCw } from "lucide-react";
 import { callDisplay,mergeCallEvidence, type CallAgentMode, type CallMethod, type CallingSnapshot, type ContactCall } from "../../lib/crm/calling-types";
@@ -346,8 +347,8 @@ export function CRMCallingProvider({ actorId, locationId, locationName, preview,
     Object.values(voiceSessions).some(session => session.pending_jobs > 0 || session.deletion_pending);
   useEffect(() => {
     if (!shouldPoll) return;
-    const timer = window.setInterval(() => { void refreshRef.current(); voiceSessionRefreshRef.current(); }, 5000);
-    return () => window.clearInterval(timer);
+    const timer = visiblePoll(() => { void refreshRef.current(); voiceSessionRefreshRef.current(); }, 5000);
+    return () => timer();
   }, [stamp, shouldPoll]);
 
   const post = useCallback(async (threadId: string, body: Record<string, unknown>) => {

@@ -139,7 +139,11 @@ async function currentSession(grantId: string, userId: string, force = false): P
   const cached = minted.get(grantId);
   if (!force && fresh(cached, userId, Date.now())) return cached;
   const pending = minting.get(grantId);
-  if (pending) return pending;
+  if (pending) {
+    const shared = await pending;
+    if (shared.userId !== userId) throw new DelegationError(401,'Connection identity changed.');
+    return shared;
+  }
   const job = (async () => {
     let entry: Minted;
     try {
@@ -158,7 +162,18 @@ async function currentSession(grantId: string, userId: string, force = false): P
   try { return await job; } finally { minting.delete(grantId); }
 }
 
-async function storeFor(entry: Minted): Promise<DelegatedCookieStore | null> {
+// One initialization per minted session, never share mutable cookies between calls.
+const initialized = new WeakMap<Minted, Promise<DelegatedCookieStore | null>>();
+async function storeFor(entry: Minted) {
+  let job = initialized.get(entry);
+  if (!job) { job = initialize(entry); initialized.set(entry,job); }
+  const original = await job;
+  if (!original) return null;
+  const copy = memoryStore();
+  for (const {name,value} of original.getAll()) copy.set(name,value);
+  return copy;
+}
+async function initialize(entry: Minted): Promise<DelegatedCookieStore | null> {
   const store = memoryStore();
   const client = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     cookies: {

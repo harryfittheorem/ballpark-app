@@ -1,3 +1,5 @@
+import '@/app/glass-dashboard.css';
+import '@/app/glass-owner.css';
 import { ownerPage } from '@/lib/owner/scope';
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';

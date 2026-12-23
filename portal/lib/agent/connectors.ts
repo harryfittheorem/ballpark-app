@@ -117,13 +117,13 @@ async function teamGrantNames(rows: GrantRow[], used: (string | null)[]) {
   }
   return new Set([...known].filter(([, role]) => role !== null).map(([id]) => id));
 }
-export async function dashboard(ctx: AssistantContext, grantId?: string) {
+export async function dashboard(ctx: AssistantContext, grantId?: string, cursor?: string | null) {
   const db = createServiceClient();
   const manager = ranks[ctx.effectiveRole] >= 2;
   let query = db
     .from('agent_grants')
     .select('*,agent_clients(client_name),agent_tokens(token_prefix,created_at,kind)')
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: false }).order('id');
   if (grantId) query = query.eq('id', grantId);
   if (!manager) query = query.eq('user_id', ctx.userId);
   else if (!ctx.network) query = query.or(`user_id.eq.${ctx.userId},tenant_id.eq.${ctx.tenantId}`);
@@ -132,6 +132,28 @@ export async function dashboard(ctx: AssistantContext, grantId?: string) {
     agent_clients: { client_name: string };
     agent_tokens: { kind: string; token_prefix: string | null; created_at: string }[];
   };
+  let audit = db
+    .from('agent_operations')
+    .select(
+      'id,grant_id,actor_user_id,token_prefix,effective_role,location_id,covered_location_ids,source,command,status,created_at,client_label,error',
+    )
+    .order('created_at', { ascending: false })
+    .order('id',{ascending:false}).limit(51);
+  if (cursor) {
+    const [date,id,...extra] = cursor.split('|');
+    if (extra.length || !/^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/.test(date) || !/^[a-f0-9-]{36}$/i.test(id))
+      throw new PlainError('Invalid activity page.');
+    audit = audit.or(`created_at.lt.${date},and(created_at.eq.${date},id.lt.${id})`);
+  }
+  if (!ctx.network) {
+    audit = audit
+      .eq('tenant_id', ctx.tenantId)
+      .containedBy('covered_location_ids', ctx.effectiveLocationIds)
+      .neq('effective_role', 'super_admin');
+    if (!manager) audit = audit.eq('actor_user_id', ctx.userId);
+  }
+  const activityRead = grantId ? null : Promise.resolve(audit);
+  activityRead?.catch(() => {}); // grant errors take precedence
   const rows: Grant[] = [];
   for (let offset = 0; ; offset += 500) {
     const { data, error } = await query.range(offset, offset + 499);
@@ -141,10 +163,16 @@ export async function dashboard(ctx: AssistantContext, grantId?: string) {
   }
   const people = new Map<string, Live | null>();
   const ids = Array.from(new Set(rows.map((g) => g.user_id)));
-  for (let start = 0; start < ids.length; start += 8)
-    await Promise.all(
-      ids.slice(start, start + 8).map(async (id) => people.set(id, await liveAccess(id).catch(() => null))),
-    );
+  if (ids.length) {
+    const batch = await db.rpc('agent_live_access_batch', {p_users: ids});
+    if (!batch.error && batch.data && ids.every(id=>Object.hasOwn(batch.data,id))) {
+      for (const id of ids) people.set(id, batch.data[id] ?? null);
+    } else if (!batch.error || batch.error?.code === 'PGRST202' || batch.error?.code === '42883') {
+      // Compatibility until the restricted RPC has been approved and installed.
+      for (let start = 0; start < ids.length; start += 8)
+        await Promise.all(ids.slice(start,start+8).map(async id => people.set(id,await liveAccess(id).catch(()=>null))));
+    } else throw new PlainError('Could not load connection owners.');
+  }
   const connections = rows.flatMap((g) => {
     const creator = people.get(g.user_id) ?? null;
     const { show, canManage, overlap } = authority(ctx, g, creator);
@@ -183,22 +211,9 @@ export async function dashboard(ctx: AssistantContext, grantId?: string) {
       },
     ];
   });
-  let audit = db
-    .from('agent_operations')
-    .select(
-      'id,grant_id,actor_user_id,token_prefix,effective_role,location_id,covered_location_ids,source,command,status,created_at,client_label,error',
-    )
-    .order('created_at', { ascending: false })
-    .limit(150);
-  if (!ctx.network) {
-    audit = audit
-      .eq('tenant_id', ctx.tenantId)
-      .containedBy('covered_location_ids', ctx.effectiveLocationIds)
-      .neq('effective_role', 'super_admin');
-    if (!manager) audit = audit.eq('actor_user_id', ctx.userId);
-  }
-  const { data, error } = grantId ? { data: [], error: null } : await audit;
+  const { data: activity, error } = activityRead ? await activityRead : { data: [], error: null };
   if (error) throw new PlainError('Could not load activity.');
+  const data = activity!.slice(0,50);
   const teamGrants = await teamGrantNames(rows, (data ?? []).map((o) => o.grant_id));
   // Superadmins see who issued a team token; everyone else sees only that it came from HQ.
   const actorOf = (o: { actor_user_id: string; grant_id: string | null }) =>
@@ -227,6 +242,7 @@ export async function dashboard(ctx: AssistantContext, grantId?: string) {
           TEAM_ROLES.map((role) => [role, permittedGroups(asTeam(ctx, role, ctx.effectiveLocationIds))]),
         ) as Record<TeamRole, CapabilityGroup[]>)
       : null,
+    next: activity!.length > 50 ? `${data[49].created_at}|${data[49].id}` : null,
     operations: data.map((o) => ({
       ...o,
       error:

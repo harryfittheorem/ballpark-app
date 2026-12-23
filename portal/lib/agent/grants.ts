@@ -249,15 +249,20 @@ export async function revokeByToken(rawToken: string) {
 /** Resolve an MCP bearer token to an active delegation, or throw. */
 export async function resolveAccessToken(rawToken: string, origin: string): Promise<ActiveGrant> {
   const client = db();
-  const { data, error } = await client.from('agent_tokens').select('grant_id, kind, audience, expires_at, revoked_at').eq('token_hash', hashToken(rawToken)).maybeSingle();
+  const { data, error } = await client.from('agent_tokens').select('grant_id, kind, audience, expires_at, revoked_at, agent_grants(*,agent_clients(client_name))').eq('token_hash', hashToken(rawToken)).maybeSingle();
   if (error) throw new AgentUnavailableError('token_lookup', error.code);
   const token = data as { grant_id: string; kind: string; audience: string; expires_at: string | null; revoked_at: string | null } | null;
   if (!token || token.kind !== 'access' || token.revoked_at) throw new AgentAuthError(401, 'invalid_token', 'The access token is not recognised.');
   if (isExpired(token.expires_at)) throw new AgentAuthError(401, 'invalid_token', 'The access token expired. Refresh it.');
   const team = token.audience === teamAudience(origin);
   if (!team && token.audience !== mcpResource(origin)) throw new AgentAuthError(401, 'invalid_token', 'The access token was issued for a different server.');
-  const { data: grantData, error: grantError } = await client.from('agent_grants').select('*, agent_clients(client_name)').eq('id', token.grant_id).maybeSingle();
-  if (grantError) throw new AgentUnavailableError('connection_lookup', grantError.code);
+  let grantData = (data as unknown as {agent_grants:unknown}).agent_grants;
+  if (grantData === undefined) {
+    // Older adapters can omit an embedded relation. A returned null stays denied.
+    const fallback = await client.from('agent_grants').select('*,agent_clients(client_name)').eq('id',token.grant_id).maybeSingle();
+    if (fallback.error) throw new AgentUnavailableError('connection_lookup',fallback.error.code);
+    grantData = fallback.data;
+  }
   const grant = grantData as (GrantRow & { agent_clients: { client_name: string } | null }) | null;
   if (!grant || grant.revoked_at) throw new AgentAuthError(401, 'invalid_token', 'This connection was revoked by its owner.');
   // A team token without its role limit, or a role limit on another kind of token, is never trusted.

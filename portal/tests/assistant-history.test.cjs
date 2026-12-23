@@ -384,3 +384,67 @@ test('team token form: role required, permissions reset with the role, one-time 
   assert.equal(document.querySelector('textarea').value,copied[1]);
   await act(()=>button('Done').click());assert.doesNotMatch(document.body.textContent,/cha_fixture/);
 });
+
+test('batch access is service-only and matches single results for active, banned, deleted and missing owners',t=>{
+  const sql=isolated(t);
+  const tenant=randomUUID(), site=randomUUID(), ids=Array.from({length:4},()=>randomUUID());
+  const users=`array[${ids.map(quote)}]::uuid[]`;
+  sql(`insert into tenants values('${tenant}','demo'); insert into locations values('${site}','${tenant}',true);
+    insert into auth.users select u,'{"app_role":"owner","tenant_slug":"demo"}' from unnest((${users})[1:3]) u;
+    update auth.users set banned_until=now()+interval '1 hour' where id='${ids[1]}';
+    update auth.users set deleted_at=now() where id='${ids[2]}';`);
+  sql(scopeMigration);
+  const batch=fs.readFileSync(path.join(root,'../docs/performance/isolated/agent-batch.sql'),'utf8');
+  sql(batch);sql(batch);
+  for(const role of ['authenticated','anon'])assert.equal(sql(`select has_function_privilege('${role}','agent_live_access_batch(uuid[])','execute')`),'f');
+  const read=()=>JSON.parse(sql(`set role service_role;select agent_live_access_batch(${users})`));
+  const data=read();assert.equal(data[ids[0]].effectiveRole,'owner');
+  for(const id of ids)assert.deepEqual(data[id],JSON.parse(sql(`select agent_live_access('${id}')`)||'null'));
+  for(const id of ids.slice(1))assert.equal(data[id],null);
+  sql(`update auth.users set banned_until=now()+interval '1 hour' where id='${ids[0]}'`);
+  assert.equal(read()[ids[0]],null);
+});
+
+test('private policy rehearsal: same family reads and tenant-pinned updates across roles',t=>{
+  const sql=isolated(t);
+  const tenant=randomUUID(),user=randomUUID(),other=randomUUID();
+  const initial=fs.readFileSync(path.join(root,'../supabase/migrations/20260505014743_initial_schema.sql'),'utf8');
+  const update=fs.readFileSync(path.join(root,'../supabase/migrations/20260505015552_harden_update_policies_tenant_pin.sql'),'utf8');
+  sql(`create or replace function auth.uid() returns uuid language sql stable as $$ select current_setting('test.actor')::uuid $$;
+   create or replace function auth.jwt() returns jsonb language sql stable as $$ select current_setting('test.claims')::jsonb $$;
+   grant usage on schema auth to authenticated; grant select,update on families to authenticated;
+   insert into families(parent_user_id,id,tenant_id) values('${user}',gen_random_uuid(),'${tenant}'),('${other}',gen_random_uuid(),'${tenant}');
+   alter table families enable row level security;
+   ${initial.match(/CREATE POLICY families_select_own[^;]+;/)[0]}
+   ${update.match(/CREATE POLICY families_update_own[^;]+;/)[0]}`);
+  const check=()=>['super_admin','owner','admin','staff','coach','parent'].flatMap(role=>[user,other].map(actor=>{
+    const claims=`set role authenticated;set test.actor='${actor}';set test.claims='{"tenant_id":"${tenant}","app_role":"${role}"}';`;
+    assert.throws(()=>sql(claims+`update families set tenant_id=gen_random_uuid()`),/row-level security/);
+    return sql(claims+`select id from families; update families set role='test' returning id`);
+  }));
+  const before=check();sql(fs.readFileSync(path.join(root,'../docs/performance/isolated/policies.sql'),'utf8'));
+  assert.match(sql("select qual from pg_policies where policyname='families_select_own'"),/SELECT auth.uid/);
+  assert.deepEqual(check(),before);
+});
+
+test('idle checks preserve workflow and bulk claims, stale recovery and deduplication', t=>{
+  const sql=isolated(t);
+  const migrate=(file,name)=>fs.readFileSync(path.join(root,'../supabase/migrations',file),'utf8').split('CREATE OR REPLACE FUNCTION public.'+name+'(')[1].split('$$;')[0];
+  const names=['crm_workflow_claim_pending_sms','crm_workflow_claim_pending_email','crm_bulk_claim_due'];
+  sql(`create table crm_suite_records(id uuid default gen_random_uuid(),kind text,tenant_id uuid,location_id uuid,data jsonb,updated_at timestamptz default now());
+   create table crm_threads(id uuid,location_id uuid,family_id uuid,data jsonb);
+   create table crm_locations(location_id uuid,timezone text);alter table locations add column timezone text;
+   create table crm_bulk_recipients(id uuid default gen_random_uuid(),location_id uuid,tenant_id uuid,batch_id uuid,contact_id text,family_id uuid,thread_id uuid,contact_name text,endpoint text,attempt_key uuid,attempt_id uuid,workflow_run_id uuid,status text,claimed_at timestamptz,claimed_by text,updated_at timestamptz,created_at timestamptz,scheduled_for timestamptz);
+   create table crm_bulk_batches(id uuid,status text,channel text,actor_id uuid,subject_template text,body_template text,name text,target_workflow_id uuid,allowed_days text,started_at timestamptz,updated_at timestamptz);
+   create table crm_messaging_attempts(id uuid);`);
+  for(const name of names)sql('CREATE OR REPLACE FUNCTION public.'+name+'('+migrate(name.includes('bulk')?'20261217000010_crm_phase2_workflow_engine.sql':'20261219120000_crm_round2_qa_fixes.sql',name)+'$$;');
+  const idle=fs.readFileSync(path.join(root,'../docs/performance/isolated/idle.sql'),'utf8');
+  const l=randomUUID(),thread=randomUUID(),batch=randomUUID();
+  sql(`insert into crm_threads values('${thread}','${l}',null,'{}');
+   insert into crm_suite_records(kind,location_id,data,updated_at) select 'run','${l}',jsonb_build_object('thread_id','${thread}','status',s,'pending_email',jsonb_build_object('claimed_at',now()-interval '3 minutes')),now()-interval '3 minutes' from unnest(array['pending_sms','dispatching_sms','pending_email']) s;
+   insert into crm_bulk_batches(id,status) values('${batch}','queued');
+   insert into crm_bulk_recipients(location_id,batch_id,status,claimed_at,scheduled_for) select '${l}','${batch}',s,now()-interval '6 minutes',now() from unnest(array['queued','claiming']) s;`);
+  const sample=()=>names.map(name=>sql(`begin; select ${name}(gen_random_uuid());select jsonb_array_length(${name}('${l}'));select ${name}('${l}'); rollback`));
+  const baseline=sample();assert.deepEqual(baseline,['[]\n2\n[]','[]\n1\n[]','[]\n2\n[]']);
+  sql(idle);sql(idle);assert.deepEqual(sample(),baseline);
+});

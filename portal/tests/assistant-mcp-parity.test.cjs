@@ -1045,3 +1045,64 @@ test('team tokens: the same request key on two shared tokens is two requests',()
   assert.equal(ledgerKey('confirm:1',{id:'a',teamRole:'staff'}),'agent:confirm:1');
   assert.ok(!isTeamRole('instructor')&&!isTeamRole(undefined));
 });
+
+test('compact CRM reads retain authorized paged workflow details', async () => {
+  const workflows=Array.from({length:112},(_,i)=>({id:String(i),name:`Workflow ${i}`,steps:[{body:'x'.repeat(2000)}]}));
+  const threads=workflows.map(({id})=>({id,parent:'Test',athlete:'Sample',revision:1,verified:true}));
+  respond(({path})=>({status:200,body:path.startsWith('/api/crm/suite')?{suite:{workflows,records:workflows.map(({id})=>({id,kind:'run',data:{}}))}}:{state:{threads}}}));
+  const d=mcpContext('owner');
+  for(let i=0;i<4;i++) {
+    const start=performance.now();
+    const response=await mcpCall(d,'crm_overview',{location_id:LOCATION});
+    assert(!response.isError,response.text);
+    const data=JSON.parse(response.text);
+    assert.equal(data.conversations_total,112);
+    assert.equal(data.suite.workflows_total,112);
+    assert.equal(data.suite.workflows[0].draft_steps,undefined);
+    assert(Buffer.byteLength(response.text)<50000);
+    console.log('Synthetic CRM read',Buffer.byteLength(response.text),Math.round(performance.now()-start),db.tables.agent_operations.at(-1)?.id);
+  }
+  const page=JSON.parse((await mcpCall(d,'crm_overview',{detail:true,offset:102,limit:3})).text);
+  assert.equal(page.conversations[0].id,'102');
+  assert.equal(page.suite.workflows.length,3);
+  assert.equal(page.suite.workflow_runs[0].id,'102');
+  assert.deepEqual(page.suite.workflows[0].draft_steps,workflows[102].steps);
+});
+
+test('30 scripted turns use live MCP reads and never announce a write', async()=>{
+  respond(()=>({status:200,body:[{id:FAMILY,kids:[]}]}));
+  const samples=[];
+  for(let i=0;i<30;i++) {
+    const start=performance.now();
+    const {result,toolResult}=await askWithCall('owner','list_families',{});
+    samples.push(performance.now()-start);
+    assert.equal(result.answer,'ok');assert.equal(result.actions.length,0);
+    assert.equal(JSON.parse(toolResult.content).families[0].id,FAMILY);
+  }
+  assert.equal(calls.length,30);
+  samples.sort((a,b)=>a-b);
+  console.log('Scripted model only (not connector or provider latency)',samples[15],samples[28]);
+});
+
+test('connector samples: four sequential reads per fixture and role-safe location', async t=>{
+  const {createClient}=require('@supabase/supabase-js');
+  const {execution}=require('@/lib/agent/requestScope');
+  const {scopedTransport}=require('@/lib/agent/scopedFetch');
+  const original=serviceClient.createServiceClient;
+  serviceClient.createServiceClient=()=>execution.getStore()?createClient('https://fixture.invalid','fixture',{...scopedTransport(),auth:{persistSession:false},realtime:{transport:require('ws')}}):original();
+  t.mock.method(global,'fetch',async ()=>Response.json([]));
+  respond(({path})=>({status:200,body:path.includes('families')?[]:path.startsWith('/api/crm/suite')?{suite:{workflows:[]}}:{state:{threads:[]}}}));
+  const d=principal('owner',[A,{...B,name:'Frisco'}]);
+  for(const name of ['connection_info','get_location_overview','get_today','get_schedule','list_families','find_members','get_failed_payments','get_revenue','get_retention_followup','report_billing','crm_overview']) {
+    for(const location_id of name==='get_location_overview'?[A.id,B.id]:[A.id]) {
+      const times=[];
+      for(let i=0;i<4;i++) {
+        const start=performance.now();
+        const r=await mcpCall(d,name,name==='connection_info'?{}:{location_id,...(name==='find_members'?{name:'Test'}:{})});
+        assert.equal(r.isError,false,name+': '+r.text);
+        times.push(+(performance.now()-start).toFixed(2));
+      }
+      console.log('Mock connector',name,times);
+    }
+  }
+});

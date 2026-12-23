@@ -25,7 +25,7 @@ export interface ConfirmationCard {
   action: string; person: string | null; location: string | null; amount: string | null; consequence: string;
   confirmLabel: string; expiresAt: string; message?: UserMessage | null;
 }
-export interface AskTurnState { question: string; status: 'loading' | 'done' | 'error'; result?: AskAnswer; error?: string; message?: UserMessage }
+export interface AskTurnState { progress?: string; question: string; status: 'loading' | 'done' | 'error'; result?: AskAnswer; error?: string; message?: UserMessage }
 
 
 /** Minimal, safe formatting: paragraphs, "- " bullets and **bold**. No HTML is injected. */
@@ -189,7 +189,7 @@ export function AssistantThread({ turns, onNavigate, onReply, onDecide, deciding
               </div>
             )}
           </>}
-          {turn.status === 'loading' && <Working />}
+          {turn.status === 'loading' && (turn.progress ? <p role="status" style={{whiteSpace:'pre-wrap'}}>{turn.progress}</p> : <Working />)}
           {turn.status === 'error' && turn.message && <AskNotice message={turn.message} onNavigate={onNavigate} />}
           {result?.interactionId && <Feedback interactionId={result.interactionId} />}
         </article>

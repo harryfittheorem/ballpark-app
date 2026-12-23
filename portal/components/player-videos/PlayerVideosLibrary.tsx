@@ -1,5 +1,6 @@
 'use client';
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
@@ -75,8 +76,8 @@ export function PlayerVideosLibrary({ playerId, playerName, sectionId = 'player-
   const processing = videos.some((video) => video.status === 'uploading' || video.status === 'processing');
   useEffect(() => {
     if (!processing) return;
-    const timer = window.setInterval(() => { void load().catch(() => undefined); }, 4000);
-    return () => window.clearInterval(timer);
+    const timer = visiblePoll(() => { void load().catch(() => undefined); }, 4000);
+    return () => timer();
   }, [processing, load]);
 
   const studioHref = useMemo(() => {

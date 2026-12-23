@@ -1,3 +1,5 @@
+import '@/app/glass-dashboard.css';
+import '@/app/glass-owner.css';
 import { requireOwnerPageScope } from '@/lib/owner/scope';
 import { redirect } from "next/navigation";
 import { getRequestAuth } from "@/lib/supabase/requestAuth";

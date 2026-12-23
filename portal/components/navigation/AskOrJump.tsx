@@ -148,6 +148,13 @@ function Palette({ open, onClose, role, quickActions: shortcuts = [], paymentPau
 
   const byLabel = (label: string) => destinations.find(item => item.label === label);
   const term = query.trim().toLowerCase();
+  const direct = (text: string) => {
+    const target = /^(?:open|go to|show me)\s+(.+?)\.?$/i.exec(text.trim())?.[1].toLowerCase();
+    if (!target) return;
+    const matches = destinations.filter(item => item.label.toLowerCase() === target ||
+      item.href.split('?')[0].split('/').at(-1) === target);
+    if (new Set(matches.map(item => item.href)).size === 1) return matches[0];
+  };
   const results: Hit[] = useMemo(() => {
     const pages: PageHit[] = destinations.map(item => ({ ...item, detail: item.section }));
     const actions: PageHit[] = quickActions.map(item => ({ ...item, detail: `Quick action · ${item.section}`, kind: 'action' }));
@@ -167,6 +174,8 @@ function Palette({ open, onClose, role, quickActions: shortcuts = [], paymentPau
       const picks = starters.map(label => pages.find(page => page.label === label)).filter((page): page is PageHit => !!page);
       return [...conversations, ...(picks.length ? picks : pages).slice(0, 5)];
     }
+    const destination = direct(term);
+    if (destination) return [{...destination, detail:destination.section}];
     const memberHits=assistant?.members??[];
     const pageHits = rankByQuery([...pages, ...actions], term, page => ({ label: page.label, extra: `${page.section} ${page.href.replaceAll('-', ' ').replaceAll('/', ' ')}` }));
     const found = [...memberHits.slice(0, 6), ...pageHits.slice(0, 10)];
@@ -199,6 +208,8 @@ function Palette({ open, onClose, role, quickActions: shortcuts = [], paymentPau
   const ask = (raw: string) => {
     const question = raw.trim();
     if (!question || !assistant?.enabled || !tasks.list.scope || locked) return;
+    const destination = direct(question);
+    if (destination) return go(destination.href);
     if (mode !== 'ask') { setFromHistory(false); setMode('ask'); setGuide(null); }
     input.current?.focus();
     saveDraft(assistant.recentKey, question);

@@ -224,7 +224,7 @@ export function GlassShellFrame({
                 const last = index === breadcrumbs.length - 1;
                 return (
                   <li key={`${crumb.label}-${index}`}>
-                    {last && index > 0 ? <b>{crumb.label}</b> : crumb.href ? <Link href={crumb.href}>{crumb.label}</Link> : <span>{crumb.label}</span>}
+                    {last && index > 0 ? <b>{crumb.label}</b> : crumb.href ? <Link prefetch={false} href={crumb.href}>{crumb.label}</Link> : <span>{crumb.label}</span>}
                   </li>
                 );
               })}

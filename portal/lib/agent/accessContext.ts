@@ -1,3 +1,5 @@
+import { cache } from 'react';
+import { once } from '@/lib/performance';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import type { AppRole } from '@/lib/auth';
@@ -29,8 +31,10 @@ export class AssistantAccessError extends Error {
 export function outside(): never {
   throw new AssistantAccessError(403, 'That is outside your assigned location(s).', 'location_scope_denied');
 }
-export async function liveAccess(userId: string): Promise<Live> {
-  const { data, error } = await createServiceClient().rpc('agent_live_access', { p_user: userId });
+export const liveResult = cache((userId: string) => once('live:'+userId, async () =>
+  await createServiceClient().rpc('agent_live_access', { p_user: userId })));
+export async function liveAccess(userId: string, fresh=false): Promise<Live> {
+  const { data, error } = fresh ? await createServiceClient().rpc('agent_live_access',{p_user:userId}) : await liveResult(userId);
   assertReachable('live_access', error);
   if (
     error ||

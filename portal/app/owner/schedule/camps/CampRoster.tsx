@@ -1,5 +1,6 @@
 'use client';
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { GlassInlineLoading } from '@/components/glass/GlassLoader';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
@@ -23,12 +24,12 @@ export function CampRoster({ eventId, locationId, checkInHref }: { eventId: stri
     const channel = db.channel(`camp-roster-${eventId}`).on('postgres_changes', {
       event: '*', schema: 'public', table: 'bookings', filter: `location_id=eq.${locationId}`,
     }, () => { void reload(); }).subscribe(status => { if (status === 'SUBSCRIBED') void reload(); });
-    const timer = setInterval(() => { void reload(); }, 30000);
-    const refresh = () => { void reload(); };
-    window.addEventListener('focus', refresh); window.addEventListener('online', refresh);
+    const timer = visiblePoll(() => { void reload(); }, 30000, true);
+    const refresh = () => { if (!document.hidden) void reload(); };
+    window.addEventListener('online', refresh);
     return () => {
-      ++version.current; clearInterval(timer); void db.removeChannel(channel);
-      window.removeEventListener('focus', refresh); window.removeEventListener('online', refresh);
+      ++version.current; timer(); void db.removeChannel(channel);
+      window.removeEventListener('online', refresh);
     };
   }, [eventId, locationId, reload]);
   return <section style={{ marginTop: 16 }}>

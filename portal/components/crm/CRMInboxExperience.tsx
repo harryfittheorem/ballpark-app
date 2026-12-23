@@ -1,5 +1,6 @@
 "use client";
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, CalendarDays, CheckCheck, ChevronDown, Clock3, Copy, Mail, MessageCircle, MoreHorizontal, Plus, RefreshCw, Search, Send, ShieldCheck, Star, Tag, UserRound, X } from "lucide-react";
 import type { CRMCommand, CRMState, CRMThread } from "@/lib/crm/types";
@@ -267,8 +268,8 @@ export default function CRMInboxExperience(props: Props) {
       void reloadStatus();
       void onRefresh();
     };
-    const timer = setInterval(tick, 25000);
-    return () => clearInterval(timer);
+    const timer = visiblePoll(tick, 25000);
+    return () => timer();
   }, [props.active, reloadStatus, onRefresh]);
   useEffect(() => {
     if (props.navigationTarget?.token) setMobile(props.navigationTarget.threadId ? "thread" : "list");

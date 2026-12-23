@@ -24,6 +24,7 @@ test('real PostgreSQL: deduplication, cooldowns, leases, retries and access isol
       create role authenticated;
       create role service_role;
       ${fs.readFileSync(path.resolve(__dirname,'../../supabase/migrations/20261207000000_marketing_report_sync.sql'),'utf8')}
+      ${fs.readFileSync(path.resolve(__dirname,'../../docs/performance/isolated/idle.sql'),'utf8')}
       do $test$
       declare r marketing_report_snapshots; a uuid; b uuid;
       begin

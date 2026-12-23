@@ -55,9 +55,9 @@ test('player links use IDs only and preserve the relevant history anchor', () =>
   assert.equal(playerHref({ kidId: '../other-tenant' }), null);
 });
 
-function ownerContext({ role = 'owner', tenant = tenantId, user = true, authError = null } = {}) {
+function ownerContext({ sessionUser = 'user', role = 'owner', tenant = tenantId, user = true, authError = null } = {}) {
   const token = Buffer.from(JSON.stringify({ app_role: role, tenant_id: tenant })).toString('base64url');
-  const session = { access_token: `header.${token}.signature` };
+  const session = { user: { id: sessionUser }, access_token: `header.${token}.signature` };
   const calls = [];
   const client = { auth: {
     async getUser() { calls.push('getUser'); return { data: { user: user ? { id: 'user', app_metadata: {} } : null }, error: authError }; },
@@ -78,6 +78,7 @@ test('owner context validates identity before trusting tenant claims', async () 
 });
 
 for (const [label, options, destination] of [
+  ['identity mismatch', { sessionUser: 'other' }, '/login?reason=unauthenticated'],
   ['anonymous', { user: false }, '/login?reason=unauthenticated'],
   ['unverified session', { authError: { message: 'invalid token' } }, '/login?reason=unauthenticated'],
   ['missing tenant', { tenant: null }, '/login?reason=missing-tenant'],

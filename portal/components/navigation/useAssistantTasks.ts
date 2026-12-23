@@ -1,3 +1,4 @@
+import {readAnswer} from '@/lib/assistant/answerStream';
 import { useEffect, useRef, useState } from 'react';
 import { messageText, parseUserMessage, userMessage, type UserMessage } from '@/lib/assistant/userMessages';
 import type { AskTurnState, ConfirmationCard } from './AssistantThread';
@@ -163,9 +164,15 @@ export function useAssistantTasks(mode: PaletteMode) {
       if (saved) show(saved); else keep(saved === false ? notice : unsure);
     };
     try {
-      const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept:'application/x-ndjson' }, body: JSON.stringify({
         request: id, question, thread: base.thread, scope: list.scope, version: previous.length, history,
       }) });
+      const res = await readAnswer(response, frame => {
+        if (ticket !== generation.current) return;
+        if ('accepted' in frame) { clearTimeout(check); accept(); return; }
+        const progress = 'tool' in frame ? `Working on: ${frame.tool}` : frame.answer;
+        setChat(current => ({...current,turns:[...previous,{question,status:'loading',progress}]}));
+      });
       const data = await res.json();
       if (res.ok && temporary) { announce(data.actions); accept(); if (ticket === generation.current) setChat({ turns: [...previous, { question, status: 'done', result: data }] }); }
       else if (res.ok) show(data);

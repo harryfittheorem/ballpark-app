@@ -5,7 +5,9 @@ import { usePathname } from 'next/navigation';
 import { Globe2, LogOut, Settings } from 'lucide-react';
 import type { GlassItem, GlassSector } from '@/components/navigation/GlassNavigation';
 import { GlassShellFrame, type Crumb } from '@/components/navigation/GlassShellFrame';
-import { AskOrJump, type JumpDestination } from '@/components/navigation/AskOrJump';
+import dynamic from 'next/dynamic';
+import type { JumpDestination } from '@/components/navigation/AskOrJump';
+const AskOrJump = dynamic(() => import('@/components/navigation/AskOrJump').then(m => m.AskOrJump));
 import { UserMenu } from '@/components/navigation/UserMenu';
 
 // The HQ console's existing destinations, unchanged.
@@ -87,7 +89,7 @@ export function HQShell({ children, email }: HQShellProps) {
         />
       )}
       palette={({ open, onClose, onNavigate, recentHrefs }) => (
-        <AskOrJump
+        open && <AskOrJump
           open={open}
           onClose={onClose}
           role="hq"

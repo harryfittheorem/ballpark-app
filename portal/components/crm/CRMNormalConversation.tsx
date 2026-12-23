@@ -1,4 +1,5 @@
 "use client";
+import { visiblePoll } from '@/lib/visiblePoll';
 import {useCallback,useEffect,useRef,useState,type ReactNode} from "react";
 import CRMCustomMerge from "./CRMCustomMerge";
 import type {MessagingState} from "@/lib/crm/messaging";
@@ -61,8 +62,8 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
     if(!isVisible)return;
     void load();
     // Metadata only: never triggers Gmail provider polling or grant refresh.
-    const timer=setInterval(()=>void load(),10_000);
-    return()=>{clearInterval(timer);};
+    const timer=visiblePoll(()=>void load(),10_000);
+    return()=>{timer();};
   },[load,isVisible]);
   async function act(action:string,extra:Record<string,unknown>={}) {
     if(busy)return;

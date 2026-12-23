@@ -448,8 +448,19 @@ export async function getOwnerKPIs(supabase: SupabaseClient, tenantId: string, s
 
 // ─── Members ────────────────────────────────────────────────────────────────
 
-export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string, strict = false): Promise<OwnerMember[]> {
-  const { data: rows, error } = await supabase
+// Keep the risk/sort projection complete past PostgREST's default row cap.
+async function directoryRows<T>(query:{range:(from:number,to:number)=>PromiseLike<{data:T[]|null;error:unknown}>}) {
+  const rows:T[]=[];
+  for(let offset=0;;offset+=500){
+    const {data,error}=await query.range(offset,offset+499);
+    if(error || !data) throw Error('Member follow-up data is unavailable. Please retry.');
+    rows.push(...data);
+    if(data.length<500) return {data:rows,error:null};
+  }
+}
+
+export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string, strict = false, directoryIndex = false): Promise<OwnerMember[]> {
+  const memberships = () => supabase
     .from('memberships')
     .select(`
       id,
@@ -472,8 +483,10 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       families!inner(parent_first_name, parent_last_name, parent_email, parent_phone, card_last4, card_brand, card_exp_month, card_exp_year, last_active_at)
     `)
     .eq('tenant_id', tenantId)
-    .order('started_at', { ascending: false });
+    .order('started_at', { ascending: false }).order('id');
 
+  const query = memberships();
+  const {data:rows,error} = directoryIndex ? await directoryRows(query) : await query;
   if (error || !rows) {
     if (strict) throw new Error('Member follow-up data is unavailable. Please retry.');
     console.error('[getOwnerMembers] query error:', error?.message, '| tenantId:', tenantId);
@@ -483,38 +496,52 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
   const kidIds = [...new Set(rows.map(r => r.kid_id))];
   const membershipIds = rows.map(r => r.id);
 
+  if (!rows.length) return [];
+  // Keep URL filters short. Each child/plan belongs to a single batch so
+  // most-recent-first evidence ordering is preserved within every group.
+  async function evidence<T>(ids:string[], build:(batch:string[])=>PromiseLike<{data:T[]|null;error:unknown}> & {
+    range:(from:number,to:number)=>PromiseLike<{data:T[]|null;error:unknown}>
+  }) {
+    if (!directoryIndex) return await build(ids);
+    const data:T[]=[];
+    for(let i=0;i<ids.length;i+=120){
+      const page=await directoryRows(build(ids.slice(i,i+120)));
+      data.push(...page.data);
+    }
+    return {data,error:null};
+  }
   const [memberReads, atRiskSignals] = await Promise.all([Promise.all([
-    supabase
+    evidence(kidIds,ids=>supabase
       .from('bookings')
       .select('kid_id, scheduled_start')
       .eq('tenant_id', tenantId)
       .eq('status', 'completed')
-      .in('kid_id', kidIds)
-      .order('scheduled_start', { ascending: false }),
-    supabase
+      .in('kid_id', ids)
+      .order('scheduled_start', { ascending: false }).order('id')),
+    directoryIndex ? {data:[],error:null} : supabase
       .from('payment_events')
       .select('membership_id, amount_cents, status')
       .eq('tenant_id', tenantId)
       .eq('status', 'paid'),
-    supabase
+    evidence(membershipIds,ids=>supabase
       .from('payment_events')
       .select('membership_id, error_code')
       .eq('tenant_id', tenantId)
       .eq('status', 'failed')
-      .in('membership_id', membershipIds)
+      .in('membership_id', ids)
       .gte('created_at', new Date(Date.now() - 30 * 86_400_000).toISOString())
-      .order('created_at', { ascending: false }),
-    supabase
+      .order('created_at', { ascending: false }).order('id')),
+    evidence(kidIds,ids=>supabase
       .from('coaching_measurements')
       .select('kid_id, recorded_on')
       .eq('tenant_id', tenantId)
-      .in('kid_id', kidIds)
-      .order('recorded_on', { ascending: false }),
-    supabase
+      .in('kid_id', ids)
+      .order('recorded_on', { ascending: false }).order('id')),
+    evidence(kidIds,ids=>supabase
       .from('kid_review_tracking')
       .select('kid_id, review_left')
       .eq('tenant_id', tenantId)
-      .in('kid_id', kidIds),
+      .in('kid_id', ids).order('kid_id')),
   ]), loadAtRiskSignals(supabase, tenantId)]);
   if (strict && (memberReads.some(result => result.error) || atRiskSignals.error)) throw new Error('Member follow-up data is unavailable. Please retry.');
   const [{ data: bookings }, { data: payments }, { data: recentFailed }, { data: recentMeasurements }, { data: reviewData }] = memberReads;

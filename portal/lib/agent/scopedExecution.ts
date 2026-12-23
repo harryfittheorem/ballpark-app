@@ -1,3 +1,4 @@
+import { after } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import type { AssistantContext } from '@/lib/assistant/context';
 import { AssistantAccessError, liveAccess, outside } from './accessContext';
@@ -43,7 +44,9 @@ export async function scopedExecution(
   try {
     if (!kind) forbidden();
     if (!ctx.effectiveLocationIds.length) outside();
-    const live = await liveAccess(ctx.userId);
+    // A model step or later item in a JSON-RPC batch can be many seconds
+    // after verification. Only reuse the initial lookup for a single MCP call.
+    const live = await liveAccess(ctx.userId,source === 'ask_or_jump' || ctx.batch === true);
     const team = grant?.teamRole ?? null;
     // A team token needs its issuer to be a superadmin right now, and only ever runs as its own role.
     if (
@@ -115,6 +118,15 @@ export async function scopedExecution(
       }
       const waiting = needsConfirmation(value);
       if (waiting) await log(s, 'blocked', 'confirmation_required');
+      else if (kind === 'read' && source === 'mcp') {
+        const completed = {...s};
+        try {
+          after(async () => {
+            try { await log(completed,'succeeded'); }
+            catch { console.error('[mcp] read activity insert failed'); }
+          });
+        } catch { await log(completed,'succeeded'); } // outside a Next request
+      }
       else if (kind !== 'write' || !(value && typeof value === 'object' && 'operation_id' in value))
         await log(s, 'succeeded').catch((e) => {
           // The change already ran, so never invite a retry.

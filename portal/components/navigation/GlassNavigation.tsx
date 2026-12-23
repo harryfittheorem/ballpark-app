@@ -74,7 +74,7 @@ export function GlassNavigation({
 
   return (
     <aside className={`gx-rail ${collapsed ? 'is-collapsed' : ''}`} aria-label="Portal navigation">
-      <Link href={brandHref} className="gx-brand" aria-label="Clubhouse by Infinite Hitting home">
+      <Link prefetch={false} href={brandHref} className="gx-brand" aria-label="Clubhouse by Infinite Hitting home">
         <span className="gx-brandmark" aria-hidden="true">C</span>
         {!collapsed && <span className="gx-brandtext"><strong>CLUBHOUSE</strong><small>BY INFINITE HITTING</small></span>}
       </Link>
@@ -132,7 +132,7 @@ export function GlassNavigation({
                 return (
                   <div key={`${item.label}:${item.href}`}>
                     {groupStart && <div className="gx-shelf-group">Automations</div>}
-                    <Link
+                    <Link prefetch={false}
                       href={item.href}
                       onClick={event => follow(event, item)}
                       onMouseEnter={() => prefetch(item.href)}

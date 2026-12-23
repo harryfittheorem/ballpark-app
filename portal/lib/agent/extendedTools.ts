@@ -228,7 +228,7 @@ const PAYMENTS: AgentTool[] = [
 
 // ── Enrollment ───────────────────────────────────────────────────────────────
 const ENROLLMENT: AgentTool[] = [
-  readTool({ name: 'list_families', title: 'Families and kids', allowed: adminOrAbove, description: 'Families (parent names) with their kids, for picking ids. Covers the authorized location.', run: async d => asObject('families', await lookup(d, 'GET', '/api/owner/families')) }),
+  readTool({ name: 'list_families', title: 'Families and kids', allowed: adminOrAbove, description: 'Families (parent names) with their kids, for picking ids. Search parent or child names. Pages of 25; advance offset by 25 until fewer returned.', properties:{search:{type:'string'},offset:{type:'integer',minimum:0}}, run: async (d,a) => asObject('families', await lookup(d, 'GET', a.search || a.offset ? '/api/owner/families?'+new URLSearchParams({search:optStr(a,'search',80)??'',offset:String(a.offset??0)}) : '/api/owner/families')) }),
   readTool({ name: 'list_membership_plans', title: 'Membership plans', allowed: adminOrAbove, description: 'Active membership plans with prices, for enrollment. Covers the authorized location.', run: async d => ({ ...asObject('plans', await lookup(d, 'GET', '/api/owner/membership-plans')), scope: 'All active membership_plans in this business, all locations. No EFT/OTC filter. Billing packages group existing memberships, not the enrollment catalog.' }) }),
   {
     name: 'enrollment_create', title: 'Enroll a new family', kind: 'write', group: 'memberships', allowed: adminOrAbove,

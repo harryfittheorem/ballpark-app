@@ -1,3 +1,4 @@
+import {answerStream,type Notify} from '@/lib/assistant/answerStream';
 import {jump} from '@/lib/assistant/jump';
 /**
  * Ask or jump assistant.
@@ -70,8 +71,8 @@ export async function GET(request: Request) {
       if (!page) return json({ installed: false, scope: temporaryScope(ctx), viewer });
       return page.status ? taskError(page.status) : json({ ...page, viewer });
     }
-    const knowledge = await approvedKnowledge(ctx, 6);
-    return json({ ...await jump(ctx,params.get('q')??''),enabled: assistantConfigured(), canReview: canReview(ctx), suggestions: knowledge.map(item => item.question).slice(0, 4) });
+    const [knowledge,pages] = await Promise.all([approvedKnowledge(ctx,6),jump(ctx,params.get('q')??'')]);
+    return json({ ...pages,enabled: assistantConfigured(), canReview: canReview(ctx), suggestions: knowledge.map(item => item.question).slice(0, 4) });
   } catch (error) { return broken(error, {}); }
 }
 
@@ -116,29 +117,34 @@ export async function POST(request: Request) {
       if (page.status === 409) return await conflict(ctx, { id, thread: (thread as string | null) ?? null, scope, version: version as number, question }, fields);
       if (page.status) return taskError(page.status, fields);
       fields.thread_id = page.thread;
-      const tools: string[] = [];
-      let actions: ExecutedAction[] = [];
-      let cards: ConfirmationCard[] = [];
-      let result: AskResult | undefined;
-      let failed: string | null = null;
-      try {
-        result = await askAssistant(ctx, question, modelHistory(page.turns ?? [], question), publicOrigin(request), {
-          thread: page.thread, request: id,
-          recording: {
-            tools,
-            onProgress: async (completed, waiting) => { actions = [...completed]; cards = [...waiting]; await saveTurn(ctx, id, actions, undefined, cards); },
-          },
-        });
-      } catch (error) {
-        // Persist partial outcomes even if a later model call failed. The saved turn explains it.
-        failed = error instanceof Error ? error.constructor.name : 'unknown';
-      }
-      const turn = await saveTurn(ctx, id, result?.actions ?? actions, { result, tools }, cards);
-      // Same reference the saved turn shows.
-      if (failed) logEvent('assistant_down', { ...fields, http_status: 200, changed: actions.length ? 'unknown' : 'nothing', reference: referenceFor(turn), detail: failed });
-      const saved = await history(ctx, { thread: page.thread, scope });
-      if (!saved) return taskError(503, fields);
-      return saved.status ? taskError(saved.status, fields) : json(saved);
+      const finish = async (notify?:Notify) => {
+        const tools: string[] = [];
+        let actions: ExecutedAction[] = [];
+        let cards: ConfirmationCard[] = [];
+        let result: AskResult | undefined;
+        let failed: string | null = null;
+        try {
+          result = await askAssistant(ctx, question, modelHistory(page.turns ?? [], question), publicOrigin(request), {
+            thread: page.thread, request: id, notify,
+            recording: {
+              tools,
+              onProgress: async (completed, waiting) => { actions = [...completed]; cards = [...waiting]; await saveTurn(ctx, id, actions, undefined, cards); },
+            },
+          });
+        } catch (error) {
+          // Persist partial outcomes even if a later model call failed. The saved turn explains it.
+          failed = error instanceof Error ? error.constructor.name : 'unknown';
+        }
+        const turn = await saveTurn(ctx, id, result?.actions ?? actions, { result, tools }, cards);
+        // Same reference the saved turn shows.
+        if (failed) logEvent('assistant_down', { ...fields, http_status: 200, changed: actions.length ? 'unknown' : 'nothing', reference: referenceFor(turn), detail: failed });
+        const saved = await history(ctx, { thread: page.thread, scope });
+        if (!saved) return taskError(503, fields);
+        return saved.status ? taskError(saved.status, fields) : json(saved);
+      };
+      if (request.headers.get('accept') === 'application/x-ndjson')
+        return answerStream(notify => finish(notify).catch(error=>broken(error,fields)));
+      return await finish();
     }
     if (thread || scope !== temporaryScope(ctx)) return taskError(503, fields);
     // Keep temporary chat only for portals without the history migration.

@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from 'next/dynamic';
 import { Loader, Skeleton } from "@/components/ui/Loader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { peekCachedSuite, setCachedSuite, takeSharedSuite } from "./suitePrefetch";
@@ -8,9 +9,9 @@ import type { CRMState } from "@/lib/crm/types";
 import "./suite.css";
 import CRMBulkTags from "./CRMBulkTags";
 import CRMTestMailbox from "./CRMTestMailbox";
-import CRMConfigurablePipeline from "./CRMConfigurablePipeline";
-import CRMWorkflowExperience from "./CRMWorkflowExperience";
-import CRMContactsExperience from "./CRMContactsExperience";
+const CRMConfigurablePipeline = dynamic(() => import("./CRMConfigurablePipeline"), { loading: () => <p role="status">Loading workspace…</p> });
+const CRMWorkflowExperience = dynamic(() => import("./CRMWorkflowExperience"), { loading: () => <p role="status">Loading workspace…</p> });
+const CRMContactsExperience = dynamic(() => import("./CRMContactsExperience"), { loading: () => <p role="status">Loading workspace…</p> });
 import { CRMContactCalling } from "./CRMContactCalling";
 import CRMCustomFields from "./CRMCustomFields";
 import CRMCustomMerge from "./CRMCustomMerge";

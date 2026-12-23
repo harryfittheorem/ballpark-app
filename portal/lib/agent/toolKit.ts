@@ -18,6 +18,7 @@ import { policyDenial, type CapabilityGroup } from './scopes';
  */
 
 export interface DelegatedContext {
+  recentReads?: Map<string,{until:number;value:unknown}>;
   ctx: AssistantContext;
   grant: ActiveGrant;
   origin: string; source?:'mcp'|'ask_or_jump';

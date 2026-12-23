@@ -66,7 +66,16 @@ import {
   ChevronRight,
 } from 'lucide-react';
 
+type Directory = Awaited<ReturnType<typeof import('@/lib/owner/memberPage').memberPage>>;
+async function fetchPage(body: object, signal?: AbortSignal): Promise<Directory> {
+  const response = await fetch('/api/owner/members/directory', {method:'POST', signal,
+    headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if (!response.ok) throw Error('Directory unavailable');
+  return response.json();
+}
+
 type Props = {
+  initial?: Directory;
   members: OwnerMember[];
   pauses?: Record<string, PauseDetails> | null;
   initialError?: string | null;
@@ -184,13 +193,16 @@ function PaymentCell({ member }: { member: OwnerMember }) {
   );
 }
 
-export function MembersContent({ members: initialMembers, pauses = {}, initialError = null }: Props) {
+export function MembersContent({ members: initialMembers, initial, pauses: providedPauses = {}, initialError = null }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isRefreshing, startRefreshTransition] = useTransition();
 
   const [source, setSource] = useState<OwnerMember[]>(initialMembers);
-  useEffect(() => { setSource(initialMembers); }, [initialMembers]);
+  const [directory,setDirectory] = useState(initial);
+  const pauses = directory ? directory.pauses : providedPauses;
+  const [revision,reload] = useState(0);
+  const [fetching,setFetching] = useState(false);
 
   const [loadError, setLoadError] = useState<string | null>(initialError);
 
@@ -285,49 +297,48 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
     };
   }, [colMenuOpen]);
 
-  // Single source of truth for header subtitle & filter chip counts (per athlete)
-  const groups = useMemo(() => groupMembersByAthlete(source), [source]);
-  const counts = useMemo(() => computeMemberDirectoryCounts(source), [source]);
-
-  const availablePrograms = useMemo(() => {
-    const set = new Set<string>();
-    for (const m of source) {
-      if (m.program) set.add(m.program);
-    }
-    return [...set].sort();
-  }, [source]);
-
-  const filteredGroups = useMemo(
-    () => filterMemberGroups(groups, { statusFilter, programFilter, searchQuery }),
-    [groups, statusFilter, programFilter, searchQuery],
-  );
-
-  const sortedGroups = useMemo(
-    () => sortMemberGroups(filteredGroups, sortKey, sortDir),
-    [filteredGroups, sortKey, sortDir],
-  );
-
-  const totalPages = Math.max(1, Math.ceil(sortedGroups.length / pageSize));
-  const safePage = Math.min(Math.max(1, page), totalPages);
+  const request = useMemo(() => ({page,pageSize,statusFilter,programFilter,searchQuery,sortKey,sortDir}),
+    [page,pageSize,statusFilter,programFilter,searchQuery,sortKey,sortDir]);
+  const candidate = useMemo(() => showAddModal && (form.kidName || form.parentEmail || form.parentPhone) ?
+    {kidName:form.kidName,parentEmail:form.parentEmail,parentPhone:form.parentPhone} : undefined,
+    [showAddModal,form.kidName,form.parentEmail,form.parentPhone]);
+  const firstView = useRef(true);
   useEffect(() => {
-    if (page > totalPages && sortedGroups.length > 0) setPage(totalPages);
-  }, [page, totalPages, sortedGroups.length]);
-
+    if ((!initial && !revision) || (firstView.current && !revision && !candidate && page===1 && pageSize===10 && statusFilter==='all' && programFilter==='all' && !searchQuery && sortKey==='name' && sortDir==='asc')) {
+      setDirectory(initial); setSource(initialMembers); setFetching(false); setLoadError(initialError); return;
+    }
+    firstView.current = false;
+    const ctrl = new AbortController();
+    setFetching(true);
+    const timer = setTimeout(() => {
+      fetchPage({...request,candidate},ctrl.signal).then(data => {
+        if (ctrl.signal.aborted) return;
+        setDirectory(data); setSource(data.members); setLoadError(null);
+      }).catch(() => {
+        if (!ctrl.signal.aborted) setLoadError('Members unavailable. Nothing changed. Please retry.');
+      }).finally(() => { if (!ctrl.signal.aborted) setFetching(false); });
+    },searchQuery || candidate ? 220 : 0);
+    return () => { clearTimeout(timer); ctrl.abort(); };
+  },[initial,initialMembers,initialError,request,candidate,revision]);
+  const groups = useMemo(() => groupMembersByAthlete(source), [source]);
+  const counts = directory?.counts ?? computeMemberDirectoryCounts(source);
+  const availablePrograms = directory?.programs ?? [...new Set(source.map(m=>m.program))].sort();
+  const sortedGroups = directory ? groups : sortMemberGroups(filterMemberGroups(groups,request),sortKey,sortDir);
+  const total = directory?.total ?? sortedGroups.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
   const startIndex = (safePage - 1) * pageSize;
-  const pagedGroups = sortedGroups.slice(startIndex, startIndex + pageSize);
-  const showingFrom = sortedGroups.length === 0 ? 0 : startIndex + 1;
-  const showingTo = Math.min(startIndex + pageSize, sortedGroups.length);
-  const pageWindow = getPaginationWindow(safePage, totalPages);
-
-  const possibleDuplicates = useMemo(
-    () => findPossibleDuplicateMembers(source, { kidName: form.kidName, parentEmail: form.parentEmail, parentPhone: form.parentPhone }),
-    [source, form.kidName, form.parentEmail, form.parentPhone],
-  );
-
-  const selectedGroups = useMemo(
-    () => groups.filter((g) => selectedIds.has(g.kidId)),
-    [groups, selectedIds],
-  );
+  const pagedGroups = directory ? groups : sortedGroups.slice(startIndex,startIndex+pageSize);
+  const showingFrom = total === 0 ? 0 : startIndex + 1;
+  const showingTo = Math.min(startIndex + pageSize,total);
+  const pageWindow = getPaginationWindow(safePage,totalPages);
+  const possibleDuplicates = directory?.duplicates ?? findPossibleDuplicateMembers(source,form);
+  const [remembered,remember] = useState<AthleteMemberGroup[]>([]);
+  useEffect(() => {
+    remember(previous => [...previous.filter(g => selectedIds.has(g.kidId) && !groups.some(row=>row.kidId===g.kidId)),
+      ...groups.filter(g=>selectedIds.has(g.kidId))]);
+  },[groups,selectedIds]);
+  const selectedGroups = remembered;
 
   const allOnPageSelected = pagedGroups.length > 0 && pagedGroups.every((g) => selectedIds.has(g.kidId));
 
@@ -368,7 +379,7 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
     if (nextFilter === 'all') params.delete('filter');
     else params.set('filter', FILTER_TO_URL[nextFilter]);
     const qs = params.toString();
-    router.replace(qs ? `/owner/members?${qs}` : '/owner/members', { scroll: false });
+    window.history.replaceState(null, "", qs ? `/owner/members?${qs}` : '/owner/members');
   };
 
   const handleSort = (key: MemberSortKey) => {
@@ -382,6 +393,7 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
 
   const handleRefresh = () => {
     setLoadError(null);
+    if (initial) { reload(n=>n+1); return; }
     startRefreshTransition(() => {
       router.refresh();
     });
@@ -525,6 +537,7 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
         if (!res.ok || data.error) {
           setToast(data.error ?? 'Could not pause membership.');
         } else {
+          reload(n=>n+1);
           setSource((prev) => prev.map((m) => (m.id === member.id ? { ...m, status: 'paused', mrr: 0, nextCharge: 'Not scheduled' } : m)));
           setToast(`Paused ${member.program} for ${formatMemberName(member.name)}.`);
         }
@@ -538,6 +551,7 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
         if (!res.ok || data.error) {
           setToast(data.error ?? 'Could not cancel membership.');
         } else {
+          reload(n=>n+1);
           setSource((prev) => prev.map((m) => (m.id === member.id ? { ...m, status: 'cancelled', atRisk: false, mrr: 0, nextCharge: 'Not scheduled' } : m)));
           setToast(`Cancelled ${member.program} for ${formatMemberName(member.name)}.`);
         }
@@ -1123,7 +1137,10 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
         actions={
           <>
             <OButton variant="secondary" icon={RefreshCw} loading={isRefreshing} onClick={handleRefresh}>Refresh</OButton>
-            <OButton variant="secondary" icon={Download} onClick={() => handleExport(sortedGroups)}>Export</OButton>
+            <OButton variant="secondary" icon={Download} onClick={async () => {
+              try { handleExport(directory ? groupMembersByAthlete((await fetchPage({...request,exportAll:true})).members) : sortedGroups); }
+              catch { setToast('Export failed. No file created. Please retry.'); }
+            }}>Export</OButton>
             <OButton variant="secondary" icon={Plus} onClick={() => setShowAddModal(true)}>Invite Member</OButton>
             <OButton variant="gold" icon={UserPlus} onClick={() => router.push('/owner/enroll')}>Enroll New Member</OButton>
           </>
@@ -1334,7 +1351,7 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
             <p style={{ fontSize: 13, color: brand.textMuted, margin: '0 0 14px' }}>{loadError}</p>
             <OButton variant="secondary" size="sm" icon={RefreshCw} onClick={handleRefresh}>Retry</OButton>
           </OCard>
-        ) : isRefreshing && source.length === 0 ? (
+        ) : (fetching && !candidate) || (isRefreshing && source.length === 0) ? (
           <OCard style={{ padding: 32, textAlign: 'center' }}>
             <div role="status" style={{ display: 'inline-flex', alignItems: 'center', gap: 10, color: brand.textMuted, fontSize: 13 }}>
               <span className="gx-spinner" style={{ width: 16, height: 16 }} aria-hidden="true" />
@@ -1345,10 +1362,10 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
           <OCard style={{ padding: 36, textAlign: 'center' }}>
             <Users size={36} color={brand.goldDeep} style={{ margin: '0 auto 10px', opacity: 0.75 }} />
             <div style={{ fontSize: 15, fontWeight: 700, color: brand.text, marginBottom: 4 }}>
-              {source.length === 0 ? 'No members enrolled yet' : 'No members match your filters'}
+              {counts.all === 0 ? 'No members enrolled yet' : 'No members match your filters'}
             </div>
             <div style={{ fontSize: 13, color: brand.textMuted, marginBottom: 14 }}>
-              {source.length === 0
+              {counts.all === 0
                 ? 'Enroll your first member or send an invite to get started.'
                 : 'Try switching status filters, choosing another program, or clearing your search.'}
             </div>
@@ -1432,7 +1449,7 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <span>
-                  Showing <strong style={{ color: brand.text }}>{showingFrom}–{showingTo}</strong> of <strong style={{ color: brand.text }}>{sortedGroups.length}</strong> members
+                  Showing <strong style={{ color: brand.text }}>{showingFrom}–{showingTo}</strong> of <strong style={{ color: brand.text }}>{total}</strong> members
                 </span>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                   <span>Rows per page:</span>

@@ -51,7 +51,24 @@ export function ConnectedAgents({ data }: { data: Dashboard }) {
   const [ceiling, setCeiling] = useState('');
   const [location, setLocation] = useState('');
   const [status, setStatus] = useState('');
-  const operations = data.operations.filter(
+  const [activity,setActivity] = useState(data.operations);
+  const [before,setBefore] = useState(data.next);
+  const [loading,setLoading] = useState(false);
+  const more = async () => {
+    if (!before || loading) return;
+    setLoading(true); setError('');
+    try {
+      const res = await fetch('/api/agents/tokens?before='+encodeURIComponent(before),{cache:'no-store'});
+      if (!res.ok) throw Error();
+      const page:Dashboard = await res.json();
+      if (page.actor.userId !== actor.userId || page.actor.effectiveRole !== actor.effectiveRole ||
+          JSON.stringify(page.actor.allowedLocations)!==JSON.stringify(actor.allowedLocations)) { router.refresh(); return; }
+      setActivity(rows=>[...rows,...page.operations.filter(o=>!rows.some(r=>r.id===o.id))]);
+      setBefore(page.next);
+    } catch { setError('Activity could not be loaded. Nothing changed. Please retry.'); }
+    finally { setLoading(false); }
+  };
+  const operations = activity.filter(
     (o) => (!location || o.covered_location_ids?.includes(location)) && (!status || status === o.status),
   );
   const tabs = [
@@ -469,6 +486,7 @@ export function ConnectedAgents({ data }: { data: Dashboard }) {
               ))}
             </div>
           )}
+          {before && <Button disabled={loading} onClick={more}>{loading?'Loading…':'Load more'}</Button>}
         </StaffSection>
       )}
     </div>

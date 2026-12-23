@@ -36,3 +36,7 @@ Reverify uncommitted edits and test coverage after an unexpected workspace resta
 **Why:** After a tool-server disconnect, recent test additions and their test-script registration were absent while earlier source changes survived. Repeating the suite passed, but silently ran fewer cases.
 
 **How to apply:** Check the intended files and test registration before trusting post-restart validation. Restore only missing authorized changes; do not treat an earlier partial test log as a completed run.
+
+For synthetic portal benchmarks supply the same loopback Supabase settings at build and start, and include sibling shared sources in the disposable tree.
+
+**Why:** Next inlines public settings at build time. A build can compile but serve an error on login if only the start process has those settings. Check response status before trusting asset sizes.

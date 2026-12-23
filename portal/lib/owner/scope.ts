@@ -2,7 +2,7 @@ import { cache } from 'react';
 import { notFound, redirect } from 'next/navigation';
 import type { Session } from '@supabase/supabase-js';
 import { execution } from '@/lib/agent/requestScope';
-import type { Live } from '@/lib/agent/accessContext';
+import { liveResult, type Live } from '@/lib/agent/accessContext';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { defaultBearerLookup, type UserLookup } from '@/lib/mobileStaffAuth';
 import { getRequestAuth, getSessionHint } from '@/lib/supabase/requestAuth';
@@ -34,7 +34,7 @@ export const TENANT_WIDE_ONLY = 'This setting applies to every location, so only
 async function readOwnerAccess(userId: string, tenantId: string | null): Promise<OwnerAccess> {
   try {
     const db = createServiceClient();
-    const { data, error } = await db.rpc('agent_live_access', { p_user: userId });
+    const { data, error } = await liveResult(userId);
     if (error) return { state: 'unverified' };
     if (data === null || data === undefined) return { state: 'unassigned' };
     const live = data as Live;
@@ -70,7 +70,13 @@ async function accessFor(session: Session | null, verify: () => Promise<string |
 
 /** Access for the signed-in portal session. */
 export const cookieOwnerAccess = cache(async (): Promise<OwnerAccess> => {
-  const auth = await getRequestAuth();
+  const verifying = getRequestAuth();
+  const hint = await getSessionHint().catch(() => null);
+  // Speculative read only. The same verified id must consume it below, and
+  // readOwnerAccess independently checks role and tenant before using sites.
+  if (hint?.userId && hint.tenantId && hint.role === 'owner')
+    void liveResult(hint.userId).catch(() => undefined);
+  const auth = await verifying;
   if (claimsOwner(auth.session)) {
     return accessFor(auth.session, async () => auth.user?.id ?? null);
   }
@@ -102,7 +108,9 @@ async function requestOwnerAccess(req: Request | undefined, lookup: UserLookup):
     }
   }
   const hint = await getSessionHint().catch(() => ({ userId: null }));
-  const cookie = hint.userId ? await cookieOwnerAccess() : ({ state: 'not_owner' } as const);
+  // A missing speculative hint is not proof that a cookie handler will see
+  // no session (e.g. a transient refresh failure). Check on cookie routes.
+  const cookie = hint.userId || !token ? await cookieOwnerAccess() : ({ state: 'not_owner' } as const);
   if (bearer.state === 'not_owner') return cookie;
   if (cookie.state === 'not_owner') return bearer;
   if (bearer.state !== 'scoped') return bearer;

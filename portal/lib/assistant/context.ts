@@ -1,3 +1,4 @@
+import { recordRole } from '@/lib/performance';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { getRequestAuth } from '@/lib/supabase/requestAuth';
@@ -16,7 +17,7 @@ import { AssistantAccessError, liveAccess, resolveAccessContext } from '@/lib/ag
 import type { ActiveGrant } from '@/lib/agent/grants';
 import { AgentUnavailableError, authUnreachable } from '@/lib/agent/unavailable';
 export { AssistantAccessError };
-export type AssistantContext = ReturnType<typeof resolveAccessContext> & { bearer?: boolean };
+export type AssistantContext = ReturnType<typeof resolveAccessContext> & { bearer?: boolean; batch?: boolean };
 async function finish(
   userClient: SupabaseClient,
   user: { id: string },
@@ -25,7 +26,7 @@ async function finish(
   grant?: ActiveGrant,
   selection?: string,
 ) {
-  return resolveAccessContext(
+  const result = resolveAccessContext(
     user.id,
     userClient,
     role,
@@ -34,6 +35,8 @@ async function finish(
     grant,
     selection,
   );
+  recordRole(result.effectiveRole);
+  return result;
 }
 export async function requestContext(request: Request) {
   const token = request.headers.get('authorization')?.match(/^Bearer ([^\s]+)$/i)?.[1];

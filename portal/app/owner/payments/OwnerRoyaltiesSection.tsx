@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { loadStripe } from '@stripe/stripe-js';
+
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { SectionHeader, OCard, OButton, Chip } from '@/components/owner/ui';
 import { formatCentsUsd } from '@/lib/royalties/calculations';
@@ -87,7 +87,7 @@ export function OwnerRoyaltiesSection({
       }
 
       // 2. Open Stripe Financial Connections bank picker & mandate acceptance
-      const stripe = await loadStripe(initData.publishableKey);
+      const stripe = await (await import('@stripe/stripe-js/pure')).loadStripe(initData.publishableKey);
       if (!stripe) throw new Error('Unable to load Stripe.js in this browser.');
 
       const collectRes = await stripe.collectBankAccountForSetup({
