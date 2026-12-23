@@ -67,11 +67,20 @@ import {
 } from 'lucide-react';
 
 type Directory = Awaited<ReturnType<typeof import('@/lib/owner/memberPage').memberPage>>;
-async function fetchPage(body: object, signal?: AbortSignal): Promise<Directory> {
-  const response = await fetch('/api/owner/members/directory', {method:'POST', signal,
-    headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  if (!response.ok) throw Error('Directory unavailable');
-  return response.json();
+async function fetchPage(body: import('@/lib/owner/memberPage').Options, signal?: AbortSignal): Promise<Directory> {
+  const init = {method:'POST', signal, headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+  // This POST is read-only. Retry only the export read, never the download.
+  for (let attempt = 0; ; attempt++) {
+    const canRetry = body.exportAll && attempt === 0;
+    try {
+      const response = await fetch('/api/owner/members/directory', init);
+      if (response.ok) return await response.json();
+      if (!canRetry || ![500, 502, 503, 504].includes(response.status)) throw Error('Directory unavailable');
+    } catch (error) {
+      if (!canRetry || signal?.aborted || !(error instanceof TypeError)) throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
 }
 
 type Props = {
@@ -1137,8 +1146,15 @@ export function MembersContent({ members: initialMembers, initial, pauses: provi
         actions={
           <>
             <OButton variant="secondary" icon={RefreshCw} loading={isRefreshing} onClick={handleRefresh}>Refresh</OButton>
-            <OButton variant="secondary" icon={Download} onClick={async () => {
-              try { handleExport(directory ? groupMembersByAthlete((await fetchPage({...request,exportAll:true})).members) : sortedGroups); }
+            <OButton variant="secondary" icon={Download} disabled={!!loadError && !directory} onClick={async () => {
+              setToast(null);
+              try {
+                if (!directory) return handleExport(sortedGroups);
+                const data = await fetchPage({...request,exportAll:true});
+                const all = groupMembersByAthlete(data.members);
+                if (all.length !== data.total) throw Error('Incomplete directory');
+                handleExport(all);
+              }
               catch { setToast('Export failed. No file created. Please retry.'); }
             }}>Export</OButton>
             <OButton variant="secondary" icon={Plus} onClick={() => setShowAddModal(true)}>Invite Member</OButton>

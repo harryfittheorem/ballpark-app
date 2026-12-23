@@ -28,6 +28,7 @@
 - [CRM adoption and filters](crm-adoption-ux.md) — familiar GHL patterns reduce retraining; preserve original Contacts filters and add optional advanced Smart Lists.
 - [Lead appointment calendars](lead-calendar-requirements.md) — support configurable self-booking; lead booking and attendance must not require coach assignment.
 - [Sandbox test isolation](sandbox-test-ports.md) — disable test WebSockets and isolate Vite dependency caches; middleware tests can otherwise disrupt the running preview.
+- [Browser download evidence](download-evidence.md) — remote browser download events can be unavailable; verify the saved file with an offline synthetic component test.
 - [Isolated PostgreSQL lifecycle](isolated-postgres-lifecycle.md) — persistent rehearsals need a managed workflow; detached shell readiness may not survive the next tool call.
 - [Workflow process lifecycle](workflow-process-lifecycle.md) — after removing a temporary rehearsal workflow, verify its server released the preview port before restoring the app.
 - [Enrollment recovery](enrollment-recovery.md) — reserve identity before Auth creation; card setup is not first-invoice payment, and recovery must reuse the original subscription.

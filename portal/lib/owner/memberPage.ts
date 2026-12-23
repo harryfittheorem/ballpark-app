@@ -36,9 +36,12 @@ export async function memberPage(tenantId:string, options:Options) {
   }
   if(selected.some(id=>!index.has(id))) throw Error('Member page changed. Please retry.');
   const members=ids.map(id=>index.get(id)!);
+  // CSV has no lifetime column. Avoid paging through paid events for every plan.
+  const exporting = options.exportAll === true;
   const [pauses] = await Promise.all([
-    options.exportAll ? null : directoryPauses(db,tenantId,members).catch(()=>null),
+    exporting ? null : directoryPauses(db,tenantId,members).catch(()=>null),
     (async () => {
+      if (exporting) return;
       for(let i=0;i<members.length;i+=60){
         const batch = new Map(members.slice(i,i+60).map(m=>[m.id,m]));
         for(let start=0;;start+=500){

@@ -16,7 +16,11 @@ export function exportCsv(
   a.href       = url;
   a.download   = filename;
   document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  try {
+    a.click();
+  } finally {
+    a.remove();
+    // Give the browser time to open the URL after dispatching the click.
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  }
 }
