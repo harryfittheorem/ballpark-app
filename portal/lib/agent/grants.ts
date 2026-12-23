@@ -247,6 +247,20 @@ export async function revokeByToken(rawToken: string) {
 }
 
 /** Resolve an MCP bearer token to an active delegation, or throw. */
+// Only resolveAccessToken can issue this one-use snapshot. Batch items,
+// writes, and subsequent model steps must still read current restrictions.
+function currentTrace() {
+  return (globalThis as typeof globalThis & {clubhouseTrace?:import('node:async_hooks').AsyncLocalStorage<object>}).clubhouseTrace?.getStore();
+}
+const verifiedReads = new WeakMap<ActiveGrant, { request:object; row: GrantRow; tokenExpiry: string | null }>();
+export function takeVerifiedRead(grant: ActiveGrant, userId: string) {
+  const snapshot = verifiedReads.get(grant);
+  verifiedReads.delete(grant);
+  if (!snapshot || snapshot.request !== currentTrace() || snapshot.row.user_id !== userId || snapshot.row.id !== grant.id) return null;
+  if (isExpired(snapshot.tokenExpiry)) throw new AgentAuthError(401,'invalid_token','The access token expired. Refresh it.');
+  return snapshot.row;
+}
+
 export async function resolveAccessToken(rawToken: string, origin: string): Promise<ActiveGrant> {
   const client = db();
   const { data, error } = await client.from('agent_tokens').select('grant_id, kind, audience, expires_at, revoked_at, agent_grants(*,agent_clients(client_name))').eq('token_hash', hashToken(rawToken)).maybeSingle();
@@ -269,7 +283,10 @@ export async function resolveAccessToken(rawToken: string, origin: string): Prom
   if (team !== (grant.team_role != null)) throw new AgentAuthError(401, 'invalid_token', 'The access token is not recognised.');
   if (isExpired(grant.expires_at)) throw new AgentAuthError(401, 'invalid_token', 'This connection has expired. Reconnect the agent.');
   void client.from('agent_grants').update({ last_used_at: new Date().toISOString() }).eq('id', grant.id).then(() => undefined);
-  return {...toActive(grant, grant.agent_clients?.client_name ?? 'Agent'),tokenPrefix:rawToken.slice(0,12)};
+  const active = {...toActive(grant, grant.agent_clients?.client_name ?? 'Agent'),tokenPrefix:rawToken.slice(0,12)};
+  const request=currentTrace();
+  if (request) verifiedReads.set(active,{request,row:grant, tokenExpiry:token.expires_at});
+  return active;
 }
 
 export async function revokeGrant(grantId: string, byUserId: string | null, reason: string) {

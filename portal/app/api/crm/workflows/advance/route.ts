@@ -1,3 +1,4 @@
+import {record} from '@/lib/monitoring/queue';
 import { timingSafeEqual } from "node:crypto";
 import { applicationOrigin } from "@/lib/crm/connections";
 import { assertUUID, previewReady } from "@/lib/crm/local";
@@ -35,6 +36,8 @@ export async function POST(req: Request) {
     );
   }
 
+  const started=performance.now();
+  let failed=true;
   try {
     const body = (await req.json().catch(() => ({}))) as { location_id?: string; limit?: number };
     const locationId = body.location_id ? assertUUID(body.location_id) : null;
@@ -45,11 +48,18 @@ export async function POST(req: Request) {
       preview,
       origin: applicationOrigin(req),
     });
+    failed=result.failed>0;
     return Response.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json(
       { error: "Workflow runner unavailable; due runs retained" },
       { status: 503, headers: { "Cache-Control": "no-store" } },
     );
+  } finally {
+    if(!preview){
+      record('jobDuration','workflow',performance.now()-started);
+      if(failed)record('jobFailure','workflow',1);
+    }
+    console.info(JSON.stringify({event:'portal_job',name:'workflow',status:failed?'failed':'ok',duration_ms:Math.round(performance.now()-started)}));
   }
 }

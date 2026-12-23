@@ -676,7 +676,7 @@ test('empty Billing never substitutes demo transactions or packages', () => {
 test('Home puts verified daily work before trends without demo figures or assumed forecasts', () => {
   const { DashboardContent } = load('app/owner/DashboardContent.tsx', { 'next/navigation': navigation, 'next/link': link });
   const html = renderToStaticMarkup(React.createElement(DashboardContent, {
-    tenantName: 'Test facility', locationName: 'Test facility', members: [], revenueMonthly: [], packages: [],
+    tenantName: 'Test facility', locationName: 'Test facility', members: [], charts: Object.assign(Promise.resolve([[], []]), {status:"fulfilled", value:[[], []]}),
     kpis: { mrr: 0, activeMembers: 0, failedPaymentsCount: 0, collectedMtd: 0, autoPayRate: 100, pastDue: 0, retentionRate: null, sessionsToday: 0, utilizationPct: 90, paidToday: 0, paidTodayCount: 0, newSignupsMtd: 0, newSignupsDelta: 0, churnedMtd: 0, churnedMrrImpact: 0 },
   }));
   for (const [first, last] of [['PAYMENT FOLLOW-UP', 'Today at a Glance'], ['Retention &amp; Pack Alerts', 'Today at a Glance'], ['Today at a Glance', 'Useful shortcuts.'], ['Useful shortcuts.', 'Revenue, in perspective.']]) {

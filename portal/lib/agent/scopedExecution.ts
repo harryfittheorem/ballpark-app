@@ -8,7 +8,7 @@ import { networkTool } from './policy';
 import { isTeamRole } from './scopes';
 import { isExpired } from './tokens';
 import { AgentUnavailableError } from './unavailable';
-import type { ActiveGrant } from './grants';
+import { takeVerifiedRead, type ActiveGrant } from './grants';
 
 const needsConfirmation = (value: unknown) =>
   !!value && typeof value === 'object' && (value as { status?: unknown }).status === 'confirmation_required';
@@ -67,7 +67,8 @@ export async function scopedExecution(
     )
       outside();
     if (grant) {
-      const { data, error } = await createServiceClient()
+      const verified = source === 'mcp' && !ctx.batch && kind === 'read' ? takeVerifiedRead(grant, ctx.userId) : null;
+      const { data, error } = verified ? { data: { ...verified, limits: verified.limits as { max_amount_cents?: number } }, error: null } : await createServiceClient()
         .from('agent_grants')
         .select('*')
         .eq('id', grant.id)

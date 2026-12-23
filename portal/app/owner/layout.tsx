@@ -1,3 +1,4 @@
+import PortalVitals from '@/components/PortalVitals';
 import '@/app/glass-dashboard.css';
 import '@/app/glass-owner.css';
 import { requireOwnerPageScope } from '@/lib/owner/scope';
@@ -38,6 +39,6 @@ export default async function OwnerLayout({ children }: { children: ReactNode })
   const userName = typeof fullName === 'string' && fullName ? fullName : user.email ?? 'Owner';
   return <PortalShell role="owner" email={user.email ?? null} userName={userName}
     locationName={locationName} locations={locations} locationId={selectedLocation} paymentPausedCount={paymentPausedCount} enableGroupedNavigation={navigationEnabledForRole('owner')} calendarHub={calendarHubEnabled()}>
-    <div className="owner-responsive-content" style={{ color: 'var(--ui-text)' }}>{children}</div>
+    <div className="owner-responsive-content" style={{ color: 'var(--ui-text)' }}>{process.env.REPLIT_DEPLOYMENT==='1' && <PortalVitals/>}{children}</div>
   </PortalShell>;
 }

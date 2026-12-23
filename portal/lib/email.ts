@@ -164,7 +164,7 @@ export async function sendResendEmail(payload: {
   html: string;
   from: string;
   reply_to?: string;
-}, options?: { idempotencyKey?: string; signal?: AbortSignal }): Promise<{ ok: boolean; error?: string }> {
+}, options?: { idempotencyKey?: string; signal?: AbortSignal; privateLog?: boolean }): Promise<{ ok: boolean; error?: string }> {
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) return { ok: false, error: 'RESEND_API_KEY not configured' };
 
@@ -182,7 +182,7 @@ export async function sendResendEmail(payload: {
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     const msg = (body as { message?: string })?.message ?? `Resend API error ${res.status}`;
-    console.error(`[email] Resend send failed (${res.status}) to=${payload.to} subject="${payload.subject}": ${msg}`);
+    if (!options?.privateLog) console.error(`[email] Resend send failed (${res.status}) to=${payload.to} subject="${payload.subject}": ${msg}`);
     return { ok: false, error: msg };
   }
 

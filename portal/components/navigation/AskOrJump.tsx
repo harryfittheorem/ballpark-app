@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, CornerDownLeft, History, LayoutDashboard, LayoutGrid, MessageCircleQuestion, Search, Sparkles, X, Zap } from 'lucide-react';
 import { fuzzyScore, rankByQuery } from './commandSearch';
 import {readRecentPages,recordRecentPage} from './commandSearch';
-import { AssistantThread } from './AssistantThread';
+import dynamic from 'next/dynamic';
+const AssistantThread = dynamic(()=>import('./AssistantThread').then(m=>m.AssistantThread), {ssr:false,loading:()=> <p role="status">Loading…</p>});
 
 import { useAssistantTasks, type PaletteMode } from './useAssistantTasks';
 

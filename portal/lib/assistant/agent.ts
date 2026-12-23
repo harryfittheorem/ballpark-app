@@ -110,14 +110,12 @@ export function assistantConfigured() { return !!config().key; }
 
 const FINISH = {
   name: 'final_answer',
-  description: 'Give the final answer to the person. Always finish by calling this exactly once.',
+  description: 'Give the final answer to the person. Always finish by calling this exactly once, alone. Emit keys in order: notice (null for a normal answer, otherwise the structured notice with an empty answer), confident, answer, then optional links and needs.',
   input_schema: {
     type: 'object',
     properties: {
-      answer: { type: 'string', description: 'Short, plain-language answer. Use real figures from tools only, naming the location(s) and date range of every figure. Markdown bullets allowed.' },
-      links: { type: 'array', description: 'Up to 4 pages to open, using hrefs returned by tools.', items: { type: 'object', properties: { label: { type: 'string' }, href: { type: 'string' } }, required: ['label', 'href'] } },
       notice: {
-        type: 'object',
+        type: ['object','null'],
         description: 'Fill this in instead of explaining it in the answer when you cannot do what was asked: role_denied (no tool for it in this role), location_denied (a location outside this account), not_found (no such record), several_matches (more than one match; list each in choices), slot_taken (add the nearest open times a tool returned as choices). The portal writes the message.',
         properties: {
           kind: { type: 'string', enum: ['role_denied', 'location_denied', 'not_found', 'several_matches', 'slot_taken'] },
@@ -130,6 +128,8 @@ const FINISH = {
         required: ['kind'],
       },
       confident: { type: 'boolean', description: 'false if the tools and approved answers did not cover the question, or you had to guess. Use true when you are only asking for missing details.' },
+      answer: { type: 'string', description: 'Short, plain-language answer. Use real figures from tools only, naming the location(s) and date range of every figure. Markdown bullets allowed.' },
+      links: { type: 'array', description: 'Up to 4 pages to open, using hrefs returned by tools.', items: { type: 'object', properties: { label: { type: 'string' }, href: { type: 'string' } }, required: ['label', 'href'] } },
       needs: {
         type: 'array',
         description: 'Details you still need from the person before you can run a tool (e.g. player, plan, date, amount). Each becomes a form field they fill in; their answers come back as the next message, and you then run the tool. Leave empty when nothing is missing.',
@@ -193,17 +193,21 @@ export function systemPrompt(ctx: AssistantContext, knowledge: { question: strin
 type Block = { type: string; id?: string; name?: string; input?: unknown; text?: string };
 type Message = { role: 'user' | 'assistant'; content: string | unknown[] };
 
-async function callModel(system: string | unknown[], messages: Message[], tools: unknown[], options?:{signal?:AbortSignal;maxTokens?:number;timeoutMs?:number}): Promise<{ content: Block[]; stop_reason: string }> {
+async function callModel(system: string | unknown[], messages: Message[], tools: unknown[], options?:{signal?:AbortSignal;maxTokens?:number;timeoutMs?:number;preview?:(text:string)=>void}): Promise<{ content: Block[]; stop_reason: string }> {
   const { key, model, workspace } = config();
   if (!key) throw new AssistantUnavailableError('The assistant is not configured yet. Search and jump still work.');
   const response = await fetch(API, {
     method: 'POST', redirect: 'error', signal: options?.signal ? AbortSignal.any([AbortSignal.timeout(options?.timeoutMs ?? 45_000),options.signal]) : AbortSignal.timeout(options?.timeoutMs ?? 45_000),
     headers: { 'Content-Type': 'application/json', 'anthropic-version': '2023-06-01', 'x-api-key': key, ...(workspace ? { 'anthropic-workspace-id': workspace } : {}) },
-    body: JSON.stringify({ model, max_tokens: options?.maxTokens || 2000, system, messages, tools }),
+    body: JSON.stringify({ model, max_tokens: options?.maxTokens || 2000, system, messages, tools, ...(options?.preview ? {stream:true} : {}) }),
   });
   if (!response.ok) {
     console.error('[assistant] model request failed with status', response.status);
     throw new AssistantUnavailableError(response.status === 429 ? 'The assistant is busy. Try again in a minute.' : 'The assistant could not answer right now. Search and jump still work.');
+  }
+  if(options?.preview && response.headers?.get('content-type')?.includes('text/event-stream')){
+    const {readModelStream}=await import('./modelStream');
+    return readModelStream(response,options.preview);
   }
   return response.json();
 }
@@ -323,6 +327,7 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
   const cards: ConfirmationCard[] = [];
   const receipts: { href: string; text: string }[] = [];
   let unverifiedBooking = false;
+  let previewSafe = true;
   let denial = null as UserMessage | null;
   let down = false;
   type Final = { answer?: string; links?: { label: string; href: string }[]; notice?: ModelNotice; confident?: boolean; needs?: unknown };
@@ -333,7 +338,9 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
 
   try {
     for (let step = 0; step < MAX_STEPS && !final; step += 1) {
-      const reply = await callModel(system, messages, modelTools, { timeoutMs: 90_000 });
+      const preview = deps.notify && previewSafe && !actions.length && !cards.length && !denial
+        ? (answer:string)=>deps.notify?.({answer}) : undefined;
+      const reply = await callModel(system, messages, modelTools, { timeoutMs: 90_000, preview });
       messages.push({ role: 'assistant', content: reply.content });
       lastText = reply.content.filter(block => block.type === 'text').map(block => block.text ?? '').join('\n').trim() || lastText;
       const calls = reply.content.filter(block => block.type === 'tool_use');
@@ -358,6 +365,7 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
         }
         used.push(call.name!);
         const toolMeta = byName.get(call.name!);
+        if(toolMeta?.kind !== 'read') previewSafe=false;
         if (deps.readOnly && toolMeta?.kind !== 'read') {
           results.push({ type: 'tool_result', tool_use_id: call.id, is_error: true, content: 'Nothing can be changed in this request. Only answer.' });
           continue;
@@ -369,6 +377,7 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
         if (toolMeta) deps.notify?.({tool:toolMeta.title});
         // Same registry call, same reply text and error flag as /api/mcp tools/call.
         const result = agentCallReply(await callAgentTool(d, call.name!, call.input));
+        if(result.isError) previewSafe=false;
         const data = result.data as { status?: number; user_message?: UserMessage } | null;
         if (result.isError && data?.status === 403) denial = data.user_message ?? userMessage('role_denied', { role: ROLE_NAME[ctx.effectiveRole] });
         const waiting = waitingCard(result.data);
@@ -426,10 +435,6 @@ async function runAsk(d: DelegatedContext, question: string, history: AskTurn[],
   const bookingTurn = actions.some(action => action.tool === 'create_booking');
   const answer = [booked.join('\n') || (bookingTurn && notices.length ? '' : spoken), ...(booked.length || !spoken || bookingTurn ? notices.map(messageText) : [])].filter(Boolean).join('\n')
     || (cards.length ? 'Check the details below, then choose.' : actions.length ? 'I ran the steps listed below.' : 'I could not find an answer to that. Try asking it another way.');
-  // Raw model tokens can be replaced by denials, booking receipts or uncertainty.
-  // Send only reconciled text; never announce a change before durable completion.
-  if (!actions.length && !cards.length && !notices.length && !down && !denial && !unknown)
-    deps.notify?.({answer});
   const links = denial && !receipts.length ? [] : receipts.length
     ? receipts.map(({ href }, index) => ({ href, label: receipts.length > 1 ? `View booking ${index + 1}` : 'View booking' })).slice(0, 4)
     : unverifiedBooking ? linkFor(ctx, 'calendar')

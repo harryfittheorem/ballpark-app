@@ -40,3 +40,7 @@ Reverify uncommitted edits and test coverage after an unexpected workspace resta
 For synthetic portal benchmarks supply the same loopback Supabase settings at build and start, and include sibling shared sources in the disposable tree.
 
 **Why:** Next inlines public settings at build time. A build can compile but serve an error on login if only the start process has those settings. Check response status before trusting asset sizes.
+
+Test the production command with NODE_ENV omitted from the launcher.
+**Why:** The Next CLI supplies the production default, but a custom Node entry point does not inherit that CLI behavior. Explicitly setting it in every rehearsal can hide incorrect build selection and inactive monitoring.
+**How to apply:** Include a clean-environment startup and synthetic monitoring submission when changing the portal launcher.

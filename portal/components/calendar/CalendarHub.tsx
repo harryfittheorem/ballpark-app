@@ -39,7 +39,7 @@ type Sheet =
   | { mode: 'detail'; event: GridEvent };
 
 export function CalendarHub({
-  roleBase, tenantId, locationId, memberBookingPath, initialBookings, timeZone,
+  roleBase, tenantId, locationId, memberBookingPath, initialBookings, timeZone, instructors,
 }: {
   roleBase: '/owner' | '/admin';
   tenantId: string;
@@ -48,6 +48,7 @@ export function CalendarHub({
   initialBookings: ScheduleBooking[];
   /** The selected location's zone. Times are always shown on the gym's clock. */
   timeZone: string;
+  instructors?: ReturnType<typeof fetchCheckInInstructors>;
 }) {
   const pathname = usePathname();
   const search = useNavigationSearch();
@@ -86,12 +87,12 @@ export function CalendarHub({
     if (!locationId) { setLocationStaff([]); return; }
     if (!addressReady) return;
     let active = true;
-    fetchCheckInInstructors(locationId).then(rows => {
+    (instructors ?? fetchCheckInInstructors(locationId)).then(rows => {
       if (!active) return;
       setLocationStaff(rows.map(row => ({ id: row.id, name: [row.first_name, row.last_name].filter(Boolean).join(' ') })));
     }).catch(() => { if (active) setLocationStaff([]); });
     return () => { active = false; };
-  }, [locationId, addressReady]);
+  }, [locationId, addressReady, instructors]);
 
   useEffect(() => {
     if (restored.current) return;
@@ -142,7 +143,7 @@ export function CalendarHub({
     fetchScheduleRange(range.start.toISOString(), range.end.toISOString(), allMembers ? undefined : locationId || undefined).then(result => {
       if (!cancelled) setBookings(result.bookings);
     }).catch(() => {
-      if (!cancelled) setScheduleError('Appointments could not be loaded.');
+      if (!cancelled) setScheduleError('Appointments could not be loaded. No bookings changed. Refresh to retry.');
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
     // `search`: ask again if the address changes while a request is in flight.

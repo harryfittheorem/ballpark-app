@@ -195,7 +195,7 @@ async function delegatedPost(request: Request, token: string) {
   return runDelegated(session.store, async () => {
     let ctx: AssistantContext;
     try {
-      ctx = await assistantContextFromBearer(session.accessToken,grant);
+      ctx = await assistantContextFromBearer(session.accessToken,grant,undefined,session.client);
     } catch (error) {
       if(error instanceof AssistantAccessError){await forgetDelegatedSession(grant.id);return NextResponse.json({error:error.code,message:error.message},{status:error.status})}
       throw error;

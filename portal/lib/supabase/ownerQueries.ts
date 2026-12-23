@@ -459,7 +459,7 @@ async function directoryRows<T>(query:{range:(from:number,to:number)=>PromiseLik
   }
 }
 
-export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string, strict = false, directoryIndex = false): Promise<OwnerMember[]> {
+export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string, strict = false, directoryIndex = false, selectedIds?: string[]): Promise<OwnerMember[]> {
   const memberships = () => supabase
     .from('memberships')
     .select(`
@@ -485,7 +485,8 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
     .eq('tenant_id', tenantId)
     .order('started_at', { ascending: false }).order('id');
 
-  const query = memberships();
+  if (selectedIds?.length === 0) return [];
+  const query = selectedIds ? memberships().in('id',selectedIds) : memberships();
   const {data:rows,error} = directoryIndex ? await directoryRows(query) : await query;
   if (error || !rows) {
     if (strict) throw new Error('Member follow-up data is unavailable. Please retry.');
@@ -510,7 +511,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
     }
     return {data,error:null};
   }
-  const [memberReads, atRiskSignals] = await Promise.all([Promise.all([
+  const [memberReads, globalRisk] = await Promise.all([Promise.all([
     evidence(kidIds,ids=>supabase
       .from('bookings')
       .select('kid_id, scheduled_start')
@@ -542,7 +543,17 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       .select('kid_id, review_left')
       .eq('tenant_id', tenantId)
       .in('kid_id', ids).order('kid_id')),
-  ]), loadAtRiskSignals(supabase, tenantId)]);
+  ]), directoryIndex ? null : loadAtRiskSignals(supabase, tenantId)]);
+  // Directory evidence is fully paged for the selected plans. Avoid a second
+  // tenant-wide scan for the same completed sessions and failed payments.
+  const now = Date.now();
+  const atRiskSignals = globalRisk ?? {
+    error:false, failedMembershipIds:new Set<string>(),
+    recentSessionKids:new Set((memberReads[0].data ?? []).filter(b=>{
+      const time = Date.parse(b.scheduled_start);
+      return time <= now && time > now - (AT_RISK_NO_SESSION_DAYS+1)*86_400_000;
+    }).map(b=>b.kid_id)),
+  };
   if (strict && (memberReads.some(result => result.error) || atRiskSignals.error)) throw new Error('Member follow-up data is unavailable. Please retry.');
   const [{ data: bookings }, { data: payments }, { data: recentFailed }, { data: recentMeasurements }, { data: reviewData }] = memberReads;
 
@@ -932,7 +943,7 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
   const { data: orderFailures, error: ordersError } = await supabase
     .from('orders')
     .select(`
-      id, amount_paid_cents, created_at, failure_reason,
+      id, amount_paid_cents, created_at,
       kid_id,
       kids!inner(first_name, last_name),
       families!inner(parent_first_name, parent_last_name, parent_email),
@@ -944,13 +955,11 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
     .order('created_at', { ascending: false });
 
   if (membershipError) throw new Error('Unable to load failed payment history. Please retry.');
-  // ordersError is non-fatal — store orders table may not have payment_method/products columns yet
-  if (ordersError) console.warn('[getFailedPayments] orders query skipped:', ordersError.message);
+  if (ordersError) throw new Error('Store payment history could not be loaded. Nothing changed. Retry the request.');
   const orderRows: FailedPayment[] = (orderFailures ?? []).map((row) => {
     const kid = row.kids as unknown as { first_name: string; last_name: string | null };
     const fam = row.families as unknown as { parent_first_name: string; parent_last_name: string | null; parent_email?: string | null };
     const product = row.products as unknown as { name: string };
-    const rowWithReason = row as unknown as { failure_reason?: string | null };
     const failedDate = new Date(row.created_at);
     const nextAttempt = new Date(failedDate.getTime() + 3 * 86_400_000);
 
@@ -965,7 +974,7 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
       package: product.name,
       failedDate: `${months[failedDate.getMonth()]} ${failedDate.getDate()}`,
       failedAt: row.created_at,
-      reason: rowWithReason.failure_reason ?? 'Card declined',
+      reason: 'Card declined',
       attempts: 1,
       nextAttempt: `${months[nextAttempt.getMonth()]} ${nextAttempt.getDate()}`,
       source: 'store_order' as const,

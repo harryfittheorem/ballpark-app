@@ -69,10 +69,11 @@ export async function assistantContextFromBearer(
   token: string,
   grant?: ActiveGrant,
   selection?: string,
+  delegatedClient?: SupabaseClient,
 ): Promise<AssistantContext> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-  const client = createSupabaseClient(url, anon, {
+  const client = delegatedClient ?? createSupabaseClient(url, anon, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { headers: { Authorization: `Bearer ${token}` } },
   });

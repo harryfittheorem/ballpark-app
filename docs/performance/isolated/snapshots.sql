@@ -21,6 +21,12 @@ BEGIN PERFORM public.perf_seed_board(NEW.location_id); RETURN NEW; END $$;
 REVOKE ALL ON FUNCTION public.perf_location_board() FROM PUBLIC,anon,authenticated;
 DROP TRIGGER IF EXISTS perf_seed ON public.crm_locations;
 CREATE TRIGGER perf_seed AFTER INSERT ON public.crm_locations FOR EACH ROW EXECUTE FUNCTION public.perf_location_board();
+-- archive_apply used to call the mutating sales snapshot at the end of
+-- the command. Keep identical default creation (and uniqueness failures)
+-- on that write, not on subsequent reads.
+DROP TRIGGER IF EXISTS perf_seed_archive ON public.crm_sales_pipelines;
+CREATE TRIGGER perf_seed_archive AFTER UPDATE OF archived ON public.crm_sales_pipelines
+ FOR EACH ROW WHEN (NEW.archived AND NOT OLD.archived) EXECUTE FUNCTION public.perf_location_board();
 SELECT public.perf_seed_board(location_id) FROM public.crm_locations ORDER BY location_id;
 
 CREATE OR REPLACE FUNCTION public.crm_suite_snapshot(p_location uuid,p_filter jsonb DEFAULT '{}') RETURNS jsonb
@@ -44,7 +50,14 @@ BEGIN
    'enrollment_id',enrolled.id,
    'reconciliation',CASE WHEN t.kid_id IS NULL THEN 'No verified native athlete/enrollment link' ELSE 'Native identity linked; evidence required for lifecycle outcomes' END)
    ORDER BY t.created_at NULLS LAST,t.id),'[]') INTO opps FROM crm_threads t
-   LEFT JOIN (SELECT kid_id,(array_agg(id))[1] id FROM memberships WHERE tenant_id=l.tenant_id AND status='active' GROUP BY kid_id) enrolled USING(kid_id)
+   LEFT JOIN (
+    SELECT m.kid_id,CASE WHEN count(*)=1 THEN (array_agg(m.id))[1]
+      ELSE (SELECT id FROM memberships WHERE kid_id=m.kid_id AND tenant_id=l.tenant_id AND status='active' LIMIT 1)
+      END AS id
+    FROM memberships m WHERE m.tenant_id=l.tenant_id AND m.status='active'
+      AND m.kid_id IN (SELECT kid_id FROM crm_threads WHERE location_id=p_location)
+    GROUP BY m.kid_id
+   ) enrolled USING(kid_id)
    LEFT JOIN crm_suite_records r
    ON r.location_id=p_location AND r.kind='opportunity' AND r.external_key=t.id::text WHERE t.location_id=p_location;
   SELECT COALESCE(jsonb_agg(data||jsonb_build_object('id',id) ORDER BY created_at),'[]') INTO workflows

@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "start": "node scripts/start.cjs",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test:crm": "cd .. && node --test portal/tests/crm.test.cjs && node --test portal/tests/crm-pilot.test.cjs portal/tests/crm-context.test.cjs",

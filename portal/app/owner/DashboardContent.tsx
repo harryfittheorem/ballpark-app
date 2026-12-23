@@ -15,8 +15,7 @@ import { stripeStatusLabel, type StripeBanner } from '@/lib/stripeLocationBanner
 type Props = {
   kpis: OwnerKPIs;
   members: OwnerMember[];
-  revenueMonthly: RevenueMonth[];
-  packages: MembershipPackage[];
+  charts: Promise<[RevenueMonth[], MembershipPackage[]] | null>;
   locationName: string;
   tenantName: string;
   stripeBanner?: StripeBanner | null;
@@ -24,7 +23,7 @@ type Props = {
 
 // ── Component ──────────────────────────────────────────────────────────────
 
-export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMonthly: rawRevenue, packages: rawPackages, tenantName, stripeBanner }: Props) {
+export function DashboardContent({ kpis: rawKpis, members: rawMembers, charts, tenantName, stripeBanner }: Props) {
   const router = useRouter();
   const [stripeBannerDismissed, setStripeBannerDismissed] = React.useState(false);
   const [toast, setToast] = React.useState<string | null>(null);
@@ -35,8 +34,7 @@ export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMo
 
   const kpis = rawKpis;
   const members = rawMembers;
-  const revenueMonthly = rawRevenue;
-  const packages = rawPackages;
+
 
   // Same rule as kpis.atRiskCount and the retention follow-up list.
   const atRisk    = members.filter(m => m.atRisk === true);
@@ -141,11 +139,21 @@ export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMo
             href="/owner/cancellations?preset=mtd" />
         </div>
 
-        <RevenueHistory revenueMonthly={revenueMonthly} totalMrr={totalMrr} />
-        <RevenueByProgram packages={packages} totalMrr={totalMrr} />
+        <React.Suspense fallback={<div className="gx-card gx-panel" role="status">Loading revenue history…</div>}>
+          <RevenuePanels charts={charts} totalMrr={totalMrr} />
+        </React.Suspense>
       </div>
     </div>
     <FlashToast message={toast} tone="success" onDismiss={() => setToast(null)} />
     </>
   );
+}
+
+function RevenuePanels({charts,totalMrr}: Pick<Props,'charts'> & {totalMrr:number}) {
+  const data = React.use(charts);
+  if (!data) return <p role="alert">Revenue panels could not load. Nothing changed. Refresh the page to retry.</p>;
+  return <>
+    <RevenueHistory revenueMonthly={data[0]} totalMrr={totalMrr} />
+    <RevenueByProgram packages={data[1]} totalMrr={totalMrr} />
+  </>;
 }

@@ -42,7 +42,7 @@ function memoryStore(): DelegatedCookieStore {
   };
 }
 
-interface Minted { accessToken: string; refreshToken: string; mintedAt: number; expiresAt: number; userId: string }
+interface Minted { client?: ReturnType<typeof createSupabaseClient>; accessToken: string; refreshToken: string; mintedAt: number; expiresAt: number; userId: string }
 
 /**
  * Minted sessions are reused for at most 30 seconds. A role, tenant or
@@ -187,7 +187,7 @@ async function initialize(entry: Minted): Promise<DelegatedCookieStore | null> {
 }
 
 /** A cookie store holding a fresh delegated session for this grant. */
-export async function delegatedStoreFor(grantId: string, userId: string): Promise<{ store: DelegatedCookieStore; accessToken: string }> {
+export async function delegatedStoreFor(grantId: string, userId: string): Promise<{ store: DelegatedCookieStore; accessToken: string; client: ReturnType<typeof createSupabaseClient> }> {
   let entry = await currentSession(grantId, userId);
   let store = await storeFor(entry);
   if (!store) {
@@ -200,5 +200,11 @@ export async function delegatedStoreFor(grantId: string, userId: string): Promis
     if (minted.get(grantId)?.accessToken === entry.accessToken) minted.delete(grantId);
     throw new DelegationError(503, 'Could not start a delegated session right now.');
   }
-  return { store, accessToken: entry.accessToken };
+  // Only the immutable bearer transport is shared. Scope, verified user,
+  // grant, cookies and every live access check remain per invocation.
+  const client = entry.client ??= createSupabaseClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { headers: { Authorization: `Bearer ${entry.accessToken}` } },
+  });
+  return { store, accessToken: entry.accessToken, client };
 }

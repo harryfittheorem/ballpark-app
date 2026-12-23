@@ -18,11 +18,15 @@ async function OwnerDashboardPage() {
   const { tenantId } = await requireOwnerContext();
   const supabase = createServiceClient();
 
-  const [members, kpis, revenueMonthly, packages, tenantName, locationsStripe, cookieStore] = await Promise.all([
-    getOwnerMembers(supabase, tenantId, true),
-    getOwnerKPIs(supabase, tenantId, true),
+  // Start under the same verified owner scope. Slow secondary charts must
+  // not hold up KPIs, billing alerts or the member attention queue.
+  const charts = Promise.all([
     getMonthlyRevenue(supabase, tenantId, true),
     getMembershipPackages(supabase, tenantId, true),
+  ]).catch(() => null);
+  const [members, kpis, tenantName, locationsStripe, cookieStore] = await Promise.all([
+    getOwnerMembers(supabase, tenantId, true),
+    getOwnerKPIs(supabase, tenantId, true),
     getRequestTenantName(tenantId),
     getLocationsStripeStatus(supabase, tenantId),
     cookies(),
@@ -36,8 +40,7 @@ async function OwnerDashboardPage() {
     <DashboardContent
       kpis={kpis}
       members={members}
-      revenueMonthly={revenueMonthly}
-      packages={packages}
+      charts={charts}
       locationName={tenantName}
       tenantName={tenantName}
       stripeBanner={stripeBanner}

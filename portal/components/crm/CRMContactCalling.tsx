@@ -179,7 +179,7 @@ export function CRMCallingProvider({ actorId, locationId, locationName, preview,
     if (blocked && Date.now() < blocked.until) {
       throw new Error(blocked.message);
     }
-    const response = await fetch(queryFor(requestScope, threadId), { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
+    const response = await fetch(queryFor(requestScope, threadId), { signal: AbortSignal.timeout(8000), credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
     const payload = await response.json() as { error?: string; calling?: CallingSnapshot };
     if (response.status === 503) {
       callingUnavailableUntil.set(stampKey, {

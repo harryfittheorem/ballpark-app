@@ -29,7 +29,8 @@ import {
   formatUsd,
   type ProductCategory,
 } from '@/lib/pos/calculations';
-import { PosStripeCardForm } from '@/components/pos/PosStripeCardForm';
+import dynamic from 'next/dynamic';
+const PosStripeCardForm = dynamic(()=>import('@/components/pos/PosStripeCardForm').then(m=>m.PosStripeCardForm), {ssr:false,loading:()=> <p role="status">Loading…</p>});
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 

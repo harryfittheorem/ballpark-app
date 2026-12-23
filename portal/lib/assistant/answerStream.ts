@@ -3,7 +3,8 @@ export type Notify = (event:Progress)=>void;
 
 // Open only after the history/version check. Disconnecting cannot cancel a
 // committed turn or trigger a replay. The last frame has the original response.
-export function answerStream(run:(notify:Notify)=>Promise<Response>) {
+export function answerStream(run:(notify:Notify)=>Promise<Response>, started=performance.now()) {
+  let firstTextMs:number|null=null;
   let closed=false;
   const encoder = new TextEncoder();
   const body = new ReadableStream({
@@ -14,8 +15,16 @@ export function answerStream(run:(notify:Notify)=>Promise<Response>) {
       };
       try {
         emit({accepted:true});
-        const result = await run(emit);
-        emit({status:result.status, data:await result.json()});
+        const result = await run(event=>{
+          if('answer' in event && firstTextMs===null) firstTextMs=Math.round(performance.now()-started);
+          emit(event);
+        });
+        const data=await result.json();
+        const turn=data?.turns?.at?.(-1)?.result ?? data;
+        const answered=result.ok && turn?.confident===true && !!turn?.answer && !turn?.notices?.length && !turn?.confirmations?.length && !turn?.needs?.length;
+        emit({status:result.status, data});
+        if(typeof window==='undefined' && process.env.NODE_ENV==='production')
+          console.info(JSON.stringify({event:'portal_answer',answered,firstTextMs,totalMs:Math.round(performance.now()-started),disconnected:closed}));
       } finally { if(!closed) controller.close(); }
     },
   });

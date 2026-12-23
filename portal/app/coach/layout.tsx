@@ -1,3 +1,4 @@
+import PortalVitals from '@/components/PortalVitals';
 import { redirect } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readAppRole, isStaffPreset } from "@/lib/auth";
@@ -9,11 +10,10 @@ type StaffAccessConfig = { instructor?: string[]; staff?: string[] } | null;
 /** Owner's staff access config, used for nav visibility overrides. Non-fatal. */
 async function loadStaffAccessConfig(supabase: SupabaseClient, userId: string): Promise<StaffAccessConfig> {
   try {
-    const coachRow = await supabase.from('coaches').select('tenant_id').eq('user_id', userId).maybeSingle();
-    if (coachRow.data?.tenant_id) {
-      const tenantRow = await supabase.from('tenants').select('staff_access_config').eq('id', coachRow.data.tenant_id).maybeSingle();
-      if (tenantRow.data?.staff_access_config) return tenantRow.data.staff_access_config as StaffAccessConfig;
-    }
+    const coachRow = await supabase.from('coaches').select('tenants(staff_access_config)').eq('user_id', userId).maybeSingle();
+    const joined = coachRow.data?.tenants;
+    const tenant = Array.isArray(joined) ? joined[0] : joined;
+    if (tenant?.staff_access_config) return tenant.staff_access_config as StaffAccessConfig;
   } catch { /* non-fatal */ }
   return null;
 }
@@ -43,7 +43,7 @@ export default async function CoachLayout({
 
   return (
     <PortalShell role="coach" email={user.email ?? null} isStaff={isStaff} staffAccessConfig={staffAccessConfig}>
-      <div className="mx-auto max-w-5xl px-6 py-8">{children}</div>
+      <div className="mx-auto max-w-5xl px-6 py-8">{process.env.REPLIT_DEPLOYMENT==='1' && <PortalVitals/>}{children}</div>
     </PortalShell>
   );
 }

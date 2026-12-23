@@ -354,6 +354,7 @@ Row-level policies are still tenant-wide for owners. These paths read the databa
 - `app/api/hq/royalties/statements/[id]/adjustments/route.ts`
 - `app/api/hq/royalties/statements/route.ts`
 - `app/api/hq/settings/route.ts`
+- `app/api/hq/timings/route.ts` — verified HQ cookie and live superadmin only; delegated and owner requests rejected.
 - `app/api/hq/team/route.ts`
 - `app/hq/agents/location/page.tsx`
 - `app/hq/agents/member/page.tsx`
@@ -453,3 +454,4 @@ Row-level policies are still tenant-wide for owners. These paths read the databa
 - `app/api/owner/voice-transcribe/route.ts`
 
 `app/coach/check-in/page.tsx` re-exports the wrapped check-in page.
+- `app/api/performance/vitals/route.ts` — signed-in browser metrics only, recent live staff access required, no location or record reads. Delegated requests rejected.

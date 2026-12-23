@@ -1,3 +1,4 @@
+import PortalVitals from '@/components/PortalVitals';
 import '@/app/glass-dashboard.css';
 import '@/app/glass-owner.css';
 import { requireOwnerPageScope } from '@/lib/owner/scope';
@@ -41,7 +42,7 @@ export default async function AdminLayout({
 
   return (
     <PortalShell role={role === "owner" ? "owner" : "admin"} email={user.email ?? null} locations={locations} locationId={selectedLocation} enableGroupedNavigation={navigationEnabledForRole(role)} calendarHub={calendarHubEnabled()}>
-      <div className="mx-auto max-w-5xl px-6 py-8">{children}</div>
+      <div className="mx-auto max-w-5xl px-6 py-8">{process.env.REPLIT_DEPLOYMENT==='1' && <PortalVitals/>}{children}</div>
     </PortalShell>
   );
 }

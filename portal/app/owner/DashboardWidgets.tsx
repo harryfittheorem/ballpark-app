@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/navigation/IntentLink';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, ArrowRight, ArrowUpRight, ChevronRight, CreditCard, ScanLine } from 'lucide-react';
 import { PlayerLink } from '@/components/owner/PlayerLink';

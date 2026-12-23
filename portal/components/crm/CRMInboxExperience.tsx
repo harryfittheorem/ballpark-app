@@ -25,7 +25,7 @@ type Message = { id: string; thread_id: string; purpose: string; body: string; s
 type Pilot = { configured: boolean; active: boolean; paused: boolean; operator_id: string; approved_numbers?: string[] };
 type Props = {
   state: CRMState; actorId: string; selectedId: string; canManage: boolean; preview: boolean; busy: boolean;
-  active?: boolean; navigationTarget?: { threadId: string; token: number };
+  botsEnabled?: boolean; active?: boolean; navigationTarget?: { threadId: string; token: number };
   grantedLocations?: { id: string; name: string }[];
   smsDraft: string; noteDraft: string; onDraft: (kind: "sms" | "note", text: string) => void;
   onSelect: (id: string) => void; onCommand: (kind: string, options?: Partial<CRMCommand>) => Promise<boolean>;
@@ -713,7 +713,7 @@ export default function CRMInboxExperience(props: Props) {
                 <span>{thread.hold === "STOP" ? "Messaging blocked for this contact" : "Unchecked — SMS & email allowed"}</span>
               </div>
             </label>
-            {!preview && thread.contact_kind !== "staff_test" ? (
+            {!preview && props.botsEnabled && props.active !== false && thread.contact_kind !== "staff_test" ? (
               <AiBotContactControl threadId={thread.id} dnd={thread.hold === "STOP"} timezone={location.timezone} disabled={disabled} />
             ) : null}
           </div>

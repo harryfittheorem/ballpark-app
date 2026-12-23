@@ -1,7 +1,9 @@
 import {createServiceClient} from '@/lib/supabase/serviceClient';
 import {getOwnerMembers} from '@/lib/supabase/ownerQueries';
 import {directoryPauses} from './directoryPauses';
-import {computeMemberDirectoryCounts, filterMemberGroups, findPossibleDuplicateMembers, groupMembersByAthlete, sortMemberGroups, type MemberStatusFilter, type MemberSortKey, type MemberSortDir} from '@/lib/memberDirectoryUtils';
+import {activeOwnerScope} from './scopeStore';
+import {execution} from '@/lib/agent/requestScope';
+import {type MemberDirectoryCounts, type MemberStatusFilter, type MemberSortKey, type MemberSortDir} from '@/lib/memberDirectoryUtils';
 
 export type Options = {
   page?: number; pageSize?: number; searchQuery?: string; programFilter?: string;
@@ -10,14 +12,30 @@ export type Options = {
 };
 export async function memberPage(tenantId:string, options:Options) {
   const db = createServiceClient();
-  // Risk, card expiry and engagement affect both global counts and ordering.
-  const index = await getOwnerMembers(db,tenantId,true,true);
-  const {searchQuery='',programFilter='all',statusFilter='all',sortKey='name',sortDir='asc'} = options;
-  const groups = groupMembersByAthlete(index).sort((a,b)=>a.kidId.localeCompare(b.kidId));
-  const sorted = sortMemberGroups(filterMemberGroups(groups,{searchQuery,programFilter,statusFilter}),sortKey,sortDir);
-  const size = options.pageSize === 50 || options.pageSize === 20 ? options.pageSize : 10;
-  const page = Math.max(1,Math.min(Math.ceil(sorted.length/size),Math.floor(Number(options.page))||1));
-  const members = (options.exportAll === true ? sorted : sorted.slice((page-1)*size,page*size)).flatMap(g=>g.plans);
+  // RPC POSTs bypass PostgREST URL scoping. Never read authority from options.
+  const owner = activeOwnerScope();
+  const delegated = execution.getStore()?.ctx;
+  if ((owner && owner.tenantId !== tenantId) || (delegated && delegated.tenantId !== tenantId)) throw Error('Invalid directory scope');
+  const locations = delegated ? delegated.effectiveLocationIds.filter(id => !owner || owner.ids.includes(id)) : owner?.ids ?? null;
+  const {searchQuery, programFilter, statusFilter, sortKey, sortDir, candidate} = options;
+  const {data,error} = await db.rpc('owner_member_window', {
+    p_tenant:tenantId, p_locations:locations, p_now:new Date().toISOString(),
+    p_options:{searchQuery,programFilter,statusFilter,sortKey,sortDir,candidate,
+      page:Math.min(2147483647,Math.max(1,Math.floor(Number(options.page))||1)),
+      pageSize:[20,50].includes(Number(options.pageSize)) ? Number(options.pageSize) : 10,
+      exportAll:options.exportAll === true},
+  });
+  if(error || !data) throw Error('Member page unavailable');
+  const window = data as {ids:string[][];duplicates:string[];total:number;counts:MemberDirectoryCounts;programs:string[]};
+  const ids = window.ids.flat();
+  const selected = [...new Set([...ids,...window.duplicates])];
+  const index = new Map<string,Awaited<ReturnType<typeof getOwnerMembers>>[number]>();
+  for(let i=0;i<selected.length;i+=60){
+    const plans = await getOwnerMembers(db,tenantId,true,true,selected.slice(i,i+60));
+    for(const plan of plans) index.set(plan.id,plan);
+  }
+  if(selected.some(id=>!index.has(id))) throw Error('Member page changed. Please retry.');
+  const members=ids.map(id=>index.get(id)!);
   const [pauses] = await Promise.all([
     options.exportAll ? null : directoryPauses(db,tenantId,members).catch(()=>null),
     (async () => {
@@ -35,7 +53,6 @@ export async function memberPage(tenantId:string, options:Options) {
       }
     })(),
   ]);
-  return {members, pauses, total:sorted.length, counts:computeMemberDirectoryCounts(index),
-    programs:[...new Set(index.map(m=>m.program).filter(Boolean))].sort(),
-    duplicates:options.candidate ? findPossibleDuplicateMembers(index,options.candidate).slice(0,3) : []};
+  return {members, pauses, total:window.total, counts:window.counts, programs:window.programs,
+    duplicates:window.duplicates.map(id=>index.get(id)!)};
 }

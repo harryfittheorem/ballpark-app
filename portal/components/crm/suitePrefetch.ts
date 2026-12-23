@@ -21,7 +21,7 @@ const suiteEntries = new Map<string, { at: number; result: Promise<SuiteResult>;
 const jsonCache = new Map<string, CacheEntry<unknown>>();
 
 function requestSuite(url: string): Promise<SuiteResult> {
-  return fetch(url, { credentials: "include", headers: { Accept: "application/json" } })
+  return fetch(url, { signal: AbortSignal.timeout(8000), credentials: "include", headers: { Accept: "application/json" } })
     .then(async (response) => ({ ok: response.ok, status: response.status, payload: await response.json().catch(() => null) }));
 }
 

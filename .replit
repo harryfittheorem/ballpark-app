@@ -55,6 +55,10 @@ localPort = 5100
 externalPort = 6000
 
 [[ports]]
+localPort = 5193
+externalPort = 8008
+
+[[ports]]
 localPort = 8080
 externalPort = 8080
 
@@ -110,6 +114,7 @@ CRM_GOOGLE_PROJECT_NUMBER = "72203888911"
 NEXT_PUBLIC_PORTAL_URL = "https://ih.fittcoaching.ai"
 EXPO_PUBLIC_PORTAL_URL = "https://ih.fittcoaching.ai"
 CRM_PUBLIC_ORIGIN = "https://ih.fittcoaching.ai"
+PORTAL_ALERT_EMAIL = "harry@fittheorem.com"
 
 [userenv.development]
 EXPO_PUBLIC_PORTAL_URL = "https://ih.fittcoaching.ai"

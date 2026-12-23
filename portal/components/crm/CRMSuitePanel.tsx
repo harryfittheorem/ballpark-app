@@ -175,7 +175,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
         response = result;
         payload = (result.payload ?? {}) as ApiPayload;
       } else {
-        const live = await fetch(url, { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
+        const live = await fetch(url, { signal: AbortSignal.timeout(8000), credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
         response = live;
         payload = await live.json() as ApiPayload;
       }

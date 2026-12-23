@@ -19,17 +19,38 @@ export async function benchmark({read,ask,plano,frisco,questions}) {
   for(const question of questions){
     const start=performance.now();let first=null;
     const answer=await ask(question,{readOnly:true,onText:text=>{if(text.trim()) first??=performance.now()-start}});
-    if(!answer?.answer?.trim()||answer.actions?.length||answer.confirmations?.length) throw Error('Not an answered read-only turn');
+    if(!answer?.answer?.trim()||answer.confident!==true||answer.notices?.length||answer.needs?.length||answer.actions?.length||answer.confirmations?.length) throw Error('Not an answered read-only turn');
     const ms=performance.now()-start;
-    answers.push({ms,first:first??ms});
+    answers.push({ms,first});
   }
   const times=answers.map(s=>s.ms).sort((a,b)=>a-b);
-  return {tools,answers,median:median(times),p95:times[28],first:median(answers.map(s=>s.first))};
+  // No preview is not a first-text measurement. Keep it missing, not equal
+  // to the entire request duration. Report coverage alongside percentiles.
+  const previews=answers.map(s=>s.first).filter(Number.isFinite).sort((a,b)=>a-b);
+  const durations=tools.flatMap(t=>t.samples.map(s=>s.ms)).sort((a,b)=>a-b);
+  const p95=a=>a[Math.ceil(.95*a.length)-1]??null;
+  return {tools,reads:{n:durations.length,median:median(durations),p95:p95(durations),max:durations.at(-1)},
+    answers,median:median(times),p95:p95(times),first:previews.length?median(previews):null,
+    firstP95:p95(previews),previewCount:previews.length};
 }
 
 // Install at document start in a signed-in QA browser. The harness must pass
 // a page-specific readiness assertion, not a skeleton or network response.
-export function browserSample(isReady) {
+export function navigationTiming(nav, {location='unspecified', temperature='unknown'}={}) {
+  const dns = nav.domainLookupEnd - nav.domainLookupStart;
+  const tls = nav.secureConnectionStart > 0 ? nav.connectEnd - nav.secureConnectionStart : 0;
+  const connection = nav.connectEnd - nav.connectStart - tls;
+  // Never attribute a redirect chain, service worker or cached response to one origin.
+  const totals = nav.serverTiming?.filter(m=>m.name==='total') ?? [];
+  const origin = !nav.redirectCount && !nav.workerStart && nav.transferSize > 0 && totals.length===1
+    ? totals[0].duration : null;
+  const residual = origin===null ? null : nav.responseStart - nav.requestStart - origin;
+  return {location,temperature,browserTtfb:nav.responseStart,dns,connection,tls,
+    beforeRequestOther:nav.requestStart-dns-connection-tls,originHeaders:origin,
+    estimatedNetworkProxy:residual, browserResponseEnd:nav.responseEnd || null};
+}
+
+export function browserSample(isReady, measurement) {
   let ready=null, lcp=null,cls=0,interaction=null;
   const observers=[];
   const collect=(type,fn)=>{
@@ -46,7 +67,7 @@ export function browserSample(isReady) {
     observers.forEach(o=>o.disconnect());cancelAnimationFrame(raf);
     const nav=performance.getEntriesByType('navigation')[0];
     const resources=performance.getEntriesByType('resource');
-    return {ttfb:nav.responseStart,ready,lcp,layoutShiftSum:cls,longestInteraction:interaction,
+    return {timing:navigationTiming(nav,measurement),ttfb:nav.responseStart,ready,lcp,layoutShiftSum:cls,longestInteraction:interaction,
       bytes:resources.reduce((a,r)=>a+r.transferSize,nav.transferSize),rsc:resources.filter(r=>new URL(r.name).searchParams.has('_rsc')).length,
       oversized:resources.filter(r=>r.decodedBodySize>200000).map(r=>({type:r.initiatorType,bytes:r.decodedBodySize})),
       errors:resources.filter(r=>r.responseStatus>=400).length};

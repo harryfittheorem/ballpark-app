@@ -95,6 +95,7 @@ async function mobile(request: Request, ctx: AssistantContext, question: string,
 }
 
 export async function POST(request: Request) {
+  const started=performance.now();
   let fields: LogFields = {};
   try {
     const ctx = await requestContext(request);
@@ -143,7 +144,7 @@ export async function POST(request: Request) {
         return saved.status ? taskError(saved.status, fields) : json(saved);
       };
       if (request.headers.get('accept') === 'application/x-ndjson')
-        return answerStream(notify => finish(notify).catch(error=>broken(error,fields)));
+        return answerStream(notify => finish(notify).catch(error=>broken(error,fields)),started);
       return await finish();
     }
     if (thread || scope !== temporaryScope(ctx)) return taskError(503, fields);
@@ -151,7 +152,10 @@ export async function POST(request: Request) {
     const previous: AskTurn[] = Array.isArray(body.history)
       ? body.history.filter((turn): turn is AskTurn => !!turn && typeof turn.question === 'string' && typeof turn.answer === 'string').slice(-24)
       : [];
-    return json(await askAssistant(ctx, question, previous, publicOrigin(request), { request: id }));
+    const finishTemporary=async(notify?:Notify)=>json(await askAssistant(ctx, question, previous, publicOrigin(request), { request:id,notify }));
+    if (request.headers.get('accept') === 'application/x-ndjson')
+      return answerStream(notify=>finishTemporary(notify).catch(error=>error instanceof AssistantUnavailableError ? taskError(503,fields) : broken(error,fields)),started);
+    return await finishTemporary();
   } catch (error) {
     if (error instanceof AssistantUnavailableError) return taskError(503, fields);
     return broken(error, fields);
