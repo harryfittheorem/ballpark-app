@@ -4,7 +4,7 @@ import { PauseSummary } from '../PauseSummary';
 import { RiskSummary } from '../RiskSummary';
 import { currentPause, pauseHistory } from '@/lib/owner/pauseDetails';
 import { getRiskDetails } from '@/lib/owner/riskDetails';
-import { deriveMemberStatus, formatLastSessionLabel } from '@/lib/memberDirectoryUtils';
+import { deriveMemberStatus, formatLastSessionLabel, isCardAlreadyExpired } from '@/lib/memberDirectoryUtils';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { OButton, PageHeader, SectionHeader, OCard, Chip, MiniLineChart, OTable, OOverlay } from '@/components/owner/ui';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import type { MemberDetail, BookingFormOptions, OwnerMember, MemberMessageRecord, MemberSibling } from '@/lib/supabase/ownerQueries';
 import type { DemoMemberDetail } from './demoMemberDetails';
@@ -42,6 +43,12 @@ import {
   parseDollarInputToCents,
   toLocalIsoDate,
 } from '@/lib/owner/membershipLifecycle';
+
+// Stripe downloads only when staff open the card dialog.
+const MemberCardForm = dynamic(() => import('./MemberCardForm'), {
+  ssr: false,
+  loading: () => <div role="status" style={{ fontSize: 13, color: brand.textMuted }}>Loading…</div>,
+});
 
 type Props = {
   member: MemberDetail | DemoMemberDetail;
@@ -3517,6 +3524,10 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
   const [msgTab, setMsgTab] = useState<'Email' | 'SMS'>('Email');
   const [timelineFilter, setTimelineFilter] = useState<'all' | 'booking' | 'payment' | 'membership' | 'crm'>('all');
   const [timelineLimit, setTimelineLimit] = useState(DEFAULT_TIMELINE_LIMIT);
+  const [cardDialogOpen, setCardDialogOpen] = useState(false);
+  const [cardSaved, setCardSaved] = useState(false);
+  const cardSaving = useRef(false);
+  const closeCardDialog = () => { if (!cardSaving.current) setCardDialogOpen(false); };
 
   useEffect(() => {
     setM(initialMember);
@@ -3682,6 +3693,17 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
       )}
       {activeModal === 'book' && (
         <BookSessionModal member={m} onClose={() => setActiveModal(null)} />
+      )}
+      {cardDialogOpen && !isDemo(m) && (
+        <ModalShell title={m.cardLast4 ? 'Update card' : 'Add card'} onClose={closeCardDialog}>
+          <MemberCardForm
+            membershipId={m.id}
+            hasCard={Boolean(m.cardLast4)}
+            onBusy={(busy) => { cardSaving.current = busy; }}
+            onClose={closeCardDialog}
+            onSaved={() => { setCardDialogOpen(false); setCardSaved(true); router.refresh(); }}
+          />
+        </ModalShell>
       )}
 
       <div className="member-detail-layout">
@@ -4488,6 +4510,9 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                     { label: isFutureEft ? 'First charge' : 'Next charge', value: m.nextCharge, highlightGold: isFutureEft, isDanger: false },
                     ...(!demo && billingEndSummary ? [{ label: 'Membership ends', value: billingEndSummary.label, highlightGold: false, isDanger: billingEndSummary.isExpired }] : []),
                     { label: 'Method', value: cardLabel, highlightGold: false, isDanger: false },
+                    ...(!demo && (m as MemberDetail).cardLast4 && (m as MemberDetail).cardExpMonth && (m as MemberDetail).cardExpYear
+                      ? [{ label: 'Card expires', value: `${String((m as MemberDetail).cardExpMonth).padStart(2, '0')}/${(m as MemberDetail).cardExpYear}`, highlightGold: false, isDanger: isCardAlreadyExpired((m as MemberDetail).cardExpMonth, (m as MemberDetail).cardExpYear) }]
+                      : []),
                     { label: 'Auto-pay', value: m.planType === 'eft' ? 'ON' : '—', highlightGold: false, isDanger: false },
                   ];
                   return rows;
@@ -4506,6 +4531,18 @@ export function MemberDetailContent({ member: initialMember, waiverStatus, waive
                 ))}
               </div>
 
+              {!demo && (
+                <div style={{ marginTop: 10 }}>
+                  <OButton variant="secondary" size="sm" icon={CreditCard} onClick={() => { setCardSaved(false); setCardDialogOpen(true); }}>
+                    {(m as MemberDetail).cardLast4 ? 'Update card' : 'Add card'}
+                  </OButton>
+                  {cardSaved && (
+                    <div role="status" style={{ marginTop: 6, fontSize: 12, color: brand.success, fontWeight: 600 }}>
+                      Card saved for the whole family. Nothing was charged.
+                    </div>
+                  )}
+                </div>
+              )}
               {m.recentPayments.length > 0 && (
                 <div style={{ marginTop: 14 }}>
                   <div style={{ fontSize: 12, color: brand.textMuted, fontWeight: 700, letterSpacing: 1, marginBottom: 8 }}>RECENT PAYMENTS</div>

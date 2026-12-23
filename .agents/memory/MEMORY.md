@@ -60,3 +60,4 @@
 - [Bookings write rules](bookings-write-rules.md) — signed-in users cannot UPDATE bookings directly; preview-mode tests hide live failures.
 - [Live acceptance runs](live-acceptance-runs.md) — test accounts, email sink, Frisco-only cards; booking tests leave rows; signed-in refunds stay locked.
 - [Team token role limits](team-token-role-limits.md) — shared tokens run in the issuing superadmin’s session; new handlers must check the token role, not trust RLS.
+- [Replacing saved cards](replacing-saved-cards.md) — subscription-level cards override customer default; platform vs connected; dev double-open idempotency 409.

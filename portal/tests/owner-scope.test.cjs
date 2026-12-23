@@ -142,6 +142,17 @@ test('writes refuse a sibling, another tenant, a location-less or a missing reco
   }
 });
 
+test('the member card route refuses another location’s membership before touching Stripe', async () => {
+  signIn([A]);
+  const route = require('../app/api/owner/memberships/[id]/card/route.ts');
+  const context = { params: Promise.resolve({ id: rowIds[B] }) };
+  for (const [method, body] of [['POST'], ['PUT', { setup_intent_id: 'seti_1' }]]) {
+    const res = await route[method](new Request('https://club.example/api/owner/memberships/x/card', { method, body: body && JSON.stringify(body) }), context);
+    assert.equal(res.status, 403, method);
+    assert.equal((await res.json()).code, 'location_scope_denied');
+  }
+});
+
 test('records named in the address, the query or a contact id are checked too', async () => {
   signIn([A]);
   const { run, effects } = handler({ ids: { id: 'membership' } });
