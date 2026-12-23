@@ -142,10 +142,15 @@ async function serviceClient() {
   return (await import("../supabase/serviceClient")).createServiceClient();
 }
 
-function isReleaseMissingError(code?: string, message?: string): boolean {
+// Only treat an error as "release not installed" when the missing object is one of the bulk
+// messaging functions/tables themselves. Errors raised from inside an installed function
+// (for example "operator does not exist: text = uuid") are real bugs and must be shown as-is.
+export function isReleaseMissingError(code?: string, message?: string): boolean {
+  const text = message || "";
+  if (!/crm_bulk_/i.test(text)) return false;
   return (
     ["PGRST202", "42P01", "42883"].includes(code || "") ||
-    /does not exist|could not find the function/i.test(message || "")
+    /does not exist|could not find the function/i.test(text)
   );
 }
 
