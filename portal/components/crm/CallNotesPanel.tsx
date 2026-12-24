@@ -62,21 +62,27 @@ export function CallNotesPanel({ contactId, locationId }: { contactId: string; l
   const [noteForm, setNoteForm] = useState<{ type: NoteType; outcome: Outcome; body: string }>({ type: 'call', outcome: null, body: '' });
   const [taskForm, setTaskForm] = useState<{ title: string; dueDate: string }>({ title: '', dueDate: '' });
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async (tid: string) => {
     const [notesRes, actionsRes] = await Promise.all([
       supabase.from('crm_lead_notes').select('*').eq('tenant_id', tid).eq('contact_id', contactId).order('created_at', { ascending: false }),
       supabase.from('crm_action_items').select('*').eq('tenant_id', tid).eq('contact_id', contactId).order('completed').order('due_date', { ascending: true, nullsFirst: false }),
     ]);
+    if (notesRes.error || actionsRes.error) setError('Call notes and tasks could not be loaded. Check that your account has access to this location, then try again.');
+    else setError(null);
     setNotes((notesRes.data ?? []) as CallNote[]);
     setActions((actionsRes.data ?? []) as ActionItem[]);
     setLoading(false);
   }, [supabase, contactId]);
 
   useEffect(() => {
-    supabase.from('locations').select('tenant_id').eq('id', locationId).single().then(({ data }) => {
+    supabase.from('locations').select('tenant_id').eq('id', locationId).single().then(({ data, error: lookupError }) => {
       if (data?.tenant_id) { setTenantId(data.tenant_id); void load(data.tenant_id); }
-      else setLoading(false);
+      else {
+        if (lookupError) setError('Call notes and tasks could not be loaded. Check that your account has access to this location, then try again.');
+        setLoading(false);
+      }
     });
   }, [supabase, locationId, load]);
 
@@ -84,14 +90,15 @@ export function CallNotesPanel({ contactId, locationId }: { contactId: string; l
     if (!tenantId || !noteForm.body.trim()) return;
     setSaving(true);
     const { data: { user } } = await supabase.auth.getUser();
-    await supabase.from('crm_lead_notes').insert({
+    const { error: insertError } = await supabase.from('crm_lead_notes').insert({
       tenant_id: tenantId, contact_id: contactId,
       note_type: noteForm.type, body: noteForm.body.trim(), outcome: noteForm.outcome,
       created_by: user?.id ?? null,
     });
+    setSaving(false);
+    if (insertError) { setError('The note was not saved. Check that your account has access to this location, then try again.'); return; }
     setNoteForm({ type: 'call', outcome: null, body: '' });
     setAddingNote(false);
-    setSaving(false);
     void load(tenantId);
   }
 
@@ -99,23 +106,25 @@ export function CallNotesPanel({ contactId, locationId }: { contactId: string; l
     if (!tenantId || !taskForm.title.trim()) return;
     setSaving(true);
     const { data: { user } } = await supabase.auth.getUser();
-    await supabase.from('crm_action_items').insert({
+    const { error: insertError } = await supabase.from('crm_action_items').insert({
       tenant_id: tenantId, contact_id: contactId,
       title: taskForm.title.trim(), due_date: taskForm.dueDate || null,
       created_by: user?.id ?? null,
     });
+    setSaving(false);
+    if (insertError) { setError('The task was not saved. Check that your account has access to this location, then try again.'); return; }
     setTaskForm({ title: '', dueDate: '' });
     setAddingTask(false);
-    setSaving(false);
     void load(tenantId);
   }
 
   async function toggleTask(item: ActionItem) {
     if (!tenantId) return;
-    await supabase.from('crm_action_items').update({
+    const { error: updateError } = await supabase.from('crm_action_items').update({
       completed: !item.completed,
       completed_at: !item.completed ? new Date().toISOString() : null,
     }).eq('id', item.id);
+    if (updateError) { setError('The task was not updated. Check that your account has access to this location, then try again.'); return; }
     void load(tenantId);
   }
 
@@ -123,6 +132,7 @@ export function CallNotesPanel({ contactId, locationId }: { contactId: string; l
 
   return (
     <div style={{ padding: '16px 20px' }}>
+      {error && <div role="alert" style={{ marginBottom: 16, padding: '10px 12px', borderRadius: 8, border: `1px solid ${brand.danger}`, color: brand.danger, fontSize: 13 }}>{error}</div>}
       {/* Call Notes */}
       <div style={{ marginBottom: 28 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
