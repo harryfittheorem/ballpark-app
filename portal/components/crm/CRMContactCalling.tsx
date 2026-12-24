@@ -1,8 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Phone, PhoneCall, PhoneOff, RefreshCw } from "lucide-react";
-import { callDisplay,mergeCallEvidence, type CallAgentMode, type CallMethod, type CallingSnapshot, type ContactCall } from "../../lib/crm/calling-types";
+import { Phone, PhoneCall, PhoneOff, RefreshCw, X } from "lucide-react";
+import { callDisplay, callExplanation, mergeCallEvidence, type CallAgentMode, type CallMethod, type CallingSnapshot, type ContactCall } from "../../lib/crm/calling-types";
 import type { BrowserCallCredential, VoiceSession } from "../../lib/crm/voice-types";
 import { useBrowserCall } from "./useBrowserCall";
 import { CRMVoiceSessionPanel, type VoiceSessionActions } from "./CRMVoiceSessionPanel";
@@ -47,7 +47,8 @@ const pendingKey = (scope: Scope) => `crm-calling-pending:${scope.actorId}:${sco
 const legacyPendingKey = (scope: Scope) => `crm-calling-pending:${scope.actorId}:${scope.locationId}:${scope.preview ? "preview" : "live"}`;
 const bindingKey = (scope: Scope) => `crm-calling-bound:${scope.actorId}:${scope.preview ? "preview" : "live"}`;
 const scopeStamp = (scope: Scope) => `${scope.actorId}:${scope.locationId}:${scope.preview ? "preview" : "live"}`;
-const blocksCalling = (call: ContactCall) => callDisplay(call).active;
+// A live call blocks a second dial. An unknown outcome is explained in the call history and does not lock staff out.
+const blocksCalling = (call: ContactCall) => { const shown = callDisplay(call); return shown.active && !shown.uncertain; };
 const validPending = (value: unknown, scope: Scope): value is PendingCall => {
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<PendingCall>;
@@ -96,6 +97,8 @@ export function CRMCallingProvider({ actorId, locationId, locationName, preview,
   const [error, setError] = useState("");
   const [errorScopeStamp, setErrorScopeStamp] = useState("");
   const [notice, setNotice] = useState("");
+  // Closing the call panel hides it for that call at its current status; a new status shows it again.
+  const [dismissedPanel, setDismissedPanel] = useState("");
   const [noticeScopeStamp, setNoticeScopeStamp] = useState("");
   const [pending, setPending] = useState<PendingCall | null>(null);
   const [pendingIssue, setPendingIssue] = useState("");
@@ -595,8 +598,11 @@ export function CRMCallingProvider({ actorId, locationId, locationName, preview,
   const active = !!global?.calls.some(blocksCalling);
   const scopedError = errorScopeStamp === stamp ? error : "";
   const scopedNotice = noticeScopeStamp === stamp ? notice : "";
-  const activePanelCall = global?.calls.filter(call => callDisplay(call).active)
+  const livePanelCall = global?.calls.filter(blocksCalling)
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0] || null;
+  const panelKey = livePanelCall ? `${livePanelCall.id}:${livePanelCall.status}:${livePanelCall.staff?.status ?? ""}:${livePanelCall.recipient?.status ?? ""}` : "";
+  const panelDismissible = !!livePanelCall;
+  const activePanelCall = livePanelCall && !(panelDismissible && dismissedPanel === panelKey) ? livePanelCall : null;
   const activePanelDisplay = activePanelCall ? callDisplay(activePanelCall) : null;
   const value = useMemo<CallingContextValue>(() => ({
     ...scope, global, readiness, error: scopedError, refresh,
@@ -608,7 +614,7 @@ export function CRMCallingProvider({ actorId, locationId, locationName, preview,
   return <CallingContext.Provider value={value}>
     {children}
     {activePanelCall && activePanelDisplay && <aside className="cc-persistent" key={activePanelCall.id} aria-live="polite" aria-label="Current call">
-      <div className="cc-persistent-top"><PhoneCall size={16}/><div><strong>{activePanelCall.contact_name || "Contact call"}</strong><small>{activePanelCall.simulated ? "Simulated · " : ""}{activePanelDisplay.label} · {scope.locationName || global?.location_id}</small></div><button type="button" aria-label="Refresh call status" onClick={() => void refresh()}><RefreshCw size={14}/></button></div>
+      <div className="cc-persistent-top"><PhoneCall size={16}/><div><strong>{activePanelCall.contact_name || "Contact call"}</strong><small>{activePanelCall.simulated ? "Simulated · " : ""}{activePanelDisplay.label} · {scope.locationName || global?.location_id}</small></div><button type="button" aria-label="Refresh call status" onClick={() => void refresh()}><RefreshCw size={14}/></button>{panelDismissible && <button type="button" aria-label="Close call status" title="Close" onClick={() => setDismissedPanel(panelKey)}><X size={14}/></button>}</div>
       <div className="cc-persistent-actions">{activePanelCall.can_control && !activePanelCall.attempted_at
         ? <button type="button" onClick={() => void control("cancel", activePanelCall)}>Cancel before dialing</button>
         : activePanelCall.simulated ? <small>Simulation only · no handset call was placed.</small>
@@ -692,10 +698,10 @@ export function CRMContactCalling({ threadId, contactName, phone, compact = fals
        {voiceSetup?.manager && <div className="cc-setup-inline"><span>Facility browser voice · {voiceSetup.enabled ? "enabled" : voiceSetup.state}</span><button type="button" onClick={() => setSetupOpen(true)}>Manage setup</button></div>}
     </div>}
     {!thread && <p className="cc-status">This conversation is still being authorized for calling. <button type="button" className="cc-inline-refresh" onClick={() => { void calling.refresh(); void calling.loadThread(threadId); }}>Refresh call status</button></p>}
-    {history.length > 0 && <div className="cc-history"><strong>Call history</strong>{history.map(call => {
+    {history.length > 0 && <details className="cc-history"><summary>Call history <span>({history.length})</span></summary><div className="cc-history-list">{history.map(call => {
       const state = callDisplay(call);
-       return <article key={call.id}><div><b>{call.simulated ? "Simulated · " : ""}{state.label}</b><time dateTime={call.created_at}>{dateTime(call.created_at)}</time></div><div className="cc-evidence">{leg("Staff", call.staff)}{leg("Contact", call.recipient)}</div>{call.reason && <small>{call.reason}</small>}<button type="button" className="cc-history-open" onClick={() => { setSelectedVoiceCallId(call.id); void calling.openVoiceSession(call.id); }}>Open voice session</button></article>;
-    })}</div>}
+       return <article key={call.id}><div><b>{call.simulated ? "Simulated · " : ""}{state.label}</b><time dateTime={call.created_at}>{dateTime(call.created_at)}</time></div><div className="cc-evidence">{leg("Staff", call.staff)}{leg("Contact", call.recipient)}</div>{callExplanation(call) && <small>{callExplanation(call)}</small>}<button type="button" className="cc-history-open" onClick={() => { setSelectedVoiceCallId(call.id); void calling.openVoiceSession(call.id); }}>Open voice session</button></article>;
+    })}</div></details>}
      {selectedVoiceCallId && !voiceSession && <p className="cc-status" role="status">Loading authorized voice session… <button type="button" className="cc-inline-refresh" onClick={() => void calling.openVoiceSession(selectedVoiceCallId)}>Try again</button></p>}
      {voiceSession && voiceCall && voiceTools && <CRMVoiceSessionPanel key={`${voiceSession.id}:${voiceSession.epoch}`} session={voiceSession} callId={voiceCall.id} tools={voiceTools} />}
      {setupOpen && voiceSetup && <CRMVoiceSetup locationId={calling.locationId} preview={calling.preview} setup={voiceSetup} onClose={() => setSetupOpen(false)} onUpdated={() => { void calling.loadThread(threadId); }} />}

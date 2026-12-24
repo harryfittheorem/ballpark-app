@@ -8,6 +8,7 @@ import ContactTagsEditor, { tagScopeLabel } from "./ContactTagsEditor";
 import ContactWorkflowsPanel from "./ContactWorkflowsPanel";
 import CRMContactWorkspace from "./CRMContactWorkspace";
 import CRMNormalConversation from "./CRMNormalConversation";
+import CRMContactNotes from "./CRMContactNotes";
 import CRMEmailThread from "./CRMEmailThread";
 import CRMCustomFields from "./CRMCustomFields";
 import { CallNotesPanel } from "./CallNotesPanel";
@@ -74,7 +75,7 @@ export default function CRMContactsExperience(props: Props) {
   const [contactTab, setContactTab] = useState<"overview" | "tags" | "notes" | "workflows" | "dnd">("overview");
   const [centerTab, setCenterTab] = useState<"conversations" | "activity">("conversations");
   const [rightPanelTab, setRightPanelTab] = useState<"opportunities" | "workflows" | "notes">("opportunities");
-  const [convoChannel, setConvoChannel] = useState<"sms" | "email">("sms");
+  const [convoChannel, setConvoChannel] = useState<"sms" | "email" | "note">("sms");
   const [dndCollapsed, setDndCollapsed] = useState(false);
   const [dndLocal, setDndLocal] = useState<Record<string, boolean>>({});
   const [dndBusy, setDndBusy] = useState(false);
@@ -503,6 +504,9 @@ export default function CRMContactsExperience(props: Props) {
           <button type="button" role="tab" aria-selected={convoChannel === "email"} className={convoChannel === "email" ? "active" : ""} onClick={() => setConvoChannel("email")}>
             <Mail size={13} /> EMAIL
           </button>
+          <button type="button" role="tab" aria-selected={convoChannel === "note"} className={convoChannel === "note" ? "active" : ""} onClick={() => setConvoChannel("note")}>
+            <Tag size={13} /> Internal note
+          </button>
         </div>
       );
 
@@ -814,7 +818,16 @@ export default function CRMContactsExperience(props: Props) {
                           </div>
                         )}
                         <div className="ghc-ghl-convo-wrap">
-                          {!props.preview ? (
+                          {convoChannel === "note" ? (
+                            <CRMContactNotes
+                              key={`contact-notes:${props.locationId}:${activeThreadId}`}
+                              locationId={props.locationId}
+                              threadId={activeThreadId}
+                              preview={props.preview}
+                              timezone={props.locationTimezone}
+                              composerTabs={convoChannelTabs}
+                            />
+                          ) : !props.preview ? (
                             <CRMNormalConversation
                               key={`contact-convo:${props.locationId}:${activeThreadId}:${convoChannel}`}
                               locationId={props.locationId}
