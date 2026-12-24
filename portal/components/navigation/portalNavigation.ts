@@ -93,7 +93,7 @@ export function portalDestinations(role: 'owner' | 'admin', options?: Destinatio
     ] : []),
     crm('Settings', 'Workflows', 'workflows', 'Automations'),
     crm('Settings', 'Tags & audiences', 'audiences', 'Automations'),
-    crm('Settings', 'AI Bots', 'ai-bots', 'Automations'),
+    // Hidden for now (AI Bots is not deployed): crm('Settings', 'AI Bots', 'ai-bots', 'Automations'),
     crm('Settings', 'Recovery', 'recovery'),
     crm('Settings', 'Rollout', 'rollout'),
     crm('Settings', 'Communication Channels', 'settings'),

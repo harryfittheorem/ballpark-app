@@ -26,13 +26,14 @@ const CALENDAR_ITEMS: ProviderMeta[] = [
     badgeText: "G",
     badgeColor: "#1a73e8",
   },
-  {
-    id: "outlook_calendar",
-    title: "Outlook Calendar",
-    description: "Connect your Office 365, Outlook.com, live.com, or hotmail calendar",
-    badgeText: "O",
-    badgeColor: "#0078d4",
-  },
+  // Hidden for now (not in use yet); uncomment to bring back the Outlook Calendar card.
+  // {
+  //   id: "outlook_calendar",
+  //   title: "Outlook Calendar",
+  //   description: "Connect your Office 365, Outlook.com, live.com, or hotmail calendar",
+  //   badgeText: "O",
+  //   badgeColor: "#0078d4",
+  // },
   {
     id: "icloud_calendar",
     title: "iCloud Calendar",
@@ -57,13 +58,14 @@ const VIDEO_ITEMS: ProviderMeta[] = [
     badgeText: "M",
     badgeColor: "#0f9d58",
   },
-  {
-    id: "zoom",
-    title: "Zoom",
-    description: "Connect Zoom to generate a unique meeting link each time",
-    badgeText: "Z",
-    badgeColor: "#2d8cff",
-  },
+  // Hidden for now (not in use yet); uncomment to bring back the Zoom card.
+  // {
+  //   id: "zoom",
+  //   title: "Zoom",
+  //   description: "Connect Zoom to generate a unique meeting link each time",
+  //   badgeText: "Z",
+  //   badgeColor: "#2d8cff",
+  // },
   {
     id: "microsoft_teams",
     title: "Microsoft Teams",

@@ -332,7 +332,7 @@ test('approved portal navigation retains original owner destinations and newer s
   assert.deepEqual(items.filter(item => item.section === 'Front Desk' && !item.secondary).map(item => item.label), ['Today','Conversations','Calendar','Quick Sale (POS)','Contacts','Lead Capture','Google reviews','Pipeline']);
   assert.equal(items.find(item => item.label === 'Lead Capture').href, '/owner/crm?view=forms');
   assert.equal(items.find(item => item.label === 'Google reviews').href, '/owner/crm?view=reviews');
-  assert.deepEqual(items.filter(item => item.group === 'Automations').map(item => item.label), ['Workflows','Tags & audiences','AI Bots']);
+  assert.deepEqual(items.filter(item => item.group === 'Automations').map(item => item.label), ['Workflows','Tags & audiences']);
   assert.equal(items.some(item => item.label === 'Journey builder' || item.href.includes('view=journeys')), false);
   assert.deepEqual(items.filter(item => item.section === 'Members' && !item.secondary).map(item => item.label), ['Member Directory','Memberships & Billing','Follow-up','Session Packs']);
   assert.equal(items.find(item => item.label === 'Training Playbook').section, 'Training Playbook');
@@ -354,7 +354,7 @@ test('manager navigation does not grant owner-only destinations and retains exis
   for (const route of ['/training','/admin','/admin/calendar','/admin/marketing','/admin/redemptions','/admin/training-videos','/admin/messages','/admin/crm','/admin/promo-codes','/admin/settings']) assert.ok(paths.has(route), route);
   assert.equal(paths.has('/admin/check-in'), false);
   assert.equal(paths.has('/admin/schedule'), false);
-  assert.deepEqual(items.filter(item => item.group === 'Automations').map(item => item.label), ['Workflows','Tags & audiences','AI Bots']);
+  assert.deepEqual(items.filter(item => item.group === 'Automations').map(item => item.label), ['Workflows','Tags & audiences']);
   assert.equal(items.some(item => item.label === 'Journey builder' || item.href.includes('view=journeys')), false);
 });
 

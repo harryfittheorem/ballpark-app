@@ -60,3 +60,14 @@ test("Calendar Connections migration, API routes, and UI include all GHL calenda
   assert.match(leadCals, /Connections/);
   assert.match(leadCals, /<CRMCalendarConnections/);
 });
+
+test("Outlook Calendar and Zoom cards are hidden (commented out) until they are needed", () => {
+  const ui = fs.readFileSync(path.join(__dirname, "../components/crm/CRMCalendarConnections.tsx"), "utf8");
+  const live = ui.split(/\r?\n/).filter(line => !line.trim().startsWith("//")).join("\n");
+  assert.doesNotMatch(live, /id:\s*"outlook_calendar"/);
+  assert.doesNotMatch(live, /id:\s*"zoom"/);
+  assert.match(ui, /\/\/\s*id:\s*"outlook_calendar"/, "kept as a comment so it can be restored");
+  assert.match(ui, /\/\/\s*id:\s*"zoom"/, "kept as a comment so it can be restored");
+  assert.match(live, /id:\s*"google_calendar"/);
+  assert.match(live, /id:\s*"microsoft_teams"/);
+});
