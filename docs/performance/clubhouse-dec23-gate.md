@@ -57,7 +57,7 @@ Current successful public Autoscale deployment: North America, **us-central1** p
 |Dashboard / Payments / Members / Agents usable|1.72 / 3.09 / 2.36 / 1.87 s|—|same|blocked|
 |MCP reads / overview / first|0.76–1.6 / 2.7 / 5 s|—|median <600 ms, p95 <1.2 s, max ≤3 s, overview <1 s|blocked|
 |Ask completion median / p95 (older release)|7.8 / 17 s|—|<4 / 9 s|blocked|
-|Hashed assets|gzip, private|—|Brotli, public immutable|blocked|
+|Hashed assets|gzip, private|Brotli; public immutable with the host cookie, private without (24 Dec)|Brotli, public immutable|met for returning requests; [host limitation](#hashed-asset-caching-the-public-host-sets-private)|
 
 `bash scripts/check-portal-batch.sh` creates a disposable socket-only cluster, loads only the local canonical function from `docs/agent-delegation/isolated/location-scope.sql` with a simulated claims hook, installs `docs/performance/isolated/agent-batch.sql` twice, checks service-only execution, six roles/scopes, banned/deleted/missing, duplicate and empty inputs, scope removal and transaction rollback. Passed. Inactive IDs map to JSON null: `portal/lib/agent/connectors.ts` checks key completeness before applying authority; missing keys cause fallback. The existing dashboard still pages grants in windows of 500. No guarantee of constant total requests across grant pages.
 
@@ -170,7 +170,7 @@ Isolated Next production build and `scripts/portal-speed-fixture.mjs 5193 --timi
 |MCP CRM overview|2700 ms|No comparable sample|<1000 ms|Unmeasured|
 |Ask answered median / p95|7800 / 17000 ms|Incremental fixture only; no live first-text or completion samples|<4000 / <9000 ms|Unmeasured|
 |Members|All scoped plans fetched|Private 10/10/4; all 24 ordered export IDs|One page, full export|Fixture pass; actual browser CSV unverified|
-|Hashed JS / login|Identity for br, private / 216 KB|Isolated br + gzip, immutable / 213890 bytes|br + public immutable / <220 KB|Private pass, public pending|
+|Hashed JS / login|Identity for br, private / 216 KB|Isolated br + gzip, immutable / 213890 bytes|br + public immutable / <220 KB|Hashed JS public pass with a [host limitation](#hashed-asset-caching-the-public-host-sets-private); login bytes private pass|
 |Auth initplans / overlapping policy findings|205 / 65|Live 0 / 29|Only demonstrated equivalent rewrites|Pass for reviewed groups|
 |Alerting|Not operational|Production recipient saved; simulator delivered (n=1)|Verified test delivery|Test passed; deployed alerting unverified|
 
@@ -241,6 +241,26 @@ No `portal_answer` log lines were returned for the currently serving build (36-h
 ### Other public observation
 
 One hashed script from `/login` returned Brotli with `Cache-Control: private, max-age=31536000, immutable`. The target is **public** immutable: compression passes for this file, public caching does not.
+
+### Hashed asset caching: the public host sets private
+
+24 December 2026, `https://ih.fittcoaching.ai`, unauthenticated requests from the workspace. No publication or code change.
+
+|Request for a hashed file|`Cache-Control`|`Set-Cookie`|
+|---|---|---|
+|No cookie (first request from a client)|`private, max-age=31536000, immutable`|`GAESA`|
+|Same script again, sending that cookie (3 of 3)|`public, max-age=31536000, immutable`|none|
+|All 12 files named by `/login` (8 JS, 2 CSS, 2 fonts), sending the cookie from that page|`public, max-age=31536000, immutable`; JS and CSS Brotli|none|
+
+**The public host sets `private`, not the app.** `portal/scripts/static-assets.cjs` sends `public, max-age=31536000, immutable` with and without a cookie when run directly, and nothing in the repository sets `GAESA`. The host adds that cookie (responses show `server: Google Frontend`) and the same responses arrive as `private`. That the cookie causes the rewrite is an inference from this correlation; the cookie looks like Google session affinity. No app setting for it was found, and the Replit documentation search showed custom response headers for Static Deployments only.
+
+**Limitation accepted and documented:** a request without the cookie gets `private`. A browser that loaded a portal page first normally holds the cookie, so its later file requests should match the `public` rows; this was replayed with curl, not observed in a browser. A one-off header check without a cookie will always read `private`. Either way the visitor's own browser may keep the file for a year.
+
+**Nearby caching is not established.** `public` only permits a shared cache to store a file. No `Age` header or other sign of an edge cache was seen, and the documentation search found none for Autoscale. Serving these files from locations near visitors would need a CDN, which is a separate hosting decision.
+
+**Sign-in and account data:** with the cookie, `/login` and `/` stayed `private, no-store`, `/api/hq/timings` (403) `private, no-store`. `/api/health`, `/api/owner/families` (401) and the `/owner/members` and `/hq` redirects carried no `Cache-Control`; none became `public`. Signed-in responses were not requested. Because the host no longer rewrites once the cookie is present, privacy there rests on the app's own headers: the only `public` values found in the app are the hashed files and `/embed/*`. Keep it that way.
+
+Recheck: `curl -c jar -o /dev/null https://ih.fittcoaching.ai/login`, then `curl -b jar -D - -o /dev/null -H 'Accept-Encoding: br' <hashed file URL>`.
 
 ### To unblock
 
