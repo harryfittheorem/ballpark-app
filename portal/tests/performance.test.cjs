@@ -42,6 +42,24 @@ test('stream, direct end, explicit flush and writeHead deliver sanitized header 
     assert.doesNotMatch(JSON.stringify(sample),/private|sensitive/);
   }
 });
+test('successful snapshot reads are timed by area under either Suite function name',async t=>{
+  const http=require('node:http');
+  require('../lib/requestTiming.ts').install();
+  const server=http.createServer((req,res)=>{res.writeHead(req.url.includes('missing')?404:200);res.end('{}');});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const {NODE_ENV,REPLIT_DEPLOYMENT}=process.env;
+  Object.assign(process.env,{NODE_ENV:'production',REPLIT_DEPLOYMENT:'1'});
+  const {queue}=globalThis.clubhouseMetrics;queue.length=0;
+  t.after(()=>{
+    server.close();queue.length=0;
+    for(const [key,value] of Object.entries({NODE_ENV,REPLIT_DEPLOYMENT}))
+      if(value===undefined)delete process.env[key];else process.env[key]=value;
+  });
+  const call=path=>traces.run({memo:new Map(),db:0,calls:0,busy:0,waiting:0},async()=>
+    (await fetch(`http://127.0.0.1:${server.address().port}/rest/v1/rpc/${path}`,{method:'POST'})).text());
+  for(const name of ['crm_suite_snapshot','crm_suite_snapshot_json','crm_suite_snapshot_json?missing','crm_suite_snapshot_jsonx'])await call(name);
+  assert.deepEqual(queue.filter(s=>s.metric==='snapshot').map(s=>s.area),['suite','suite']);
+});
 test('request promises are single-flight and isolated even for the same id',async()=>{
   let reads=0;
   const run=()=>traces.run({memo:new Map()},async()=>{

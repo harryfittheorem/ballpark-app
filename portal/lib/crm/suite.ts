@@ -87,6 +87,22 @@ function toLegacySafeWorkflowSave(command: SuiteCommand): SuiteCommand {
   };
 }
 
+// crm_suite_snapshot_json returns the same snapshot without rebuilding the run
+// history as jsonb. It needs a separately approved database install, so a
+// missing function is remembered for a while and the original is used.
+const JSON_SNAPSHOT_RETRY_MS = 10 * 60_000;
+let jsonSnapshotRetryAt = 0;
+
+async function readSnapshot(client: NonNullable<CRMContext['client']>, location: string, filter: Record<string, string>) {
+  const args = { p_location: location, p_filter: filter };
+  if (Date.now() >= jsonSnapshotRetryAt) {
+    const result = await client.rpc('crm_suite_snapshot_json', args);
+    if (result.error?.code !== 'PGRST202') return result;
+    jsonSnapshotRetryAt = Date.now() + JSON_SNAPSHOT_RETRY_MS;
+  }
+  return client.rpc('crm_suite_snapshot', args);
+}
+
 export async function suiteRPC(ctx: CRMContext, location: string, command?: SuiteCommand, filter: Record<string, string> = {}) {
   const rpc = command ? 'crm_suite_execute' : 'crm_suite_snapshot';
   if (ctx.preview) {
@@ -155,7 +171,7 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
     scheduleDevTestAdvance(location, false);
     try {
       await advanceWorkflowsAcrossLocations({ locationId: location, preview: false });
-      const refreshed = await ctx.client.rpc('crm_suite_snapshot', { p_location: location, p_filter: filter });
+      const refreshed = await readSnapshot(ctx.client, location, filter);
       if (!refreshed.error && refreshed.data) snap = refreshed.data as SuiteSnapshot;
     } catch {
       // Best-effort immediate advancement; pg_cron worker will retry.
@@ -163,7 +179,9 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
     return snap;
   }
   const baseCommand = command?.kind === 'workflow_save' ? toLegacySafeWorkflowSave(command) : command;
-  const { data, error } = await ctx.client.rpc(rpc, { p_location: location, [command ? 'p_command' : 'p_filter']: baseCommand || filter });
+  const { data, error } = command
+    ? await ctx.client.rpc(rpc, { p_location: location, p_command: baseCommand })
+    : await readSnapshot(ctx.client, location, filter);
   if (error) throw new Error(error.code === 'PGRST202' ? 'CRM expansion migration is not applied to this target. Use the isolated staging release.' : error.message);
   let snap = data as SuiteSnapshot;
   if (!command && hasDispatchableWorkflowRuns(snap)) {
@@ -172,7 +190,7 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
       lastAutoAdvanceByLocation.set(location, Date.now());
       try {
         await advanceWorkflowsAcrossLocations({ locationId: location, preview: false });
-        const refreshed = await ctx.client.rpc('crm_suite_snapshot', { p_location: location, p_filter: filter });
+        const refreshed = await readSnapshot(ctx.client, location, filter);
         if (!refreshed.error && refreshed.data) snap = refreshed.data as SuiteSnapshot;
       } catch {
         // Best-effort dispatch; pg_cron worker will retry.
@@ -182,7 +200,7 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
   if (command?.kind === 'workflow_enroll') {
     try {
       await advanceWorkflowsAcrossLocations({ locationId: location, preview: false });
-      const refreshed = await ctx.client.rpc('crm_suite_snapshot', { p_location: location, p_filter: filter });
+      const refreshed = await readSnapshot(ctx.client, location, filter);
       if (!refreshed.error && refreshed.data) snap = refreshed.data as SuiteSnapshot;
     } catch {
       // Best-effort immediate advancement; pg_cron worker will retry.
@@ -201,7 +219,7 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
         ...(Array.isArray(command.triggers) ? { p_triggers: command.triggers } : {}),
       });
       if (!settingsRes.error) {
-        const refreshed = await ctx.client.rpc('crm_suite_snapshot', { p_location: location, p_filter: filter });
+        const refreshed = await readSnapshot(ctx.client, location, filter);
         if (!refreshed.error && refreshed.data) snap = refreshed.data as SuiteSnapshot;
       } else if (settingsRes.error.code !== 'PGRST202') {
         throw new Error(settingsRes.error.message);

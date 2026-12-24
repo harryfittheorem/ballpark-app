@@ -77,7 +77,7 @@ export function install() {
       if (!--t.busy) t.waiting+=end-t.since;
       pending.delete(r);
       if(path==='/rest/v1/rpc/agent_live_access_batch' && status===404)record('batch404','agents',1);
-      const snapshot=path.match(/^\/rest\/v1\/rpc\/crm_(contacts|sales|suite)_snapshot$/);
+      const snapshot=path.match(/^\/rest\/v1\/rpc\/crm_(contacts|sales|suite)_snapshot(?:_json)?$/);
       if(snapshot && status && status>=200 && status<300)record('snapshot',snapshot[1],end-start);
     });
   });
