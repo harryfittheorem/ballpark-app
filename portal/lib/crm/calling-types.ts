@@ -52,7 +52,7 @@ export function callDisplay(call: ContactCall): { label: string; active: boolean
   if (call.recipient) return { label: "Connecting customer", active: true, uncertain: false };
   if (call.staff?.status === "in-progress") return { label: "Staff phone answered · customer not yet answered", active: true, uncertain: false };
   if (call.staff?.status === "ringing") return { label: "Your phone is ringing", active: true, uncertain: false };
-  if (["held", "blocked"].includes(call.status)) return { label: "Call needs attention · not dialing", active: true, uncertain: false };
+  if (["held", "blocked"].includes(call.status)) return { label: "Call needs attention · not dialing", active: false, uncertain: false };
   if (!call.attempted_at) return { label: "Waiting to dial", active: true, uncertain: false };
   return { label: "Connecting your phone · customer answer not confirmed", active: true, uncertain: false };
 }
