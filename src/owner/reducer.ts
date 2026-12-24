@@ -1,3 +1,4 @@
+import { blankCheckout } from './money';
 import { creditDetail } from './format';
 import { isUndoAvailable } from './logic';
 import { reduceMoney, type MoneyAction } from './moneyReducer';
@@ -84,6 +85,10 @@ export function ownerReducer(state: OwnerState, action: OwnerAction): OwnerState
         ? state.members.find((row) => row.id === signup.memberId)
         : undefined;
       const missing = enrolled && !action.state.members.some((row) => row.id === enrolled.id);
+      // A reload of the same location must not wipe the sale being rung up.
+      const sale = state.money.checkout;
+      const keepSale = state.locationId === action.state.locationId
+        && Boolean(sale.cart?.length || sale.memberId || sale.promoCode);
       return {
         ...action.state,
         members: missing ? [enrolled, ...action.state.members] : action.state.members,
@@ -91,6 +96,7 @@ export function ownerReducer(state: OwnerState, action: OwnerAction): OwnerState
           ...action.state.money,
           signup: preserveSignupOnReplace(state.money.signup, action.state.money.signup),
           drafts: state.money.drafts.length ? state.money.drafts : action.state.money.drafts,
+          ...(keepSale ? { checkout: sale, promos: state.money.promos } : {}),
         },
       };
     }
@@ -101,7 +107,14 @@ export function ownerReducer(state: OwnerState, action: OwnerAction): OwnerState
     }
     case 'set-location': {
       if (!state.todayByLocation[action.locationId]) return state;
-      return { ...state, locationId: action.locationId, coachFilterId: null };
+      if (state.locationId === action.locationId) return { ...state, coachFilterId: null };
+      // The cart belongs to the location it was rung up at.
+      return {
+        ...state,
+        locationId: action.locationId,
+        coachFilterId: null,
+        money: { ...state.money, checkout: { ...blankCheckout('', ''), category: state.money.checkout.category } },
+      };
     }
     case 'set-coach-filter':
       return { ...state, coachFilterId: action.coachId };

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireStaffPosAuth } from '@/lib/pos/staffAuth';
 import { normalizeProductCategory } from '@/lib/pos/calculations';
+import { resolvePackSettings } from '@/lib/pos/packSettings';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,6 +23,8 @@ export type CatalogProductRow = {
   inventory_count: number | null;
   is_active: boolean;
   sort_order: number;
+  pack_session_type_id: string | null;
+  pack_sessions: number | null;
 };
 
 /**
@@ -41,7 +44,7 @@ async function onGET(req: NextRequest) {
   let query = supabase
     .from('products')
     .select(
-      'id, tenant_id, name, description, sku, category, image_url, points_cost, dollar_price_cents, is_redeemable, is_purchasable, inventory_count, is_active, sort_order',
+      'id, tenant_id, name, description, sku, category, image_url, points_cost, dollar_price_cents, is_redeemable, is_purchasable, inventory_count, is_active, sort_order, pack_session_type_id, pack_sessions',
     )
     .eq('tenant_id', auth.tenantId)
     .order('sort_order', { ascending: true })
@@ -78,6 +81,8 @@ async function onPOST(req: NextRequest) {
     is_purchasable?: boolean;
     inventory_count?: number | null;
     is_active?: boolean;
+    pack_session_type_id?: string | null;
+    pack_sessions?: number | null;
   };
   try {
     body = (await req.json()) as typeof body;
@@ -135,9 +140,12 @@ async function onPOST(req: NextRequest) {
   const isActive = body.is_active !== false;
 
   const supabase = createServiceClient();
+  const pack = await resolvePackSettings(supabase, auth.tenantId, category, body);
+  if ('error' in pack) return NextResponse.json({ error: pack.error }, { status: 422 });
   const { data, error } = await supabase
     .from('products')
     .insert({
+      ...pack,
       tenant_id: auth.tenantId,
       name,
       description,
@@ -152,7 +160,7 @@ async function onPOST(req: NextRequest) {
       is_active: isActive,
     })
     .select(
-      'id, tenant_id, name, description, sku, category, image_url, points_cost, dollar_price_cents, is_redeemable, is_purchasable, inventory_count, is_active, sort_order',
+      'id, tenant_id, name, description, sku, category, image_url, points_cost, dollar_price_cents, is_redeemable, is_purchasable, inventory_count, is_active, sort_order, pack_session_type_id, pack_sessions',
     )
     .single();
 

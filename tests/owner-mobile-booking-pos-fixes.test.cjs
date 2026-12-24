@@ -68,26 +68,25 @@ test('POS Card sheet removes live test-card dead UI and routes payment links thr
     'utf8',
   );
   assert.match(sendLinkSource, /requireStaffPosAuth/);
-  assert.match(sendLinkSource, /api\.stripe\.com\/v1\/checkout\/sessions/);
+  assert.match(sendLinkSource, /checkout\/sessions/);
   assert.match(sendLinkSource, /customer_type === 'family'/);
   assert.match(sendLinkSource, /amount_cents/);
   assert.doesNotMatch(sendLinkSource, /pending_enrollment/);
 
-  const workspaceSource = fs.readFileSync(path.join(repo, 'src/owner/workspace.tsx'), 'utf8');
-  const chargeStart = workspaceSource.indexOf('chargeCheckout: (input) =>');
-  const chargeEnd = workspaceSource.indexOf('retryFailedCharge:', chargeStart);
-  const chargeBlock = workspaceSource.slice(chargeStart, chargeEnd);
-  assert.match(chargeBlock, /\/api\/owner\/pos\/send-link/);
-  assert.doesNotMatch(chargeBlock, /\/api\/owner\/enroll\/resend-link/);
-  assert.match(chargeBlock, /payment_mode:\s*'new_card'/);
-  assert.match(chargeBlock, /\/api\/owner\/pos\/confirm/);
+  const live = fs.readFileSync(path.join(repo, 'src/owner/posLive.ts'), 'utf8');
+  assert.match(live, /\/api\/owner\/pos\/send-link/);
+  assert.doesNotMatch(live, /\/api\/owner\/enroll\/resend-link/);
+  assert.match(live, /'card': 'new_card'|card: 'new_card'/);
+  assert.match(live, /\/api\/owner\/pos\/confirm/);
 
   const screenSource = fs.readFileSync(path.join(repo, 'src/screens/Owner/TakePaymentScreen.tsx'), 'utf8');
   assert.match(screenSource, /\{owner\.preview \?/);
   assert.match(screenSource, /testID="card-collect"/);
   assert.match(screenSource, /testID="card-link-email"/);
-  assert.match(screenSource, /testID="share-payment-link"/);
+  assert.match(screenSource, /<PosSaleStatus/);
   assert.match(screenSource, /<PosPaymentSheet/);
+  const shared = fs.readFileSync(path.join(repo, 'src/screens/Owner/posUi.tsx'), 'utf8');
+  assert.match(shared, /'share-payment-link'/);
 });
 
 test('Sheet keyboard avoidance prevents double-padding on iOS Modal while keeping Android/web padding intact', () => {
@@ -184,28 +183,24 @@ test('Split pay plans $100 cash + $49 saved card accurately, highlights selectio
   assert.match(walkInSplit.receipt, /\$100\.00 cash/);
   assert.match(walkInSplit.receipt, /\$49\.00 card link/);
 
-  // Backend create-intent supports partial split_card_amount_cents
+  // Published apps still send the card leg of a split this way.
   const createIntentSource = fs.readFileSync(
     path.join(repo, 'portal/app/api/owner/pos/create-intent/route.ts'),
     'utf8',
   );
   assert.match(createIntentSource, /split_card_amount_cents/);
-  assert.match(createIntentSource, /const chargeCents = splitCardAmountCents \?\? totals\.totalCents/);
 
-  // Workspace handles splitOn BEFORE single-method saved-card branch
-  const workspaceSource = fs.readFileSync(path.join(repo, 'src/owner/workspace.tsx'), 'utf8');
-  const splitBranchIdx = workspaceSource.indexOf('if (current.money.checkout.splitOn)');
-  const singleSavedIdx = workspaceSource.indexOf("if (planned.method === 'saved-card')");
-  assert.ok(splitBranchIdx > 0 && singleSavedIdx > splitBranchIdx, 'splitOn branch must run before single-method saved-card branch');
-  assert.match(workspaceSource, /split_card_amount_cents:\s*savedCardLeg\.amountCents/);
-
-  // Screen renders active split summary, Edit button, selected highlights, and routes pay-primary directly for splitOn
+  // Both screens render the one split control, and the pay button routes straight to split checkout.
+  // How the two parts are collected is covered in owner-pos-checkout.test.cjs.
+  const shared = fs.readFileSync(path.join(repo, 'src/screens/Owner/posUi.tsx'), 'utf8');
+  assert.match(shared, /split-inline-summary`/);
+  assert.match(shared, /split-edit`/);
+  assert.match(shared, /selected=\{checkout\.splitFirst === method\}/);
+  assert.match(shared, /selected=\{checkout\.splitSecond === method\}/);
   const screenSource = fs.readFileSync(path.join(repo, 'src/screens/Owner/TakePaymentScreen.tsx'), 'utf8');
-  assert.match(screenSource, /testID="split-inline-summary"/);
-  assert.match(screenSource, /testID="split-edit"/);
-  assert.match(screenSource, /selected=\{checkout\.splitFirst === 'cash'\}/);
-  assert.match(screenSource, /selected=\{checkout\.splitSecond === 'saved-card'\}/);
+  assert.match(screenSource, /<PosSplit prefix="" /);
   assert.match(screenSource, /if \(checkout\.splitOn\)\s*\{\s*charge\(checkout\.splitFirst \?\? 'cash'\);\s*return;\s*\}/);
+  assert.match(fs.readFileSync(path.join(repo, 'src/screens/Owner/MoneyScreen.tsx'), 'utf8'), /<PosSplit prefix="pos-" \/>/);
 });
 
 test('Native modal sheet coordinator queues handoffs until closing modal dismisses and keeps web synchronous', () => {

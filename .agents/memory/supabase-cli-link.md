@@ -66,3 +66,8 @@ Migration `20260515000000_subscription_billing_phase3.sql` was recorded as appli
 **Why:** Supabase CLI marks a migration as applied before or at the start of execution. If the migration transaction rolls back, the tracking row remains, so `db push` skips it forever.
 
 **How to apply:** For columns the CLI won't re-apply, run `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` directly via the Management API curl above.
+
+## Releasing one approved migration while holds are in place
+On 2026-12-24 post-merge stopped before any database push or function deploy because release-approval markers were pending. A new migration also reused a version number already in live history, which would have marked it as applied.
+
+**How to apply:** check live history for a free version number; after approval, apply only that file plus its history row in one transaction with a short lock timeout, keep an undo script outside the migrations folder, and verify the installed objects. Do this before publishing code that needs them.

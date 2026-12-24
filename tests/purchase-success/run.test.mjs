@@ -103,40 +103,65 @@ async function scenario(name, screen, options, run) {
   });
 }
 
-const paid = { ok: true, status: 'succeeded', transaction_id: 'txn-abcdef123456', payment_intent_id: 'pi_123456789ABCDEF', card_last4: '4242' };
-const intent = { ok: true, client_secret: 'pi_1_secret_x', order_id: 'o1', payment_intent_id: 'pi_123456789ABCDEF', total_cents: 24789 };
+const saleOf = (status, extra = {}) => ({
+  order_id: 'o1', status, total_cents: 24789, collected_cents: status === 'paid' ? 24789 : 0,
+  remaining_cents: status === 'paid' ? 0 : 24789, payments: [], problems: [], receipt: 'sent',
+  receipt_email: 'maya@example.com', transaction_id: 'txn-abcdef123456', card_last4: '4242', ...extra,
+});
+const part = (method, amount_cents = 24789, status = 'paid', part_no = 1) => ({ part_no, method, amount_cents, status, url: null });
+const paid = { ok: true, status: 'succeeded', sale: saleOf('paid', { payments: [part('saved_card')] }) };
+const intent = { ok: true, status: 'requires_payment_method', client_secret: 'pi_1_secret_x', order_id: 'o1', payment_intent_id: 'pi_123456789ABCDEF', total_cents: 24789 };
+const cardPaid = { ok: true, status: 'succeeded', sale: saleOf('paid', { payments: [part('new_card')] }) };
+const cashPaid = { ok: true, status: 'succeeded', sale: saleOf('paid', { card_last4: null, payments: [part('cash')] }) };
+const linkSent = { ok: true, status: 'pending', payment_url: 'https://checkout.test/x', message: 'Payment link sent.', sale: saleOf('pending') };
+/** Desk-ledger reply still used by member enrollment. */
 const recorded = { ok: true, recorded: ['ledger-row-1234567890'] };
+const posCalls = (app) => app.calls.filter((call) => /\/pos\/(create-intent|record-tender|send-link|confirm)$/.test(call));
 
 // ── Take Payment ───────────────────────────────────────────────────────────
+/** Nothing is preselected, so every sale starts with a tap on a product. */
+const add = async (app) => {
+  await app.id('category-retail').click();
+  await app.id('catalog-gloves').click();
+};
 scenario('saved card: one pop-up with details, Done clears the sale', 'take', { routes: { '/pos/create-intent': [200, paid] } }, async (app) => {
+  await add(app);
   await app.id('pay-primary').click();
-  await app.confirmed('purchase-confirmation', ['Sale complete', 'Maya Chen', 'Visa •• 4242', 'PI-89ABCDEF', '$'], 'pos-saved-card');
+  await app.confirmed('purchase-confirmation', ['Sale complete', 'Maya Chen', 'Batting gloves', 'Card •• 4242', 'TXN-TXNABCDE', '$247.89'], 'pos-saved-card');
   await app.done();
   assert.equal(await app.id('pay-primary').innerText(), 'Select a customer');
   assert.equal(await app.id('charge-receipt').count(), 0);
+  assert.equal(await app.id('line-gloves').count(), 0);
+  // The next tap with no customer says why, in the picker, and charges nothing.
   await app.id('pay-primary').click();
-  assert.equal(app.calls.filter((call) => call.endsWith('create-intent')).length, 1);
+  await app.id('picker-error').filter({ hasText: 'Select a customer' }).waitFor();
+  assert.equal(posCalls(app).length, 1);
 });
 scenario('saved card declined: no pop-up', 'take', { routes: { '/pos/create-intent': [402, { error: 'The card was declined.' }] } }, async (app) => {
+  await add(app);
   await app.id('pay-primary').click();
   await app.unconfirmed('charge-error', 'declined');
+  assert.equal(await app.id('line-gloves').count(), 1);
 });
 scenario('saved card still processing: no pop-up', 'take', { routes: { '/pos/create-intent': [200, { ok: true, status: 'processing' }] } }, async (app) => {
+  await add(app);
   await app.id('pay-primary').click();
-  await app.unconfirmed('charge-error', 'not confirmed');
+  await app.unconfirmed('charge-error', 'not be charged twice');
 });
-scenario('cash: pop-up, dark theme', 'take', { routes: { '/pos/record-tender': [200, recorded] }, init: { __theme: 'dark' } }, async (app) => {
+scenario('cash: pop-up, dark theme', 'take', { routes: { '/pos/record-tender': [200, cashPaid] }, init: { __theme: 'dark' } }, async (app) => {
+  await add(app);
   await app.id('method-cash').click();
   await app.id('pay-primary').click();
-  await app.confirmed('purchase-confirmation', ['Sale complete', 'Cash (desk ledger)'], 'pos-cash-dark');
+  await app.confirmed('purchase-confirmation', ['Sale complete', 'Cash'], 'pos-cash-dark');
   await app.done();
 });
 
 const enterCard = async (app) => {
+  await add(app);
   await app.id('method-link').click();
   await app.id('card-collect').click();
 };
-const cardRoutes = { '/pos/create-intent': [200, intent], '/pos/confirm': [200, paid] };
+const cardRoutes = { '/pos/create-intent': [200, intent], '/pos/confirm': [200, cardPaid] };
 scenario('entered card: pop-up after the card sheet closes', 'take', { routes: cardRoutes }, async (app) => {
   await enterCard(app);
   await app.confirmed('purchase-confirmation', ['Card •• 4242', '$247.89'], 'pos-entered-card');
@@ -155,37 +180,76 @@ scenario('entered card not verified by the server: no pop-up', 'take', {
   await enterCard(app);
   await app.unconfirmed('card-sheet-error', 'not succeeded');
 });
-scenario('payment link sent: no pop-up', 'take', { routes: { '/pos/send-link': [200, { ok: true, message: 'Payment link sent.' }] } }, async (app) => {
+scenario('payment link sent: pending, not a completed sale', 'take', { routes: { '/pos/send-link': [200, linkSent] } }, async (app) => {
+  await add(app);
   await app.id('method-link').click();
   await app.id('card-link-send').click();
   await app.unconfirmed('charge-receipt', 'link sent');
+  assert.equal(await app.id('share-payment-link').count(), 1);
+  assert.equal(await app.id('line-gloves').count(), 1);
 });
 
-const split = async (app, second) => {
-  await app.id('split-toggle').click();
-  await app.id('split-first-cash').click();
-  await app.id(`split-second-${second}`).click();
-  await app.id('split-confirm').click();
+const split = async (app, second, prefix = '') => {
+  await app.id(`${prefix}split-toggle`).click();
+  await app.id(`${prefix}split-first-cash`).click();
+  await app.id(`${prefix}split-second-${second}`).click();
+  await app.id(`${prefix}split-confirm`).click();
+};
+const splitTake = async (app, second) => {
+  await add(app);
+  await split(app, second);
   await app.id('pay-primary').click();
 };
+const cardHalf = { ok: true, status: 'succeeded', sale: saleOf('pending', { collected_cents: 1400, remaining_cents: 1400, payments: [part('saved_card', 1400)] }) };
 scenario('split cash and saved card: pop-up once both are collected', 'take', {
-  routes: { '/pos/create-intent': [200, paid], '/pos/record-tender': [200, recorded] },
+  routes: {
+    '/pos/create-intent': [200, cardHalf],
+    '/pos/record-tender': [200, { ok: true, sale: saleOf('paid', { payments: [part('saved_card', 1400), part('cash', 1400, 'paid', 2)] }) }],
+  },
 }, async (app) => {
-  await split(app, 'saved');
+  await splitTake(app, 'saved');
   await app.confirmed('purchase-confirmation', ['Cash $', '+', '4242'], 'pos-split');
   await app.done();
 });
 scenario('split with a card link is part paid: no pop-up', 'take', {
-  routes: { '/pos/send-link': [200, { ok: true }], '/pos/record-tender': [200, recorded] },
+  routes: { '/pos/record-tender': [200, { ok: true, sale: saleOf('pending', { collected_cents: 1400, remaining_cents: 1400 }) }], '/pos/send-link': [200, linkSent] },
 }, async (app) => {
-  await split(app, 'link');
+  await splitTake(app, 'link');
   await app.unconfirmed('charge-receipt', 'Payment link sent');
 });
-scenario('split whose cash record fails: no pop-up', 'take', {
-  routes: { '/pos/create-intent': [200, paid], '/pos/record-tender': [500, { error: 'Ledger unavailable.' }] },
+scenario('split whose cash record fails: says what was collected, no pop-up', 'take', {
+  routes: { '/pos/create-intent': [200, cardHalf], '/pos/record-tender': [500, { error: 'Ledger unavailable.' }] },
 }, async (app) => {
-  await split(app, 'saved');
-  await app.unconfirmed('charge-error', 'Ledger unavailable');
+  await splitTake(app, 'saved');
+  await app.unconfirmed('charge-error', '$14.00 is collected. $14.00 is still due. Ledger unavailable');
+});
+
+scenario('session packs name the athlete, and a walk-in is asked to choose one', 'take', {}, async (app) => {
+  await app.id('catalog-private-5').click();
+  await app.id('athletes').filter({ hasText: 'Session credits go to Maya Chen' }).waitFor();
+  await app.id('walk-in').click();
+  await app.id('pack-note').waitFor();
+  await app.id('method-cash').click();
+  await app.id('pay-primary').click();
+  await app.unconfirmed('charge-error', 'family and athlete');
+  assert.equal(posCalls(app).length, 0);
+});
+scenario('several items stay in the sale across category tabs', 'take', {}, async (app) => {
+  await add(app);
+  await app.id('catalog-gloves').click();
+  await app.id('category-pack').click();
+  await app.id('catalog-private-5').click();
+  await app.id('category-retail').click();
+  assert.equal(await app.id('qty-gloves').innerText(), '2');
+  assert.equal(await app.id('line-private-5').count(), 1);
+  await app.id('remove-private-5').click();
+  assert.equal(await app.id('line-private-5').count(), 0);
+});
+scenario('Memberships opens enrollment with the family filled in, and charges nothing', 'take', {}, async (app) => {
+  await app.id('category-membership').click();
+  await app.id('signup-athlete-first').waitFor();
+  assert.equal(await app.id('signup-athlete-first').inputValue(), 'Maya');
+  assert.equal(posCalls(app).length, 0);
 });
 
 // ── Quick-sale POS ─────────────────────────────────────────────────────────
@@ -202,6 +266,47 @@ scenario('quick sale: pop-up, then cart and customer are cleared', 'money', { ro
   assert.equal(await app.id('pos-line-gloves').count(), 0);
   assert.equal(await app.id('pos-receipt').count(), 0);
 });
+for (const button of ['pos-cash', 'pos-charge', 'pos-send-link']) {
+  scenario(`quick sale ${button} without a customer: visible error, nothing charged`, 'money', {}, async (app) => {
+    await app.id('pos-product-gloves').click();
+    await app.id(button).click();
+    await app.id('pos-error').filter({ hasText: 'Select a customer' }).waitFor();
+    await app.page.waitForFunction(() => {
+      const box = document.querySelector('[data-testid="pos-error"]').getBoundingClientRect();
+      return box.top >= 0 && box.bottom <= window.innerHeight;
+    });
+    await app.page.screenshot({ path: path.join(shots, `no-customer-${button}.png`) });
+    assert.equal(posCalls(app).length, 0);
+  });
+}
+scenario('quick sale: walk-in cash and card link are both offered', 'money', { routes: { '/pos/send-link': [200, linkSent] } }, async (app) => {
+  await app.id('pos-product-gloves').click();
+  await app.id('pos-walk-in').click();
+  assert.equal(await app.id('pos-cash').count(), 1);
+  await app.id('pos-send-link').click();
+  await app.id('pos-receipt').filter({ hasText: 'Payment link sent' }).waitFor();
+  await app.id('pos-sale-status').scrollIntoViewIfNeeded();
+  await app.page.screenshot({ path: path.join(shots, 'quick-sale-link-pending.png') });
+  assert.equal(await app.id('pos-share-link').count(), 1);
+});
+scenario('quick sale split cash and link', 'money', {
+  routes: { '/pos/record-tender': [200, { ok: true, sale: saleOf('pending', { collected_cents: 1400, remaining_cents: 1400 }) }], '/pos/send-link': [200, linkSent] },
+}, async (app) => {
+  await app.id('pos-product-gloves').click();
+  await app.id('pos-member-maya').click();
+  await split(app, 'link', 'pos-');
+  await app.id('pos-charge-split').click();
+  await app.id('pos-receipt').filter({ hasText: 'Payment link sent' }).waitFor();
+  assert.equal(posCalls(app).length, 2);
+});
+scenario('quick sale entered card', 'money', { routes: cardRoutes }, async (app) => {
+  await app.id('pos-product-gloves').click();
+  await app.id('pos-member-maya').click();
+  await app.id('pos-charge').click();
+  await app.confirmed('purchase-confirmation', ['Card •• 4242'], 'quick-sale-card');
+  await app.done();
+});
+
 // ── New member ─────────────────────────────────────────────────────────────
 async function fillSignup(app) {
   await app.id('signup-first-name').fill('Jordan');

@@ -253,6 +253,7 @@ Row-level policies are still tenant-wide for owners. These paths read the databa
 | `app/api/owner/pos/context/route.ts` | scoped |
 | `app/api/owner/pos/create-intent/route.ts` | scoped |
 | `app/api/owner/pos/record-tender/route.ts` | scoped |
+| `app/api/owner/pos/sale/route.ts` | scoped |
 | `app/api/owner/pos/send-link/route.ts` | scoped |
 | `app/api/owner/pos/validate-promo/route.ts` | scoped |
 | `app/api/owner/products/[id]/route.ts` | shared setting, writes refused |
@@ -416,6 +417,7 @@ Row-level policies are still tenant-wide for owners. These paths read the databa
 - `app/api/crm/worker/route.ts`
 - `app/api/crm/workflows/advance/route.ts`
 - `app/api/marketing/sync/route.ts`
+- `app/api/pos/reconcile/route.ts`
 - `app/api/stripe/connect/callback/route.ts`
 - `app/api/stripe/connect/refresh/route.ts`
 

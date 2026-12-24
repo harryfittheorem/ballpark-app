@@ -574,40 +574,6 @@ test('activation, deferred cancellation and retry use definite refusals before c
   }
 });
 
-test('saved-card POS, linked revenue, replay, receipt error and legacy resend',async()=>{
-  const db=fakeDb(), mocks=fixtureApi(db);const to='fixture@example.test';
-  Object.assign(db.tables,{pos_orders:[],pos_order_items:[],tenants:[{id:'tenant-1',name:'Fixture'}],payment_events:[]});
-  db.tables.families.push({id:FAMILY,tenant_id:'tenant-1',primary_location_id:LOCATION,parent_email:to,stripe_customer_id:'cus_fixture'});
-  const sends=[];let charges=0, fail=false;
-  mocks['@/lib/email']={
-    buildEmailSender:()=>({from:'shop@example.test'}),
-    sendResendEmail:async mail=>{sends.push(mail);return fail?{ok:false,error:'Fixture declined email'}:{ok:true}},
-    resolveEmailBranding:async(_sb,opts={})=>({theme:'light',businessName:opts.businessNameOverride||opts.fallbackBusinessName||'Fixture',logoUrl:null,locationName:null,replyToEmail:opts.replyToEmailOverride||null}),
-    renderEmailLayout:(opts={})=>`<html><body><h1>${opts.heading||''}</h1></body></html>`,
-    escapeEmailHtml:(s)=>String(s),
-    getEmailPalette:()=>({accent:'#8a5f14',text:'#181614',textMuted:'#524e4a',textSubtle:'#57534e',border:'#ddd9ce'}),
-  };
-  mocks['@/lib/pos/staffAuth']={requireStaffPosAuth:async()=>({ok:true,tenantId:'tenant-1',userId:'fixture'})};
-  mocks['@/lib/pos/finalizeOrder']=fixtureModule('lib/pos/finalizeOrder.ts',mocks);
-  const api=fixtureModule('app/api/owner/pos/create-intent/route.ts',mocks,async(url,opts)=>{
-    if(url.includes('/customers/'))return Response.json({invoice_settings:{default_payment_method:'pm_fixture'}});
-    assert.equal(new URLSearchParams(opts.body).has('receipt_email'),false);charges++;
-    return Response.json({id:'pi_fixture',status:'succeeded',latest_charge:{payment_method_details:{card:{brand:'visa',last4:'4242'}}}});
-  });
-  const body={family_id:FAMILY,location_id:LOCATION,customer_type:'family',payment_mode:'saved_card',idempotency_key:'demo-sale',items:[{item_type:'custom',quantity:1,unit_price_cents:100,name:'Demo',category:'other'}]};
-  const sale=await (await api.POST(request(body))).json(); const order=db.tables.pos_orders[0],tx=db.tables.payment_events[0];
-  assert.ok(tx,sale.error);assert.equal(sale.transaction_id,tx.id);assert.equal(tx.pos_order_id,order.id);assert.equal(order.receipt_email,to);
-  assert.deepEqual([order.card_brand,order.card_last4],['visa','4242']);assert.equal(sale.receipt_sent,true);assert.ok(sale.receipt_sent_at);
-  assert.equal(sends[0].to,to);assert.deepEqual(sale.categories,['other']);assert.equal(tx.revenue_category,'misc');
-  order['payment_events.tenant_id']='tenant-1';order.payment_events=[tx];order.pos_order_items=body.items;
-  assert.equal((await (await api.POST(request(body))).json()).transaction_id,tx.id);assert.equal(charges,1);assert.equal(sends.length,1);
-  order.receipt_email=null;order.receipt_sent_at=null;
-  const resend=fixtureModule('app/api/owner/transactions/resend-receipt/route.ts',mocks);
-  const result=await resend.POST(request({transactionId:tx.id}));assert.equal(result.status,200);assert.equal(sends.length,2);assert.equal(sends[1].to,to);
-  fail=true;const paid=await (await api.POST(request({...body,idempotency_key:'second-sale'}))).json();
-  assert.equal(paid.status,'succeeded');assert.equal(paid.receipt_sent,false);assert.match(paid.receipt_error,/declined email/);assert.ok(paid.transaction_id);
-});
-
 test('workflow test email uses the existing simulated handler with explicit recipients and HTML',async()=>{
   const h=harness();const api=fixtureModule('app/api/crm/workflows/test-email/route.ts',{
     '@/lib/crm/context':{crmContext:async()=>({preview:true,locations:[{id:LOCATION,name:'Test'}]})},

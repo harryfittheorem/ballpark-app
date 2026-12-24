@@ -5,7 +5,7 @@
 - [HitTrax v1.3 API flow](hittrax-v13-flow.md) — v1.3 is instant/synchronous; no email confirm; remove requires session token (AuthenticateCloudUserViaThirdParty first); all outbound are GET except CreateCloudUserAccount (POST).
 - [HitTrax poll debugging](hittrax-poll-debugging.md) — cron auth, --use-api deploy, FullPlays field names (TS/Elv/SnId/Res/PV), partial index ON CONFLICT bug, historic backfill SQL.
 - [Per-business branded sender email](per-business-sender-email.md) — shared buildEmailSender/sendResendEmail helper (duplicated portal+edge fns) replaces raw Resend fetch + flat RESEND_FROM_EMAIL everywhere.
-- [Supabase target verification](supabase-cli-link.md) — treat the target as shared with production; post-merge auto-pushes migrations, so keep unapproved schemas isolated.
+- [Supabase target verification](supabase-cli-link.md) — treat the target as shared with production; release holds can make post-merge skip all DB pushes; verify installation, never assume it.
 - [Published environment status](published-environment-status.md) — owner says there are no users yet; the published environment is pre-production.
 - [JWT claims vs app_metadata](jwt-claims-app-metadata.md) — Custom Access Token Hook injects claims into JWT payload only, never into raw_app_meta_data; edge functions must decode the JWT to read tenant_id/app_role.
 - [Supabase auth callback locking](supabase-auth-callback-lock.md) — defer session-dependent work outside auth subscribers or permission refreshes can deadlock.
@@ -71,3 +71,4 @@
 - [Request logs for diagnosis](supabase-request-logs.md) — shared-project logs show which real phone/web calls failed; no test records needed.
 - [Staff attendance and Manage Session](staff-attendance-rules.md) — expected behavior of check-in/no-show/cancel/assign; parent self check-in hidden on purpose.
 - [Server-streamed promises](server-streamed-promises.md) — wrap promise props in Promise.resolve before .then().catch(), or the page crashes.
+- [POS checkout completion](pos-checkout-completion.md) — one server completion path for every tender; stable sale key on retry; card links need the reconcile job, not just the webhook.

@@ -391,6 +391,12 @@ export interface CatalogItem {
   planId?: string;
   /** Set when the row came from products. */
   productId?: string;
+  /** Units on hand. Null or absent means unlimited. */
+  stock?: number | null;
+  /** A session pack: needs a family and athlete, and adds session credits. */
+  isPack?: boolean;
+  /** Credits one unit adds. Absent on a pack means it is not set up and cannot be sold. */
+  packSessions?: number | null;
 }
 
 export interface PromoOffer {
@@ -481,6 +487,8 @@ export interface CheckoutDraft {
   promoError: string | null;
   redeemRewards: boolean;
   receiptOn: boolean;
+  /** Typed email for the receipt or card link. Blank uses the family's email. */
+  email?: string;
   splitOn: boolean;
   splitFirst: PayMethod | null;
   splitSecond: PayMethod | null;

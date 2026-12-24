@@ -1,15 +1,16 @@
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Banknote, Check, CreditCard, Crown, Link2, Minus, Plus, Search, Shirt, Ticket, UserRound, Users } from 'lucide-react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Banknote, Check, CreditCard, Crown, Link2, Plus, Search, Shirt, Ticket, UserRound, Users } from 'lucide-react-native';
 
 import { SkeletonGrid, SkeletonList } from '@/components/ui/Skeleton';
 import type { OwnerMoneyStackParamList, OwnerTabParamList } from '@/navigation/types';
-import type { CatalogCategory } from '@/owner/types';
+import type { CatalogCategory, PayMethod } from '@/owner/types';
 import { money } from '@/owner/format';
-import { locationBook, moneyExact, pipelineTotal, quoteCheckout, sumWeekCents, taxPercentLabel, weekBooks } from '@/owner/money';
+import { customerChosen, locationBook, moneyExact, pipelineTotal, quoteCheckout, sumWeekCents, taxPercentLabel, weekBooks } from '@/owner/money';
 import { readOwnerShot } from '@/owner/qa';
+import { POS_EMPTY_CART, POS_NO_CUSTOMER, saleMember, unsellableReason } from '@/owner/posSale';
 import { useOwner } from '@/owner/workspace';
 import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
 import { useOwnerPalette } from '@/theme/ownerTheme';
@@ -21,6 +22,10 @@ import { CardFields } from './CardFields';
 import { PosPaymentSheet } from './PosPaymentSheet';
 import { AccountButton, Avatar, Card, Notice, OwnerPage, Pill, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
 import { PrimaryButton, QuietButton, SectionHead, Segmented, SwitchToggle } from './moneyUi';
+import {
+  PosAthletes, PosCartLines, PosReceipt, PosSaleStatus, PosSplit,
+  useChooseCustomer, useEnrollmentHandoff, usePosScreen,
+} from './posUi';
 
 type MoneyView = 'today' | 'week';
 
@@ -70,15 +75,11 @@ export default function MoneyScreen() {
   const [boardOpen, setBoardOpen] = useState(false);
   const [posQuery, setPosQuery] = useState('');
   const [posCategory, setPosCategory] = useState<'all' | CatalogCategory>('all');
-  const [cart, setCart] = useState<{ id: string; qty: number }[]>([]);
   const [customerMode, setCustomerMode] = useState<'family' | 'walk-in'>('family');
-  const [customerId, setCustomerId] = useState<string | 'walk-in' | ''>('');
   const [familyQuery, setFamilyQuery] = useState('');
   const [familyPickerOpen, setFamilyPickerOpen] = useState(true);
-  const [posError, setPosError] = useState('');
   const [promoOpen, setPromoOpen] = useState(false);
   const [promoCode, setPromoCode] = useState('');
-  const [redeemRewards, setRedeemRewards] = useState(false);
   const [cardOpen, setCardOpen] = useState(false);
   // Take Payment shares the card intent, so only open it for a sale started here.
   const [cardHere, setCardHere] = useState(false);
@@ -101,94 +102,64 @@ export default function MoneyScreen() {
     if (!needle) return true;
     return `${item.name} ${item.detail}`.toLowerCase().includes(needle);
   });
-  const cartRows = cart.map((line) => {
-    const item = desk.catalog.find((row) => row.id === line.id);
-    return item ? { ...line, item } : null;
-  }).filter((row): row is { id: string; qty: number; item: (typeof desk.catalog)[number] } => row !== null);
+  const checkout = desk.checkout;
+  const cart = checkout.cart;
+  const customerId = checkout.memberId;
   const families = owner.state.members.filter((member) => member.locationId === owner.state.locationId);
-  const customer = customerId === 'walk-in' || !customerId ? null : families.find((member) => member.id === customerId) ?? null;
+  const customer = saleMember(families, customerId);
   const visibleFamilies = families.filter((member) => {
     const needle = familyQuery.trim().toLowerCase();
     if (!needle) return true;
     return `${member.name} ${member.parentName} ${member.email ?? ''}`.toLowerCase().includes(needle);
   });
-  const posDesk = {
-    ...desk,
-    checkout: {
-      ...desk.checkout,
-      memberId: customerId || '',
-      itemId: cart[0]?.id ?? '',
-      cart,
-      promoCode: desk.checkout.promoCode,
-      redeemRewards: Boolean(customer) && redeemRewards,
-    },
-  };
-  const quote = quoteCheckout(posDesk, customer?.points ?? 0);
-  const familyReady = Boolean(customer);
-  const canSavedCard = familyReady && Boolean(customer?.cardLabel);
-  const canSendLink = familyReady;
+  const quote = quoteCheckout(desk, customer?.points ?? 0);
+  const canSavedCard = Boolean(customer?.cardLabel) && !checkout.splitOn;
   const qtyFor = (id: string) => cart.find((row) => row.id === id)?.qty ?? 0;
-  const addProduct = (id: string) => {
-    setCart((rows) => {
-      const found = rows.find((row) => row.id === id);
-      if (found) return rows.map((row) => row.id === id ? { ...row, qty: row.qty + 1 } : row);
-      return [...rows, { id, qty: 1 }];
-    });
-    setPosError('');
-  };
-  const setQty = (id: string, qty: number) => {
-    setCart((rows) => {
-      if (qty <= 0) return rows.filter((row) => row.id !== id);
-      return rows.map((row) => row.id === id ? { ...row, qty } : row);
-    });
-    setPosError('');
-  };
-  const syncCheckout = (method: 'saved-card' | 'card' | 'cash' | 'link') => {
-    owner.patchCheckout({
-      memberId: customerId,
-      itemId: cart[0]?.id ?? '',
-      cart,
-      category: cartRows[0]?.item.category ?? desk.checkout.category,
-      method,
-      redeemRewards: Boolean(customer) && redeemRewards,
-      splitOn: false,
-      error: null,
-    });
-  };
+  const chooseCustomer = useChooseCustomer();
+  const openEnrollment = useEnrollmentHandoff(() => navigation.navigate('NewMember'));
+  usePosScreen();
+  const needsCustomer = checkout.error === POS_NO_CUSTOMER;
+  const scroller = useRef<ScrollView>(null);
+  const customerTop = useRef(0);
+  /** Missing customer first: the picker opens and comes into view with the reason. */
   const requireSale = (): boolean => {
-    if (!cartRows.length) { setPosError('Add a product before selling. Nothing was charged.'); return false; }
-    if (!customerId) { setPosError('Select a customer before selling. Nothing was charged.'); return false; }
+    if (!customerChosen(customerId)) {
+      setCustomerMode('family');
+      setFamilyPickerOpen(true);
+      owner.patchCheckout({ error: POS_NO_CUSTOMER });
+      scroller.current?.scrollTo({ y: customerTop.current, animated: true });
+      return false;
+    }
+    if (!cart.length) {
+      owner.patchCheckout({ error: POS_EMPTY_CART });
+      return false;
+    }
     return true;
   };
+  const pay = (method: PayMethod) => {
+    if (!requireSale()) return;
+    owner.patchCheckout({ method, splitOn: false, error: null });
+    owner.chargeCheckout({ method });
+  };
   const saleLocked = owner.posBusy || Boolean(owner.posPayment);
-  // Empty the cart once it is paid so the same items cannot be charged again.
   useEffect(() => {
-    if (desk.checkout.status !== 'paid') return;
-    setCart([]);
-    setRedeemRewards(false);
-  }, [desk.checkout.status]);
+    if (!owner.posPayment && !owner.posBusy) setCardHere(false);
+  }, [owner.posPayment, owner.posBusy]);
   // Done on the success pop-up also forgets who bought and any typed card.
   useEffect(() => {
     if (!owner.clearedSales) return;
-    setCart([]);
-    setCustomerId('');
     setCustomerMode('family');
     setFamilyQuery('');
     setFamilyPickerOpen(true);
-    setRedeemRewards(false);
     setPromoCode('');
     setPan('');
     setExp('');
     setCvc('');
-    setCardHere(false);
-    setPosError('');
+    setCardOpen(false);
   }, [owner.clearedSales]);
-  // A split with a card link still has money to collect.
-  const partPaid = desk.checkout.status === 'paid' && /payment link sent|card link/i.test(desk.checkout.receipt ?? '');
   const failed = todayBook?.failed ?? [];
   const openFailed = failed.filter((charge) => charge.state === 'open' || charge.state === 'failed');
   const ledger = [...(todayBook?.disputes ?? []), ...(todayBook?.refunds ?? [])];
-  const membershipInCart = cartRows.some((line) => line.item.category === 'membership');
   useEffect(() => {
     if (!cardOpen) return;
     if (desk.checkout.status === 'paid' || desk.checkout.status === 'link-sent') setCardOpen(false);
@@ -196,7 +167,7 @@ export default function MoneyScreen() {
 
   return (
     <OwnerPage testID="money-screen">
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scroller} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={frame.page}>
           {!reportsOpen ? (
             <>
@@ -219,22 +190,14 @@ export default function MoneyScreen() {
                     <Check color={ownerBright.card} size={20} strokeWidth={3} />
                   </View>
                   <View style={styles.flex}>
-                    <Text style={styles.successTitle}>{desk.checkout.status === 'link-sent' ? 'Link ready' : partPaid ? 'Part paid · link pending' : 'Sale complete'}</Text>
+                    <Text style={styles.successTitle}>{desk.checkout.status === 'link-sent' ? 'Payment pending' : 'Sale complete'}</Text>
                     <Text testID="pos-receipt" style={styles.successText}>{desk.checkout.receipt}</Text>
-                    {owner.posPaymentLinkUrl ? (
-                      <Pressable
-                        testID="pos-share-link"
-                        accessibilityRole="button"
-                        style={styles.changeHit}
-                        onPress={() => { void Share.share({ message: `Complete your payment: ${owner.posPaymentLinkUrl}` }); }}
-                      >
-                        <Text style={styles.openBoardText}>Share payment link</Text>
-                      </Pressable>
-                    ) : null}
                   </View>
                 </View>
               ) : null}
+              <PosSaleStatus prefix="pos-" />
 
+              <View onLayout={(event) => { customerTop.current = event.nativeEvent.layout.y; }}>
               <StepTitle step="1" title="Customer" styles={styles} />
               <View style={styles.toggle}>
                 <Pressable
@@ -243,9 +206,8 @@ export default function MoneyScreen() {
                   accessibilityState={{ selected: customerMode === 'family' }}
                   onPress={() => {
                     setCustomerMode('family');
-                    if (customerId === 'walk-in') setCustomerId('');
+                    if (customerId === 'walk-in') owner.patchCheckout({ memberId: '', email: '' });
                     setFamilyPickerOpen(customerId === 'walk-in' || !customerId);
-                    setPosError('');
                   }}
                   style={[styles.toggleItem, customerMode === 'family' && styles.toggleOn]}
                 >
@@ -258,10 +220,8 @@ export default function MoneyScreen() {
                   accessibilityState={{ selected: customerMode === 'walk-in' }}
                   onPress={() => {
                     setCustomerMode('walk-in');
-                    setCustomerId('walk-in');
+                    chooseCustomer('walk-in');
                     setFamilyPickerOpen(false);
-                    setRedeemRewards(false);
-                    setPosError('');
                   }}
                   style={[styles.toggleItem, customerMode === 'walk-in' && styles.toggleOn]}
                 >
@@ -269,8 +229,9 @@ export default function MoneyScreen() {
                   <Text style={[styles.catText, customerMode === 'walk-in' && styles.catTextOn]}>Walk-in Customer</Text>
                 </Pressable>
               </View>
-              {customerMode === 'walk-in' ? (
-                <Text testID="pos-walk-in-note" style={styles.posHelp}>Walk-in has no saved card. Enter the card or take cash.</Text>
+              {needsCustomer ? <Text testID="pos-error" accessibilityRole="alert" style={styles.errorPad}>{checkout.error}</Text> : null}
+              {customerId === 'walk-in' ? (
+                <Text testID="pos-walk-in-note" style={styles.posHelp}>Walk-in has no saved card. Enter the card, send a card link or take cash.</Text>
               ) : customer && !familyPickerOpen ? (
                 <View testID="pos-selected-family" style={styles.selectedChip}>
                   <Avatar initials={customer.initials} gold />
@@ -295,9 +256,9 @@ export default function MoneyScreen() {
                       testID={`pos-member-${member.id}`}
                       accessibilityRole="button"
                       onPress={() => {
-                        setCustomerId(member.id);
+                        chooseCustomer(member.id, member.cardLabel);
+                        setCustomerMode('family');
                         setFamilyPickerOpen(false);
-                        setPosError('');
                       }}
                       style={[styles.familyRow, customerId === member.id && styles.familyRowOn]}
                     >
@@ -314,6 +275,8 @@ export default function MoneyScreen() {
                   {!awaitingData && !visibleFamilies.length ? <Text style={styles.more}>No family matches that name.</Text> : null}
                 </View>
               )}
+
+              </View>
 
               <StepTitle step="2" title="Products" styles={styles} />
               <View style={[styles.searchBar, styles.productSearch]}>
@@ -335,7 +298,7 @@ export default function MoneyScreen() {
                   ['pack', 'Packs'],
                   ['retail', 'Gear'],
                 ] as const).map(([id, label]) => (
-                  <Pressable key={id} testID={`pos-cat-${id}`} onPress={() => setPosCategory(id)} style={[styles.cat, posCategory === id && styles.catOn]}>
+                  <Pressable key={id} testID={`pos-cat-${id}`} onPress={() => (id === 'membership' ? openEnrollment() : setPosCategory(id))} style={[styles.cat, posCategory === id && styles.catOn]}>
                     <Text style={[styles.catText, posCategory === id && styles.catTextOn]}>{label}</Text>
                   </Pressable>
                 ))}
@@ -354,7 +317,7 @@ export default function MoneyScreen() {
                       key={item.id}
                       testID={`pos-product-${item.id}`}
                       accessibilityRole="button"
-                      onPress={() => addProduct(item.id)}
+                      onPress={() => (item.category === 'membership' ? openEnrollment(item.id) : owner.addPosItem(item.id))}
                       style={({ pressed }) => [styles.product, qty > 0 && styles.productOn, pressed && styles.pressed]}
                     >
                       <View style={styles.productTop}>
@@ -364,7 +327,7 @@ export default function MoneyScreen() {
                         {qty > 0 ? <Text testID={`pos-badge-${item.id}`} style={styles.qtyBadge}>×{qty}</Text> : null}
                       </View>
                       <Text style={styles.name} numberOfLines={2}>{item.name}</Text>
-                      <Text style={styles.sub} numberOfLines={1}>{item.detail}</Text>
+                      <Text style={styles.sub} numberOfLines={1}>{unsellableReason(item) ? (item.isPack && !item.packSessions ? 'Needs setup on the web' : 'Out of stock') : item.detail}</Text>
                       <View style={styles.productFoot}>
                         <Text style={styles.productPrice}>{money(item.priceCents)}</Text>
                         <View style={styles.addDot}>
@@ -379,31 +342,9 @@ export default function MoneyScreen() {
 
               <StepTitle step="3" title="Current Sale" styles={styles} />
               <Card testID="pos-cart">
-                {cartRows.length === 0 ? <Text style={styles.empty}>Tap a product to start a sale.</Text> : null}
-                {cartRows.map((line) => (
-                  <View key={line.id} testID={`pos-line-${line.id}`} style={styles.cartLine}>
-                    <View style={styles.cartTop}>
-                      <View style={styles.flex}>
-                        <Text style={styles.name}>{line.item.name}</Text>
-                        <Text style={styles.sub}>{moneyExact(line.item.priceCents)} × {line.qty}</Text>
-                      </View>
-                      <Text testID={`pos-line-total-${line.id}`} style={styles.lineTotal}>{moneyExact(line.item.priceCents * line.qty)}</Text>
-                    </View>
-                    <View style={styles.stepper}>
-                      <Pressable testID={`pos-minus-${line.id}`} accessibilityRole="button" accessibilityLabel="One fewer" onPress={() => setQty(line.id, line.qty - 1)} style={styles.stepHit}>
-                        <Minus color={ownerBright.ink} size={18} />
-                      </Pressable>
-                      <Text testID={`pos-qty-${line.id}`} style={styles.qtyValue}>{line.qty}</Text>
-                      <Pressable testID={`pos-plus-${line.id}`} accessibilityRole="button" accessibilityLabel="One more" onPress={() => setQty(line.id, line.qty + 1)} style={styles.stepHit}>
-                        <Plus color={ownerBright.ink} size={18} />
-                      </Pressable>
-                      <View style={styles.flex} />
-                      <Pressable testID={`pos-remove-${line.id}`} accessibilityRole="button" onPress={() => setQty(line.id, 0)} style={styles.removeHit}>
-                        <Text style={styles.removeText}>Remove</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                ))}
+                {cart.length === 0 ? <Text style={styles.empty}>Tap a product to start a sale.</Text> : null}
+                <PosCartLines prefix="pos-" />
+                <PosAthletes prefix="pos-" />
                 <Pressable testID="pos-promo" accessibilityRole="button" onPress={() => setPromoOpen(true)} style={styles.breakRow}>
                   <Text style={styles.sub}>Promo</Text>
                   <Text style={styles.promoValue}>{desk.checkout.promoCode ? `${desk.checkout.promoCode} (−${moneyExact(quote.promoCents)})` : 'Add code'}</Text>
@@ -412,7 +353,7 @@ export default function MoneyScreen() {
                 {customer && owner.preview ? (
                   <View style={styles.breakRow}>
                     <Text style={styles.sub}>Redeem rewards ({customer.points} pts)</Text>
-                    <SwitchToggle testID="pos-rewards" label="Redeem rewards" on={redeemRewards} onPress={() => setRedeemRewards((on) => !on)} />
+                    <SwitchToggle testID="pos-rewards" label="Redeem rewards" on={checkout.redeemRewards} onPress={() => owner.patchCheckout({ redeemRewards: !checkout.redeemRewards })} />
                   </View>
                 ) : null}
                 <View style={styles.breakRow}>
@@ -441,15 +382,17 @@ export default function MoneyScreen() {
                 </View>
                 <Text testID="pos-timing" style={styles.timing}>
                   Charged today: {moneyExact(quote.totalCents)}.
-                  {membershipInCart
-                    ? ' Membership renews monthly. This POS sale charges today’s amount only; recurring billing is not started from this phone.'
-                    : ' No future charge is scheduled from this sale.'}
+                  {' '}No future charge is scheduled from this sale.
                   {desk.billing.stripePayoutInterval ? ` Location payouts: ${desk.billing.stripePayoutInterval}.` : ''}
                 </Text>
               </Card>
 
-              {posError ? <Text testID="pos-error" style={styles.errorPad}>{posError}</Text> : null}
-              {desk.checkout.error ? <Text testID="pos-charge-error" style={styles.errorPad}>{desk.checkout.error}</Text> : null}
+              <Card testID="pos-options">
+                <PosReceipt prefix="pos-" />
+                <PosSplit prefix="pos-" />
+              </Card>
+
+              {checkout.error && !needsCustomer ? <Text testID="pos-charge-error" style={styles.errorPad}>{checkout.error}</Text> : null}
               {owner.posBusy ? (
                 <View testID="pos-processing" style={styles.processing}>
                   <ActivityIndicator color={ownerBright.ink} />
@@ -465,16 +408,24 @@ export default function MoneyScreen() {
                 />
               ) : null}
               <View style={[styles.payRow, saleLocked && styles.locked]} pointerEvents={saleLocked ? 'none' : 'auto'}>
+                {checkout.splitOn ? (
+                  <PrimaryButton
+                    testID="pos-charge-split"
+                    label={`Charge split · ${moneyExact(quote.totalCents)}`}
+                    disabled={saleLocked}
+                    onPress={() => {
+                      if (!requireSale()) return;
+                      owner.patchCheckout({ error: null });
+                      owner.chargeCheckout({ method: checkout.splitFirst ?? 'cash' });
+                    }}
+                  />
+                ) : null}
                 {canSavedCard ? (
                   <PrimaryButton
                     testID="pos-charge-saved"
                     label={`Charge Saved Card · ${moneyExact(quote.totalCents)}`}
                     disabled={saleLocked}
-                    onPress={() => {
-                      if (!requireSale()) return;
-                      syncCheckout('saved-card');
-                      owner.chargeCheckout({ method: 'saved-card' });
-                    }}
+                    onPress={() => pay('saved-card')}
                   />
                 ) : null}
                 <View style={styles.tiles}>
@@ -487,8 +438,7 @@ export default function MoneyScreen() {
                     disabled={saleLocked}
                     onPress={() => {
                       if (!requireSale()) return;
-                      syncCheckout('card');
-                      setPosError('');
+                      owner.patchCheckout({ method: 'card', splitOn: false, error: null });
                       if (owner.preview) {
                         setCardOpen(true);
                         return;
@@ -498,22 +448,15 @@ export default function MoneyScreen() {
                       owner.startPosCardPayment();
                     }}
                   />
-                  {canSendLink ? (
-                    <PayTile
-                      testID="pos-send-link"
-                      label="Send card link"
-                      icon={Link2}
-                      styles={styles}
-                      color={ownerBright.ink}
-                      disabled={saleLocked}
-                      onPress={() => {
-                        if (!requireSale()) return;
-                        syncCheckout('link');
-                        owner.chargeCheckout({ method: 'link' });
-                        setPosError('');
-                      }}
-                    />
-                  ) : null}
+                  <PayTile
+                    testID="pos-send-link"
+                    label="Send card link"
+                    icon={Link2}
+                    styles={styles}
+                    color={ownerBright.ink}
+                    disabled={saleLocked}
+                    onPress={() => pay('link')}
+                  />
                   <PayTile
                     testID="pos-cash"
                     label="Take cash"
@@ -521,11 +464,7 @@ export default function MoneyScreen() {
                     styles={styles}
                     color={ownerBright.ink}
                     disabled={saleLocked}
-                    onPress={() => {
-                      if (!requireSale()) return;
-                      syncCheckout('cash');
-                      owner.chargeCheckout({ method: 'cash' });
-                    }}
+                    onPress={() => pay('cash')}
                   />
                 </View>
               </View>
@@ -697,15 +636,9 @@ export default function MoneyScreen() {
                           return;
                         }
                         if (task.memberId) {
-                          const item = desk.catalog.find((row) => row.category === 'pack') ?? desk.catalog[0];
-                          owner.patchCheckout({
-                            memberId: task.memberId,
-                            itemId: item?.id ?? desk.checkout.itemId,
-                            cart: item ? [{ id: item.id, qty: 1 }] : [],
-                            category: item?.category ?? desk.checkout.category,
-                          });
+                          owner.patchCheckout({ category: 'pack', error: null });
+                          navigation.navigate('TakePayment', { memberId: task.memberId });
                         }
-                        navigation.navigate('TakePayment', { memberId: task.memberId });
                       }}
                     />
                   </View>
@@ -763,8 +696,8 @@ export default function MoneyScreen() {
 
       <Sheet testID="pos-card-sheet" visible={cardOpen} title="Enter card" onClose={() => setCardOpen(false)}>
         <Text style={styles.sub}>This charges every item in the current sale. Stripe test cards only. 4242 4242 4242 4242 succeeds. A real card number is refused, and nothing is charged.</Text>
-        {cartRows.map((line) => (
-          <Text key={line.id} style={styles.sheetLine}>{line.item.name} ×{line.qty} · {moneyExact(line.item.priceCents * line.qty)}</Text>
+        {quote.lines.map((line) => (
+          <Text key={line.item.id} style={styles.sheetLine}>{line.item.name} ×{line.qty} · {moneyExact(line.lineCents)}</Text>
         ))}
         <Text testID="pos-card-total" style={styles.name}>Total due today · {moneyExact(quote.totalCents)}</Text>
         <CardFields
@@ -784,7 +717,7 @@ export default function MoneyScreen() {
           label={`Charge test card · ${moneyExact(quote.totalCents)}`}
           onPress={() => {
             if (!requireSale()) return;
-            syncCheckout('card');
+            owner.patchCheckout({ method: 'card', splitOn: false, error: null });
             owner.chargeCheckout({ method: 'card', pan, exp, cvc });
           }}
         />
@@ -848,14 +781,6 @@ function makeStyles(ownerBright: OwnerPalette) {
   successText: { marginTop: 2, fontFamily: fontFamilies.interMedium, fontSize: 13, lineHeight: 18, color: ownerBright.ink },
   selectedChip: { marginHorizontal: 16, backgroundColor: ownerBright.card, borderRadius: 20, borderWidth: 1.5, borderColor: ownerBright.gold, paddingHorizontal: 14, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 12 },
   changeHit: { minHeight: ownerHit.min, justifyContent: 'center', paddingHorizontal: 8 },
-  cartLine: { paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: ownerBright.hairline, gap: 8 },
-  cartTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  stepHit: { width: 40, height: 40, borderRadius: 20, backgroundColor: ownerBright.quiet, alignItems: 'center', justifyContent: 'center' },
-  qtyValue: { minWidth: 28, textAlign: 'center', fontFamily: fontFamilies.interBold, fontSize: 16, color: ownerBright.ink },
-  removeHit: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
-  removeText: { fontFamily: fontFamilies.interSemiBold, fontSize: 14, color: ownerBright.danger },
-  lineTotal: { fontFamily: fontFamilies.interBold, fontSize: 16, color: ownerBright.ink },
   // A summary, not a control: no fill, so it never reads as a button.
   totalPanel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 8, paddingVertical: 12, borderTopWidth: 2, borderTopColor: ownerBright.ink },
   totalLabel: { fontFamily: fontFamilies.interSemiBold, fontSize: 14, color: ownerBright.ink },

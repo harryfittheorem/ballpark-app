@@ -22,11 +22,11 @@ async function onGET(req: Request) {
 
   const supabase = createServiceClient();
 
-  const [productsRes, locationsRes, familiesRes, recentOrdersRes] = await Promise.all([
+  const [productsRes, locationsRes, familiesRes, recentOrdersRes, sessionTypesRes] = await Promise.all([
     supabase
       .from('products')
       .select(
-        'id, name, description, sku, category, image_url, points_cost, dollar_price_cents, is_redeemable, is_purchasable, inventory_count, is_active, sort_order',
+        'id, name, description, sku, category, image_url, points_cost, dollar_price_cents, is_redeemable, is_purchasable, inventory_count, is_active, sort_order, pack_session_type_id, pack_sessions',
       )
       .eq('tenant_id', auth.tenantId)
       .order('sort_order', { ascending: true })
@@ -50,11 +50,13 @@ async function onGET(req: Request) {
     supabase
       .from('pos_orders')
       .select(
-        'id, location_id, family_id, customer_type, customer_name, customer_email, payment_mode, subtotal_cents, discount_cents, tax_cents, total_cents, promo_code, card_brand, card_last4, status, receipt_email, receipt_sent_at, paid_at, created_at, pos_order_items(id, name, quantity, unit_price_cents, line_total_cents, item_type, category)',
+        'id, location_id, family_id, customer_type, customer_name, customer_email, payment_mode, subtotal_cents, discount_cents, tax_cents, total_cents, promo_code, card_brand, card_last4, status, receipt_email, receipt_sent_at, receipt_error, fulfillment_error, paid_at, created_at, pos_order_payments(method, amount_cents, status, checkout_url), pos_order_items(id, name, quantity, unit_price_cents, line_total_cents, item_type, category)',
       )
       .eq('tenant_id', auth.tenantId)
       .order('created_at', { ascending: false })
       .limit(20),
+
+    supabase.from('session_types').select('id, name').eq('tenant_id', auth.tenantId).order('name', { ascending: true }),
   ]);
 
   // Fallback if pos_tax_rate_bps column hasn't been pushed yet in an unmigrated env
@@ -78,7 +80,7 @@ async function onGET(req: Request) {
       .eq('tenant_id', auth.tenantId)
       .order('sort_order', { ascending: true })
       .order('name', { ascending: true });
-    products = (fallback.data ?? []).map((p) => ({ ...p, sku: null }));
+    products = (fallback.data ?? []).map((p) => ({ ...p, sku: null, pack_session_type_id: null, pack_sessions: null }));
   }
 
   const families = (familiesRes.data ?? []).map((f) => {
@@ -109,6 +111,10 @@ async function onGET(req: Request) {
       cardBrand: row.card_brand ?? null,
       cardLast4: row.card_last4 ?? null,
       kidNames,
+      kids: (row.kids ?? []).map((k) => ({
+        id: k.id,
+        name: [k.first_name, k.last_name].filter(Boolean).join(' ').trim() || 'Athlete',
+      })),
     };
   });
 
@@ -143,6 +149,7 @@ async function onGET(req: Request) {
     families,
     recentOrders: recentOrdersRes.error ? [] : (recentOrdersRes.data ?? []),
     stripePublishableKey,
+    sessionTypes: sessionTypesRes.data ?? [],
     billing: {
       taxColumn: 'locations.pos_tax_rate_bps',
       locations: billingLocations,

@@ -1,6 +1,6 @@
 import { receiptCardLabel, receiptDate, type EnrollmentReceipt } from './enrollReceipt';
 import { initials } from './format';
-import { blankSignup, findPromo, isE2eLabel, moneyExact, signupFullName, splitPersonName } from './money';
+import { blankCheckout, blankSignup, findPromo, isE2eLabel, moneyExact, signupFullName, splitPersonName } from './money';
 import type {
   CheckoutDraft,
   DeskTask,
@@ -15,6 +15,7 @@ export type MoneyAction =
   | { type: 'checkout-patch'; patch: Partial<CheckoutDraft> }
   | { type: 'apply-promo'; code: string }
   | { type: 'remember-promo'; promo: PromoOffer }
+  | { type: 'pos-catalog'; items: MoneyDesk['catalog'] }
   | { type: 'fail-charge'; message: string }
   | { type: 'complete-charge'; status: 'paid' | 'link-sent' | 'later'; receipt: string; last4: string | null; totalCents: number }
   | { type: 'retry-failed'; id: string; outcome: 'retried' | 'failed'; error: string | null }
@@ -66,6 +67,10 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
         money.checkout.promoCode = action.promo.code;
         money.checkout.promoError = null;
       });
+    case 'pos-catalog':
+      return withMoney(state, (money) => {
+        money.catalog = [...money.catalog.filter((item) => item.category === 'membership'), ...action.items];
+      });
     case 'apply-promo': {
       const promo = findPromo(state.money.promos, action.code);
       return withMoney(state, (money) => {
@@ -95,6 +100,15 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
         money.checkout.receipt = action.receipt;
         money.checkout.last4 = action.last4;
         if (action.status === 'paid') {
+          // A finished sale leaves nothing behind that could be charged again.
+          money.checkout = {
+            ...blankCheckout('', ''),
+            category: money.checkout.category,
+            receiptOn: money.checkout.receiptOn,
+            status: 'paid',
+            receipt: action.receipt,
+            last4: action.last4,
+          };
           const book = money.books.find((row) => row.locationId === state.locationId);
           if (book) {
             book.todayCents += action.totalCents;
@@ -193,10 +207,6 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
           enrollmentFamilyId: null,
           enrollmentKidId: null,
         };
-        if (draft.planId) {
-          money.checkout.itemId = draft.planId;
-          money.checkout.cart = [{ id: draft.planId, qty: 1 }];
-        }
       });
     case 'signup-patch':
       return withMoney(state, (money) => {

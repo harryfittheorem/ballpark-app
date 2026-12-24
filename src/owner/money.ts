@@ -165,9 +165,7 @@ export function findPromo(promos: PromoOffer[], code: string): PromoOffer | null
 }
 
 export function checkoutCart(desk: MoneyDesk): { id: string; qty: number }[] {
-  if (desk.checkout.cart.length > 0) return desk.checkout.cart;
-  if (desk.checkout.itemId) return [{ id: desk.checkout.itemId, qty: 1 }];
-  return [];
+  return desk.checkout.cart;
 }
 
 export function quoteCheckout(desk: MoneyDesk, points: number): Quote {
@@ -177,7 +175,7 @@ export function quoteCheckout(desk: MoneyDesk, points: number): Quote {
     if (!item || line.qty <= 0) continue;
     lines.push({ item, qty: line.qty, lineCents: item.priceCents * line.qty });
   }
-  const item = lines[0]?.item ?? desk.catalog.find((row) => row.id === desk.checkout.itemId) ?? null;
+  const item = lines[0]?.item ?? null;
   const priceCents = lines.reduce((sum, line) => sum + line.lineCents, 0);
   const promo = desk.checkout.promoCode ? findPromo(desk.promos, desk.checkout.promoCode) : null;
   const promoCents = promoOffCents(priceCents, promo);
@@ -507,13 +505,14 @@ export function blankSignup(planId: string): SignupForm {
 export function blankCheckout(memberId: string | 'walk-in', itemId: string): CheckoutDraft {
   return {
     memberId,
-    category: 'membership',
+    category: 'pack',
     itemId,
     cart: [],
     promoCode: null,
     promoError: null,
     redeemRewards: false,
     receiptOn: true,
+    email: '',
     splitOn: false,
     splitFirst: null,
     splitSecond: null,

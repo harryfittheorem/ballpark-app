@@ -68,7 +68,7 @@ export type TableRule = 'located' | 'home' | 'shared' | 'tenant-only' | 'unknown
 export function ownerTableRule(table: string): TableRule {
   if (tenantOnlyTables.has(table)) return 'tenant-only';
   if (sharedTables.has(table) || table.startsWith('crm_ai_')) return 'shared';
-  if (located.has(table) || ['locations', 'retention_reporting_locations', 'coaches', 'coach_messages', 'pos_order_items', 'crm_lead_appointments', 'video_annotations'].includes(table)) return 'located';
+  if (located.has(table) || ['locations', 'retention_reporting_locations', 'coaches', 'coach_messages', 'pos_order_items', 'pos_order_payments', 'crm_lead_appointments', 'video_annotations'].includes(table)) return 'located';
   if (table === 'families' || table === 'payment_events' || table === 'billing_adjustments' || table === 'retention_membership_history'
     || familyTables.has(table) || kidTables.has(table) || planTables.has(table)) return 'home';
   return 'unknown';
@@ -107,7 +107,7 @@ export function ownerScopedUrl(url: URL, ids: string[]) {
     home('');
     home('agent_kid.');
     q.append('or', '(agent_home.not.is.null,agent_kid.not.is.null)');
-  } else if (table === 'pos_order_items') {
+  } else if (table === 'pos_order_items' || table === 'pos_order_payments') {
     embed('agent_order:pos_order_id!inner()');
     q.append('agent_order.location_id', only);
   } else if (table === 'crm_lead_appointments') {

@@ -13,3 +13,7 @@ export async function listLocationCages() { return []; }
 export async function fetchOwnerCalendarSnapshot() { return null; }
 export async function fetchOwnerCalendarDaySlots() { return { ok: false }; }
 export async function fetchStaffFreeCages() { return []; }
+export async function bookOwnerCalendarSlot() { return { ok: false }; }
+export async function fetchAthleteAge() { return null; }
+export async function fetchOwnerBookingLocation() { return { timezone: 'America/Chicago', cageRentalEnabled: false }; }
+export async function fetchOwnerCalendarOpenDays() { return { slotsByDay: new Map(), complete: true }; }

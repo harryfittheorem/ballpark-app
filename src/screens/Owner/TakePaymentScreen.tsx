@@ -2,19 +2,19 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMemo, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Search } from 'lucide-react-native';
 
 import type { OwnerMoneyStackParamList } from '@/navigation/types';
 import {
   customerChosen,
-  formatSplitMethodLabel,
   moneyExact,
   primaryPayLabel,
   quoteCheckout,
   taxPercentLabel,
 } from '@/owner/money';
+import { POS_NO_CUSTOMER, unsellableReason } from '@/owner/posSale';
 import { readOwnerShot } from '@/owner/qa';
 import { useOwner } from '@/owner/workspace';
 import type { CatalogCategory, PayMethod } from '@/owner/types';
@@ -24,6 +24,10 @@ import { fontFamilies } from '@/theme';
 
 import { Avatar, BackHeader, Card, OwnerPage, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
 import { Field, PrimaryButton, QuietButton, Segmented, SwitchToggle } from './moneyUi';
+import {
+  PosAthletes, PosCartLines, PosReceipt, PosSaleStatus, PosSplit,
+  useChooseCustomer, useEnrollmentHandoff, usePosScreen,
+} from './posUi';
 import { CardFields } from './CardFields';
 import { PosPaymentSheet } from './PosPaymentSheet';
 import { TapToPayControl } from './TapToPay';
@@ -50,46 +54,36 @@ export default function TakePaymentScreen() {
   const [payerQuery, setPayerQuery] = useState('');
   const [promoOpen, setPromoOpen] = useState(false);
   const [promoCode, setPromoCode] = useState(checkout.promoCode ?? '');
-  const [splitOpen, setSplitOpen] = useState(shot === 'split-pay');
   const [cardOpen, setCardOpen] = useState(false);
   const [pan, setPan] = useState('');
   const [exp, setExp] = useState('');
   const [cvc, setCvc] = useState('');
-  const [linkEmail, setLinkEmail] = useState('');
-  const [splitAmount, setSplitAmount] = useState('100.00');
-  const [splitSheetError, setSplitSheetError] = useState('');
+  const chooseCustomer = useChooseCustomer();
+  const openEnrollment = useEnrollmentHandoff(() => navigation.navigate('NewMember'));
+  usePosScreen();
   const chosen = customerChosen(checkout.memberId);
   const member = !chosen || checkout.memberId === 'walk-in' ? null : owner.member(checkout.memberId);
   const quote = quoteCheckout(desk, member?.points ?? 0);
-  const items = desk.catalog.filter((item) => item.category === checkout.category);
-  const hasSavedCard = Boolean(member?.cardLabel);
+  const category = checkout.category === 'retail' ? 'retail' : 'pack';
+  const items = desk.catalog.filter((item) => item.category === category);
   const saleLocked = owner.posBusy || Boolean(owner.posPayment);
+  const needsCustomer = checkout.error === POS_NO_CUSTOMER;
   const payerNeedle = payerQuery.trim().toLowerCase();
   const payers = owner.state.members.filter((person) => person.locationId === owner.state.locationId
     && (!payerNeedle || `${person.name} ${person.parentName}`.toLowerCase().includes(payerNeedle)));
 
-  const parsedSplitFirstCents = Math.round(Number(splitAmount || '0') * 100);
-  const activeSplitFirstCents = Number.isFinite(checkout.splitFirstCents ?? NaN) && (checkout.splitFirstCents ?? 0) > 0
-    ? (checkout.splitFirstCents as number)
-    : Math.round(quote.totalCents / 2);
-  const activeSplitSecondCents = Math.max(0, quote.totalCents - activeSplitFirstCents);
-
-  useEffect(() => {
-    setLinkEmail(member?.email ?? '');
-  }, [member?.email, member?.id]);
-
-  const openSplitEditor = () => {
-    setSplitSheetError('');
-    const currentCents = checkout.splitFirstCents;
-    const initialCents =
-      typeof currentCents === 'number' && currentCents > 0 && currentCents < quote.totalCents
-        ? currentCents
-        : Math.round(quote.totalCents / 2);
-    setSplitAmount((initialCents / 100).toFixed(2));
-    setSplitOpen(true);
+  /** Shows why nothing happened, with the picker in front of staff. */
+  const askForCustomer = () => {
+    setCardOpen(false);
+    setPeopleOpen(true);
+    owner.patchCheckout({ error: POS_NO_CUSTOMER });
   };
 
   const openCardSheet = () => {
+    if (!customerChosen(checkout.memberId)) {
+      askForCustomer();
+      return;
+    }
     owner.patchCheckout({ error: null });
     setCardOpen(true);
   };
@@ -102,10 +96,13 @@ export default function TakePaymentScreen() {
     const fresh = appliedParams.current !== route.params;
     appliedParams.current = route.params;
     if (fresh && memberId && owner.state.money.checkout.memberId !== memberId) {
-      owner.patchCheckout({ memberId, method: 'saved-card', error: null });
+      chooseCustomer(memberId, owner.member(memberId)?.cardLabel);
     }
     if (shot === 'split-pay' && owner.state.money.checkout.splitFirst !== 'cash') {
+      // The sample screenshot needs a sale to split.
       owner.patchCheckout({
+        memberId: 'maya',
+        cart: [{ id: 'flex-10', qty: 1 }],
         splitOn: true,
         splitFirst: 'cash',
         splitSecond: 'saved-card',
@@ -120,18 +117,18 @@ export default function TakePaymentScreen() {
     setExp('');
     setCvc('');
     setPromoCode('');
+    setPayerQuery('');
     setCardOpen(false);
   }, [owner.clearedSales]);
 
   const charge = (method: PayMethod, card?: { pan: string; exp: string; cvc: string }) => {
     if (!customerChosen(checkout.memberId)) {
-      setPeopleOpen(true);
-      owner.patchCheckout({ error: 'Select a customer before selling. Nothing was charged.' });
+      askForCustomer();
       return;
     }
     if (checkout.splitOn) {
       owner.patchCheckout({ error: null });
-      owner.chargeCheckout({ method: checkout.splitFirst ?? 'cash', linkEmail });
+      owner.chargeCheckout({ method: checkout.splitFirst ?? 'cash' });
       return;
     }
     if (method === 'saved-card' && !member?.cardLabel) {
@@ -140,7 +137,7 @@ export default function TakePaymentScreen() {
       return;
     }
     owner.patchCheckout({ method, error: null });
-    owner.chargeCheckout({ method, linkEmail, ...card });
+    owner.chargeCheckout({ method, ...card });
   };
 
   useEffect(() => {
@@ -175,7 +172,7 @@ export default function TakePaymentScreen() {
               testID="walk-in"
               accessibilityRole="button"
               style={styles.walkIn}
-              onPress={() => owner.patchCheckout({ memberId: 'walk-in', method: 'cash', redeemRewards: false, error: null })}
+              onPress={() => chooseCustomer('walk-in')}
             >
               <Text style={styles.walkInText}>Walk-in</Text>
             </Pressable>
@@ -183,43 +180,49 @@ export default function TakePaymentScreen() {
           </View>
 
           <Segmented
-            value={checkout.category}
+            value={category}
             onChange={(id) => {
-              const category = id as CatalogCategory;
-              const next = desk.catalog.find((item) => item.category === category);
-              owner.patchCheckout({
-                category,
-                itemId: next?.id ?? checkout.itemId,
-                cart: next ? [{ id: next.id, qty: 1 }] : checkout.cart,
-              });
+              if (id === 'membership') {
+                openEnrollment();
+                return;
+              }
+              // Switching tabs only changes what is listed; the sale stays as it is.
+              owner.patchCheckout({ category: id as CatalogCategory });
             }}
-            options={CATEGORIES.map((category) => ({ ...category, testID: `category-${category.id}` }))}
+            options={CATEGORIES.map((option) => ({ ...option, testID: `category-${option.id}` }))}
           />
 
           <Card>
             {items.length === 0 ? <Text style={styles.sub}>Nothing in this category is on file.</Text> : null}
             {items.map((item) => {
-              const selected = item.id === checkout.itemId;
+              const qty = checkout.cart.find((line) => line.id === item.id)?.qty ?? 0;
+              const blocked = unsellableReason(item);
               return (
                 <Pressable
                   key={item.id}
                   testID={`catalog-${item.id}`}
                   accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  onPress={() => owner.patchCheckout({ itemId: item.id, cart: [{ id: item.id, qty: 1 }] })}
-                  style={[styles.item, selected && styles.itemOn]}
+                  accessibilityState={{ selected: qty > 0 }}
+                  onPress={() => owner.addPosItem(item.id)}
+                  style={[styles.item, qty > 0 && styles.itemOn]}
                 >
                   <View style={styles.flex}>
                     <Text style={styles.itemName}>{item.name}</Text>
-                    <Text style={styles.sub}>{item.detail}</Text>
+                    <Text style={styles.sub}>{blocked ?? (item.stock != null ? `${item.detail} · ${item.stock} left` : item.detail)}</Text>
                   </View>
                   <View style={styles.itemPrice}>
                     <Text style={styles.price}>{moneyExact(item.priceCents).replace('.00', '')}</Text>
-                    {selected ? <Text style={styles.selected}>✓ Selected</Text> : null}
+                    {qty > 0 ? <Text style={styles.selected}>✓ ×{qty} in sale</Text> : null}
                   </View>
                 </Pressable>
               );
             })}
+          </Card>
+
+          <Card testID="checkout-cart">
+            {checkout.cart.length === 0 ? <Text style={styles.sub}>Tap a product to start a sale.</Text> : null}
+            <PosCartLines prefix="" />
+            <PosAthletes prefix="" />
           </Card>
 
           <Card>
@@ -241,23 +244,7 @@ export default function TakePaymentScreen() {
               />
             </Field>
             ) : null}
-            <Field label="Auto-email & SMS receipt">
-              <View style={styles.receiptRow}>
-                <Text style={styles.receiptState}>{checkout.receiptOn ? 'On' : 'Off'}</Text>
-                <SwitchToggle
-                  testID="receipt-toggle"
-                  label="Receipt"
-                  on={checkout.receiptOn}
-                  onPress={() => owner.patchCheckout({ receiptOn: !checkout.receiptOn })}
-                />
-              </View>
-            </Field>
-            {quote.lines.map((line) => (
-              <View key={line.item.id} style={styles.totalRow}>
-                <Text style={styles.sub}>{line.item.name} · {moneyExact(line.item.priceCents)} × {line.qty}</Text>
-                <Text style={styles.price}>{moneyExact(line.lineCents)}</Text>
-              </View>
-            ))}
+            <PosReceipt prefix="" />
             <View style={styles.totalRow}>
               <Text style={styles.sub}>Subtotal</Text>
               <Text testID="checkout-subtotal" style={styles.price}>{moneyExact(quote.priceCents)}</Text>
@@ -283,61 +270,12 @@ export default function TakePaymentScreen() {
               <Text testID="checkout-total" style={styles.total}>{moneyExact(quote.totalCents)}</Text>
             </View>
             <Text testID="checkout-timing" style={styles.sub}>
-              Charged today. {quote.lines.some((line) => line.item.category === 'membership')
-                ? 'Membership renews monthly. This sale charges today’s amount only; recurring billing is not started from this phone.'
-                : 'No future charge is scheduled from this sale.'}
+              Charged today. No future charge is scheduled from this sale.
             </Text>
           </Card>
 
           <Card>
-            <View style={styles.splitRow}>
-              <View style={styles.flex}>
-                <Text style={styles.itemName}>Split Pay</Text>
-                <Text style={styles.sub}>2 methods</Text>
-              </View>
-              <SwitchToggle
-                testID="split-toggle"
-                label="Split pay"
-                on={checkout.splitOn}
-                onPress={() => {
-                  const next = !checkout.splitOn;
-                  const halfCents = Math.round(quote.totalCents / 2);
-                  owner.patchCheckout({
-                    splitOn: next,
-                    splitFirst: next ? 'cash' : null,
-                    splitSecond: next ? (hasSavedCard ? 'saved-card' : 'link') : null,
-                    splitFirstCents: next ? halfCents : null,
-                    error: null,
-                  });
-                  if (next) {
-                    setSplitSheetError('');
-                    setSplitAmount((halfCents / 100).toFixed(2));
-                    setSplitOpen(true);
-                  } else {
-                    setSplitOpen(false);
-                  }
-                }}
-              />
-            </View>
-            {checkout.splitOn ? (
-              <View testID="split-inline-summary" style={styles.splitInline}>
-                <View style={styles.flex}>
-                  <Text style={styles.splitInlineText}>
-                    {formatSplitMethodLabel(checkout.splitFirst, member?.cardLabel)} · {moneyExact(activeSplitFirstCents)}
-                    {'  +  '}
-                    {formatSplitMethodLabel(checkout.splitSecond, member?.cardLabel)} · {moneyExact(activeSplitSecondCents)}
-                  </Text>
-                </View>
-                <Pressable
-                  testID="split-edit"
-                  accessibilityRole="button"
-                  onPress={openSplitEditor}
-                  style={styles.changeHit}
-                >
-                  <Text style={styles.change}>Edit</Text>
-                </Pressable>
-              </View>
-            ) : null}
+            <PosSplit prefix="" initialOpen={shot === 'split-pay'} />
           </Card>
 
           <View style={styles.payBlock}>
@@ -350,7 +288,7 @@ export default function TakePaymentScreen() {
                 : 'Select a customer'}
               onPress={() => {
                 if (!customerChosen(checkout.memberId)) {
-                  setPeopleOpen(true);
+                  askForCustomer();
                   return;
                 }
                 if (checkout.splitOn) {
@@ -366,25 +304,21 @@ export default function TakePaymentScreen() {
             />
             {checkout.error ? <Text testID="charge-error" style={styles.error}>{checkout.error}</Text> : null}
             {checkout.receipt ? <Text testID="charge-receipt" style={styles.good}>{checkout.receipt}</Text> : null}
-            {owner.posPaymentLinkUrl ? (
-              <QuietButton
-                testID="share-payment-link"
-                label="Share payment link"
-                onPress={() => {
-                  void Share.share({
-                    message: `Complete your payment: ${owner.posPaymentLinkUrl}`,
-                    url: owner.posPaymentLinkUrl ?? undefined,
-                  });
-                }}
-              />
-            ) : null}
+            <PosSaleStatus prefix="" />
             {checkout.status === 'failed' ? (
               <QuietButton testID="charge-retry" label="Retry" disabled={saleLocked} onPress={() => charge(checkout.method ?? 'saved-card', checkout.method === 'card' ? { pan, exp, cvc } : undefined)} />
             ) : null}
             <View style={styles.methods}>
               <QuietButton testID="method-saved" style={styles.methodWide} label={member?.cardLabel ?? 'Saved card'} disabled={!member?.cardLabel} onPress={() => owner.patchCheckout({ method: 'saved-card', splitOn: false, error: null })} />
               <QuietButton testID="method-cash" style={styles.methodShort} label="Cash" onPress={() => owner.patchCheckout({ method: 'cash', splitOn: false, error: null })} />
-              <QuietButton testID="method-link" style={styles.methodWide} label="Enter Card / Link" onPress={() => { owner.patchCheckout({ method: 'link', splitOn: false, error: null }); setCardOpen(true); }} />
+              <QuietButton testID="method-link" style={styles.methodWide} label="Enter Card / Link" onPress={() => {
+                if (!customerChosen(checkout.memberId)) {
+                  askForCustomer();
+                  return;
+                }
+                owner.patchCheckout({ method: 'link', splitOn: false, error: null });
+                setCardOpen(true);
+              }} />
             </View>
           </View>
           <View testID="pay-scroll-clearance" style={{ height: clearance }} />
@@ -394,12 +328,13 @@ export default function TakePaymentScreen() {
       {peopleOpen ? (
         <View testID="member-sheet" style={[styles.picker, { paddingTop: insets.top, backgroundColor: ownerBright.canvas }]}>
           <BackHeader backLabel="Back" title="Who is paying?" onBack={() => setPeopleOpen(false)} />
+          {needsCustomer ? <Text testID="picker-error" accessibilityRole="alert" style={styles.pickerError}>{checkout.error}</Text> : null}
           <View style={styles.payerSearch}>
             <Search color={ownerBright.muted} size={18} />
             <TextInput testID="payer-search" value={payerQuery} onChangeText={setPayerQuery} placeholder="Search athlete or parent" placeholderTextColor={ownerBright.muted} autoCorrect={false} style={styles.payerInput} />
           </View>
           <ScrollView contentContainerStyle={[styles.pickerList, { paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled">
-            <Pressable testID="member-option-walk-in" style={styles.personCard} onPress={() => { owner.patchCheckout({ memberId: 'walk-in', method: 'cash', error: null }); setPeopleOpen(false); }}>
+            <Pressable testID="member-option-walk-in" style={styles.personCard} onPress={() => { chooseCustomer('walk-in'); setPeopleOpen(false); }}>
               <Avatar initials="WI" gold />
               <View style={styles.flex}>
                 <Text style={styles.itemName}>Walk-in</Text>
@@ -412,7 +347,7 @@ export default function TakePaymentScreen() {
                 testID={`member-option-${person.id}`}
                 style={styles.personCard}
                 onPress={() => {
-                  owner.patchCheckout({ memberId: person.id, method: person.cardLabel ? 'saved-card' : 'link', error: null });
+                  chooseCustomer(person.id, person.cardLabel);
                   setPeopleOpen(false);
                 }}
               >
@@ -452,97 +387,8 @@ export default function TakePaymentScreen() {
         />
       </Sheet>
 
-      <Sheet testID="split-sheet" visible={splitOpen} title="Split pay" onClose={() => setSplitOpen(false)}>
-        <Text style={styles.sub}>Two ways to pay. Amounts have to add up to {moneyExact(quote.totalCents)}.</Text>
-        <Text style={styles.fieldLabel}>First payment method</Text>
-        <View style={styles.methods}>
-          <QuietButton
-            testID="split-first-cash"
-            label="Cash"
-            selected={checkout.splitFirst === 'cash'}
-            onPress={() => { setSplitSheetError(''); owner.patchCheckout({ splitFirst: 'cash' }); }}
-          />
-          <QuietButton
-            testID="split-first-saved"
-            label="Saved card"
-            selected={checkout.splitFirst === 'saved-card'}
-            disabled={!hasSavedCard}
-            onPress={() => { setSplitSheetError(''); owner.patchCheckout({ splitFirst: 'saved-card' }); }}
-          />
-          <QuietButton
-            testID="split-first-link"
-            label="Card link"
-            selected={checkout.splitFirst === 'link'}
-            onPress={() => { setSplitSheetError(''); owner.patchCheckout({ splitFirst: 'link' }); }}
-          />
-        </View>
-        <Text style={[styles.fieldLabel, { marginTop: 10 }]}>First amount ($)</Text>
-        <TextInput
-          testID="split-amount"
-          value={splitAmount}
-          onChangeText={(next) => { setSplitSheetError(''); setSplitAmount(next); }}
-          keyboardType="decimal-pad"
-          placeholder={(Math.round(quote.totalCents / 2) / 100).toFixed(2)}
-          placeholderTextColor={ownerBright.muted}
-          style={styles.input}
-        />
-        <Text style={styles.fieldLabel}>Second payment method</Text>
-        <View style={styles.methods}>
-          <QuietButton
-            testID="split-second-cash"
-            label="Cash"
-            selected={checkout.splitSecond === 'cash'}
-            onPress={() => { setSplitSheetError(''); owner.patchCheckout({ splitSecond: 'cash' }); }}
-          />
-          <QuietButton
-            testID="split-second-saved"
-            label="Saved card"
-            selected={checkout.splitSecond === 'saved-card'}
-            disabled={!hasSavedCard}
-            onPress={() => { setSplitSheetError(''); owner.patchCheckout({ splitSecond: 'saved-card' }); }}
-          />
-          <QuietButton
-            testID="split-second-link"
-            label="Card link"
-            selected={checkout.splitSecond === 'link'}
-            onPress={() => { setSplitSheetError(''); owner.patchCheckout({ splitSecond: 'link' }); }}
-          />
-        </View>
-        <Text style={styles.amountLabel}>Second amount</Text>
-        <Text testID="split-second-amount" style={styles.secondAmount}>
-          {moneyExact(Math.max(0, quote.totalCents - (Number.isFinite(parsedSplitFirstCents) ? parsedSplitFirstCents : 0)))}
-        </Text>
-        <Text testID="split-summary" style={styles.splitSummary}>
-          First: {formatSplitMethodLabel(checkout.splitFirst, member?.cardLabel)} · {moneyExact(Math.max(0, Number.isFinite(parsedSplitFirstCents) ? parsedSplitFirstCents : 0))}
-          {'\n'}
-          Second: {formatSplitMethodLabel(checkout.splitSecond, member?.cardLabel)} · {moneyExact(Math.max(0, quote.totalCents - (Number.isFinite(parsedSplitFirstCents) ? parsedSplitFirstCents : 0)))}
-        </Text>
-        {splitSheetError ? <Text testID="split-error" style={styles.error}>{splitSheetError}</Text> : null}
-        <PrimaryButton
-          testID="split-confirm"
-          label="Use this split"
-          onPress={() => {
-            const cents = Math.round(Number(splitAmount) * 100);
-            if (!checkout.splitFirst || !checkout.splitSecond) {
-              setSplitSheetError('Pick two payment methods.');
-              return;
-            }
-            if (checkout.splitFirst === checkout.splitSecond) {
-              setSplitSheetError('Use two different payment methods.');
-              return;
-            }
-            if (!Number.isFinite(cents) || cents <= 0 || cents >= quote.totalCents) {
-              setSplitSheetError(`Enter a first amount between $0.01 and ${moneyExact(Math.max(0, quote.totalCents - 1))}.`);
-              return;
-            }
-            setSplitSheetError('');
-            owner.patchCheckout({ splitOn: true, splitFirstCents: cents, error: null });
-            setSplitOpen(false);
-          }}
-        />
-      </Sheet>
-
-      <Sheet testID="card-sheet" visible={cardOpen} title="Card" onClose={() => setCardOpen(false)}>
+      {/* Stays open while Stripe is working, so the card entry is not torn down mid-payment. */}
+      <Sheet testID="card-sheet" visible={cardOpen} title="Card" onClose={() => { if (!saleLocked) setCardOpen(false); }}>
         {owner.preview ? (
           <>
             <Text style={styles.sub}>Stripe test cards only. 4242 4242 4242 4242 succeeds. A real card number is refused, and nothing is charged.</Text>
@@ -593,15 +439,15 @@ export default function TakePaymentScreen() {
               onPress={() => owner.startPosCardPayment()}
             />
             <View style={styles.gap} />
-            <Text style={styles.fieldLabel}>Email for payment link (optional)</Text>
+            <Text style={styles.fieldLabel}>Email for receipt and payment link (optional)</Text>
             <TextInput
               testID="card-link-email"
-              value={linkEmail}
-              onChangeText={setLinkEmail}
+              value={checkout.email ?? ''}
+              onChangeText={(email) => owner.patchCheckout({ email })}
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
-              placeholder="parent@example.com"
+              placeholder={member?.email || 'parent@example.com'}
               placeholderTextColor={ownerBright.muted}
               style={styles.input}
             />
@@ -650,29 +496,12 @@ function makeStyles(ownerBright: OwnerPalette) {
   promo: { fontFamily: fontFamilies.interBold, fontSize: 13, color: ownerBright.success, backgroundColor: ownerBright.successBg, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 999, overflow: 'hidden' },
   error: { fontFamily: fontFamilies.interMedium, color: ownerBright.danger, paddingBottom: 8 },
   good: { fontFamily: fontFamilies.interMedium, color: ownerBright.success, marginTop: 8 },
-  receiptRow: { flexDirection: 'row', alignItems: 'center' },
-  receiptState: { fontFamily: fontFamilies.interSemiBold, color: ownerBright.success, marginRight: 4 },
   totalRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', paddingVertical: 14 },
   // A summary, not a control: no fill, so it never reads as a button.
   totalPanel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginVertical: 8, paddingVertical: 12, borderTopWidth: 2, borderTopColor: ownerBright.ink },
   totalLabel: { fontFamily: fontFamilies.interSemiBold, fontSize: 14, color: ownerBright.ink },
   total: { fontFamily: fontFamilies.interBold, fontSize: 30, color: ownerBright.ink, letterSpacing: -0.6 },
-  splitRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
-  splitInline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    paddingTop: 8,
-    paddingBottom: 6,
-    borderTopWidth: 1,
-    borderTopColor: ownerBright.hairline,
-  },
-  splitInlineText: {
-    fontFamily: fontFamilies.interSemiBold,
-    fontSize: 13,
-    color: ownerBright.ink,
-  },
+  pickerError: { fontFamily: fontFamilies.interSemiBold, fontSize: 14, color: ownerBright.danger, marginHorizontal: 16, marginBottom: 10 },
   payBlock: { paddingHorizontal: 16, gap: 10, marginTop: 8 },
   methods: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
   methodWide: { flexGrow: 1, flexShrink: 1, paddingHorizontal: 8 },
@@ -694,15 +523,5 @@ function makeStyles(ownerBright: OwnerPalette) {
     marginBottom: 12,
   },
   gap: { height: 10 },
-  amountLabel: { fontFamily: fontFamilies.interMedium, fontSize: 13, color: ownerBright.secondary, marginTop: 4 },
-  secondAmount: { fontFamily: fontFamilies.interBold, fontSize: 20, color: ownerBright.ink, marginBottom: 8 },
-  splitSummary: {
-    fontFamily: fontFamilies.interRegular,
-    fontSize: 15,
-    lineHeight: 22,
-    color: ownerBright.secondary,
-    marginTop: 8,
-    marginBottom: 16,
-  },
 });
 }

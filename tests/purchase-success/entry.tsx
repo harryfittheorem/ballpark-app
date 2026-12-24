@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { AppRegistry } from 'react-native';
@@ -50,6 +51,8 @@ function Ready({ children }: { children: React.ReactNode }) {
   return useOwner().hydration === 'fresh' ? <>{children}</> : null;
 }
 
+const queryClient = new QueryClient();
+
 function App() {
   const owner = owners[screen];
   const other = others[screen];
@@ -57,7 +60,13 @@ function App() {
     <NavigationContainer>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {owner
-          ? <Stack.Screen name={owner.name} component={owner.component} initialParams={owner.initial} />
+          ? (
+            <>
+              <Stack.Screen name={owner.name} component={owner.component} initialParams={owner.initial} />
+              {/* Memberships hand off from either point of sale to enrollment. */}
+              {screen === 'take' || screen === 'money' ? <Stack.Screen name="NewMember" component={NewMemberScreen} /> : null}
+            </>
+          )
           : <Stack.Screen name="Screen" component={other.component} initialParams={other.initial} />}
       </Stack.Navigator>
     </NavigationContainer>
@@ -71,7 +80,7 @@ function App() {
             <PurchaseConfirmationHost />
           </OwnerWorkspace>
         </OwnerThemeProvider>
-      ) : tree}
+      ) : <QueryClientProvider client={queryClient}>{tree}</QueryClientProvider>}
     </SafeAreaProvider>
   );
 }

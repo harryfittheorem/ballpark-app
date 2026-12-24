@@ -75,6 +75,7 @@ async function workspace(roster, live, coachId) {
     './empty': { createEmptyOwnerState: () => ({ locationId: 'none', members: [], locations: [], todayByLocation: {}, money: { signup: {}, drafts: [] } }) },
     './ids': { isUuid: (value) => typeof value === 'string' && value.length === 36 },
     './cache': { readTodayCache: async () => null, writeTodayCache: async () => {} },
+    './posStore': { posStore: { read: async () => null, write: async () => {} } },
     './qa': { holdFreshOnLoad: () => false, publishQaBridge: () => {} },
     '@/hooks/useAuth': { useAuth: () => ({ user: { id: 'u' }, rawAppRole: 'owner', tenantId: 't' }) },
     '@/utils/uuid': { uuidv4: () => 'id' },

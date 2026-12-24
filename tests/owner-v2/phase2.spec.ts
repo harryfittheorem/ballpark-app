@@ -41,6 +41,7 @@ async function drawSignature(page: { getByTestId: (id: string) => { boundingBox:
 test.describe('unit', () => {
   test('checkout math, test cards, split pay, and the webhook gap', () => {
     const desk = createPreviewMoney();
+    desk.checkout = { ...desk.checkout, memberId: 'maya', cart: [{ id: 'youth-unlimited', qty: 1 }] };
     const quote = quoteCheckout(desk, 450);
     expect(quote.priceCents).toBe(24900);
     expect(quote.promoCents).toBe(2000);
@@ -115,7 +116,8 @@ test.describe('money snapshot', () => {
     await expect(page.getByTestId('pos-error')).toContainText('Select a customer');
     await page.getByTestId('pos-walk-in').click();
     await expect(page.getByTestId('pos-walk-in')).toBeVisible();
-    await expect(page.getByTestId('pos-send-link')).toHaveCount(0);
+    // Card links are offered to walk-ins as well as families.
+    await expect(page.getByTestId('pos-send-link')).toHaveCount(1);
     await expect(page.getByTestId('pos-charge-saved')).toHaveCount(0);
     await page.goto(`${OWNER}&shot=weekly`);
     await page.getByTestId('money-view-today').click();
@@ -182,7 +184,8 @@ test.describe('pos overhaul', () => {
     await page.getByTestId('pos-walk-in').click();
     await expect(page.getByTestId('pos-walk-in-note')).toBeVisible();
     await expect(page.getByTestId('pos-charge-saved')).toHaveCount(0);
-    await expect(page.getByTestId('pos-send-link')).toHaveCount(0);
+    // Card links are offered to walk-ins as well as families.
+    await expect(page.getByTestId('pos-send-link')).toHaveCount(1);
     await expect(page.getByTestId('pos-charge')).toBeVisible();
 
     await page.getByTestId('pos-family').click();
@@ -225,16 +228,15 @@ test.describe('pos overhaul', () => {
 test.describe('take payment', () => {
   test('member, promo, rewards, split, cash, saved card, link, and card errors', async ({ page }) => {
     await page.goto(`${OWNER}&shot=take-payment`);
-    await expect(page.getByTestId('checkout-total')).toHaveText('$247.89');
-    await expect(page.getByTestId('catalog-youth-unlimited')).toContainText('Selected');
-
+    // Nothing is in the sale until it is tapped.
+    await expect(page.getByTestId('checkout-cart')).toContainText('Tap a product');
+    await page.getByTestId('category-retail').click();
+    await page.getByTestId('catalog-gloves').click();
     await page.getByTestId('category-pack').click();
     await page.getByTestId('catalog-flex-10').click();
+    await expect(page.getByTestId('line-gloves')).toBeVisible();
+    await page.getByTestId('remove-gloves').click();
     await expect(page.getByTestId('checkout-total')).toHaveText('$400.53');
-    await page.getByTestId('category-retail').click();
-    await expect(page.getByTestId('catalog-gloves')).toBeVisible();
-    await page.getByTestId('category-membership').click();
-    await page.getByTestId('catalog-youth-unlimited').click();
 
     await page.getByTestId('promo-pill').click();
     await page.getByTestId('promo-code').fill('NOPE');
@@ -243,10 +245,14 @@ test.describe('take payment', () => {
     await page.getByTestId('promo-pill').click();
     await page.getByTestId('promo-code').fill('WINTER20');
     await page.getByTestId('promo-apply').click();
-    await expect(page.getByTestId('checkout-total')).toHaveText('$247.89');
+    await expect(page.getByTestId('checkout-total')).toHaveText('$400.53');
 
+    if (!(await page.getByTestId('checkout-member').innerText()).includes('Maya Chen')) {
+      await page.getByTestId('checkout-change').click();
+      await page.getByTestId('member-option-maya').click();
+    }
     await page.getByTestId('rewards-toggle').click();
-    await expect(page.getByTestId('checkout-total')).toHaveText('$243.02');
+    await expect(page.getByTestId('checkout-total')).toHaveText('$395.65');
     await page.getByTestId('rewards-toggle').click();
     await page.getByTestId('receipt-toggle').click();
     await expect(page.getByText('Off', { exact: true })).toBeVisible();
@@ -261,7 +267,7 @@ test.describe('take payment', () => {
     await expect(page.getByTestId('checkout-member')).toContainText('Maya Chen');
 
     await page.getByTestId('method-cash').click();
-    await expect(page.getByTestId('pay-primary')).toContainText('Take cash · $247.89');
+    await expect(page.getByTestId('pay-primary')).toContainText('Take cash · $400.53');
     await page.evaluate(() => {
       (window as unknown as { __ownerQa?: { failNextCharge: () => void } }).__ownerQa?.failNextCharge();
     });
@@ -276,6 +282,7 @@ test.describe('take payment', () => {
     const pickMaya = async () => {
       await page.getByTestId('checkout-change').click();
       await page.getByTestId('member-option-maya').click();
+      await page.getByTestId('catalog-flex-10').click();
     };
 
     await pickMaya();

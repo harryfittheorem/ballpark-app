@@ -152,6 +152,8 @@ export function buildPosReceiptEmail(opts: {
   totalCents: number;
   cardBrand?: string | null;
   cardLast4?: string | null;
+  /** Overrides the card line for cash and split payments. */
+  paymentLabel?: string | null;
   paidAtIso: string;
   theme?: EmailTheme | null;
   logoUrl?: string | null;
@@ -162,9 +164,9 @@ export function buildPosReceiptEmail(opts: {
     day: 'numeric',
     year: 'numeric',
   });
-  const cardLine = opts.cardBrand && opts.cardLast4
+  const cardLine = opts.paymentLabel || (opts.cardBrand && opts.cardLast4
     ? `${opts.cardBrand.toUpperCase()} ending in ${opts.cardLast4}`
-    : 'Card';
+    : 'Card');
 
   const subject = `Receipt from ${opts.businessName} — ${formatUsd(opts.totalCents)}`;
 

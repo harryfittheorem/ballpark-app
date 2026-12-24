@@ -54,6 +54,7 @@ test('a slow or failed location load never replaces the selected one', async () 
     './ids': { isUuid: (value) => typeof value === 'string' && value.length === 36 },
     './logic': { currentToday: () => null },
     './cache': { readTodayCache: async () => null, writeTodayCache: async () => {} },
+    './posStore': { posStore: { read: async () => null, write: async () => {} } },
     './qa': { holdFreshOnLoad: () => false, publishQaBridge: () => {} },
     '@/hooks/useAuth': { useAuth: () => ({ user: { id: 'u' }, rawAppRole: 'owner', tenantId: 't' }) },
     '@/utils/error': { errorMessage: String },

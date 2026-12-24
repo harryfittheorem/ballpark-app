@@ -112,6 +112,8 @@ export function createPreviewMoney(): MoneyDesk {
         detail: 'Valid 6 months · Shareable w/ sibling',
         priceCents: 39000,
         productId: 'prod-flex',
+        isPack: true,
+        packSessions: 10,
       },
       {
         id: 'private-5',
@@ -120,6 +122,8 @@ export function createPreviewMoney(): MoneyDesk {
         detail: '60 minutes · one athlete',
         priceCents: 45000,
         productId: 'prod-private',
+        isPack: true,
+        packSessions: 5,
       },
       {
         id: 'gloves',
@@ -173,10 +177,10 @@ export function createPreviewMoney(): MoneyDesk {
       replied: false,
     },
     checkout: {
-      memberId: 'maya',
-      category: 'membership',
-      itemId: 'youth-unlimited',
-      cart: [{ id: 'youth-unlimited', qty: 1 }],
+      memberId: '',
+      category: 'pack',
+      itemId: '',
+      cart: [],
       promoCode: 'WINTER20',
       promoError: null,
       redeemRewards: false,

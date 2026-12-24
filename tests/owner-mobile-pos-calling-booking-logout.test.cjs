@@ -97,26 +97,29 @@ test('POS customer resolution uses member.familyId (never kid.id) and falls back
   });
 
   const workspace = fs.readFileSync(path.join(repo, 'src/owner/workspace.tsx'), 'utf8');
-  const chargeStart = workspace.indexOf('chargeCheckout: (input) =>');
-  const chargeEnd = workspace.indexOf('finishPosCardPayment:', chargeStart);
+  const chargeStart = workspace.indexOf('const runLivePos =');
+  const chargeEnd = workspace.indexOf('const resumePosSaleHere', chargeStart);
   const posBlock = workspace.slice(chargeStart, chargeEnd);
   assert.match(posBlock, /resolvePosCustomer\(member\)/);
-  assert.doesNotMatch(posBlock, /family_id:\s*member && isUuid\(member\.id\)/);
-  assert.doesNotMatch(posBlock, /familyId:\s*member\?\.id/);
-  assert.match(posBlock, /family_id:\s*posCustomer\.familyId/);
-  assert.match(posBlock, /familyId:\s*posCustomer\.familyId/);
+  const live = fs.readFileSync(path.join(repo, 'src/owner/posLive.ts'), 'utf8');
+  assert.match(live, /family_id:\s*request\.customer\.familyId/);
+  assert.doesNotMatch(live + posBlock, /familyId:\s*member\?\.id|family_id:\s*member/);
 
   const screen = fs.readFileSync(path.join(repo, 'src/screens/Owner/TakePaymentScreen.tsx'), 'utf8');
-  assert.match(screen, /const openCardSheet = \(\) => \{\s*owner\.patchCheckout\(\{ error: null \}\);\s*setCardOpen\(true\);\s*\};/);
+  assert.match(screen, /const openCardSheet = \(\) => \{[\s\S]*?askForCustomer\(\);[\s\S]*?error: null \}\);\s*setCardOpen\(true\);\s*\};/);
   assert.match(screen, /testID="method-link"[\s\S]*error: null/);
-  assert.match(screen, /testID="member-option-walk-in"[\s\S]*error: null/);
+  assert.match(screen, /testID="member-option-walk-in"[\s\S]*chooseCustomer\('walk-in'\)/);
 });
 
 test('payment-link and resend-link routes select locations.email (never reply_to_email) and surface DB errors as 500', () => {
   const sendLink = fs.readFileSync(path.join(repo, 'portal/app/api/owner/pos/send-link/route.ts'), 'utf8');
   assert.doesNotMatch(sendLink, /reply_to_email/);
-  assert.match(sendLink, /\.select\('id, name, email, stripe_account_id, stripe_onboarding_status, pos_tax_rate_bps'\)/);
-  assert.match(sendLink, /if \(locErr\)\s*\{\s*return err\(500,/);
+  // Every POS payment route loads the location through this one helper.
+  const sale = fs.readFileSync(path.join(repo, 'portal/lib/pos/sale.ts'), 'utf8');
+  assert.match(sendLink, /loadPosLocation\(/);
+  assert.doesNotMatch(sale, /reply_to_email/);
+  assert.match(sale, /\.select\('id, name, email, stripe_account_id, stripe_onboarding_status, pos_tax_rate_bps'\)/);
+  assert.match(sale, /if \(error\) throw new SaleError\(500, 'Could not load location payment settings/);
 
   const resendLink = fs.readFileSync(path.join(repo, 'portal/app/api/owner/enroll/resend-link/route.ts'), 'utf8');
   assert.doesNotMatch(resendLink, /reply_to_email/);
@@ -135,6 +138,11 @@ test('record-tender validates familyId UUID and tenant membership before inserti
   const { POST } = loadTs('portal/app/api/owner/pos/record-tender/route.ts', {
     'next/server': mockNext,
     '@/lib/supabase/serviceClient': { createServiceClient: () => { throw new Error('should use injected db'); } },
+    // The cash-sale path (bodies with items) is covered in portal/tests/pos-checkout.test.cjs.
+    '@/lib/pos/staffAuth': {},
+    '@/lib/pos/sale': {},
+    '@/lib/pos/route': {},
+    '@/lib/agent/ceiling': {},
   });
 
   const makeReq = (body) =>
