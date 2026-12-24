@@ -970,3 +970,17 @@ mtime_ms = 1798126628955
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/8cba4697-b20d-4b94-b08d-5447ecbb9c9e/837d5794-7c7f-4381-a035-86e3f779d239"
 storage_version_token = "1798126631152872"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "s7vtlQvu83XHcfk6cHof_"
+uri = "file://.local/staff-role-review.csv"
+type = "table"
+title = "Staff account review list"
+description = "46 staff accounts with role, business and last sign-in. Contains email addresses."
+logical_id = "6b8df7bf-d7e2-472c-b699-7b49a06bbd7a"
+content_hash = "sha256:e7a70c2b9fbe150573f9d5684758479087057b3518ac02f7f687cb9e84ff825b"
+size = 6381
+mtime_ms = 1798127564099
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/6b8df7bf-d7e2-472c-b699-7b49a06bbd7a/7adc6e4e-6805-4bc1-b47f-a95501a4b726"
+storage_version_token = "1798127575727203"
+content_type = "text/csv"
