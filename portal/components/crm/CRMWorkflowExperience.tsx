@@ -1954,6 +1954,7 @@ export default function CRMWorkflowExperience(p: Props) {
       if (ok) setSaveNotice("Workflow set to Draft (paused).");
       return;
     }
+    if (typeof window !== "undefined" && !window.confirm("Publish this workflow? It starts running right away for contacts that match its triggers.")) return;
     let stepsOverride: WorkflowStep[] | undefined;
     let triggersOverride: WorkflowTrigger[] | undefined;
     // Switching ON -> Publish (save unsaved changes first if needed)
@@ -7073,7 +7074,7 @@ export default function CRMWorkflowExperience(p: Props) {
                               <option value="">Select workflow</option>
                               {otherWorkflows.map(w => (
                                 <option key={w.id} value={w.id}>
-                                  {w.name} ({w.status === "published" ? "Published" : "Draft"})
+                                  {w.name} ({w.status === "published" ? (w.pause_new ? "Paused" : "Published") : "Draft"})
                                 </option>
                               ))}
                             </select>
@@ -7147,7 +7148,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                 <option value="">Select workflow</option>
                                 {otherWorkflows.map(w => (
                                   <option key={w.id} value={w.id}>
-                                    {w.name} ({w.status === "published" ? "Published" : "Draft"})
+                                    {w.name} ({w.status === "published" ? (w.pause_new ? "Paused" : "Published") : "Draft"})
                                   </option>
                                 ))}
                               </select>
@@ -7780,6 +7781,7 @@ export default function CRMWorkflowExperience(p: Props) {
           )}
         </CRMExperienceDialog>
       )}
+      {/* Hidden for now: nothing opens this Test Enroll dialog (setTestEnrollOpen(true) is never called).
       {testEnrollOpen && workflow && p.onEnroll && (
         <CRMExperienceDialog label="Test Enroll (1 Contact)" busy={p.busy} onClose={() => setTestEnrollOpen(false)}>
           {p.feedback}
@@ -7853,6 +7855,7 @@ export default function CRMWorkflowExperience(p: Props) {
           </div>
         </CRMExperienceDialog>
       )}
+      */}
     </section>
   );
 }

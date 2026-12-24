@@ -294,6 +294,9 @@ function plainCalendarMessage(raw: string): string {
   if (/online booking is not open yet/i.test(extracted)) return 'Online booking is not open yet.';
   if (/location not authorized|permission denied/i.test(extracted)) return 'You do not have access to calendars at this location.';
   if (/manager permission/i.test(extracted)) return 'You do not have permission to change calendars at this location.';
+  if (/Valid name, type, assignment, timezone and status required/i.test(extracted)) {
+    return 'The calendar could not be saved. Check the name, type, who it is assigned to and the timezone. If all of those are filled in and it still fails, the latest calendar update has not been installed yet; ask engineering.';
+  }
   if (/sqlstate|syntax error|relation |column |null value|duplicate key|pgrst|violates|schema cache|could not find the function/i.test(extracted)
     || extracted.includes('\n') || extracted.length > 180) {
     return 'Calendar request failed. Please retry.';

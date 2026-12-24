@@ -10,6 +10,7 @@ import CRMBulkTags from "./CRMBulkTags";
 import CRMTestMailbox from "./CRMTestMailbox";
 import CRMConfigurablePipeline from "./CRMConfigurablePipeline";
 import CRMWorkflowExperience from "./CRMWorkflowExperience";
+import { friendlyWorkflowError } from "@/lib/crm/workflow-errors";
 import CRMContactsExperience from "./CRMContactsExperience";
 import { CRMContactCalling } from "./CRMContactCalling";
 import CRMCustomFields from "./CRMCustomFields";
@@ -379,7 +380,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     rollout: ["Rollout controls", "Mapping, test mailbox and reversible import tools for a controlled location transition. No live provider is implied."],
   };
   const [title, subtitle] = headingText[view];
-  const fmtError = error ? <div className="suite-banner error" role="alert"><strong>{denied ? "Access not permitted." : "Not confirmed."}</strong> {error} <button type="button" className="suite-btn quiet" onClick={() => void reload()}>Retry</button></div> : null;
+  const fmtError = error ? <div className="suite-banner error" role="alert"><strong>{denied ? "Access not permitted." : "Not confirmed."}</strong> {friendlyWorkflowError(error)} <button type="button" className="suite-btn quiet" onClick={() => void reload()}>Retry</button></div> : null;
   const empty = (titleText: string, detail: string) => <div className="suite-empty"><strong>{titleText}</strong>{detail}</div>;
   const status = (value: string) => <span className={`suite-status ${/fail|error|unknown|blocked|suppressed|unmapped|quarantin/i.test(value) ? "alert" : /draft|paused|disconnected/i.test(value) ? "muted" : ""}`}>{value || "Unknown"}</span>;
   const affectedCountRows = (() => {
