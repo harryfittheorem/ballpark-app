@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { NextConfig } from "next";
+import { fileURLToPath } from "node:url";
 
 const replitDevDomain = process.env.REPLIT_DEV_DOMAIN;
 const replitExpoDevDomain = process.env.REPLIT_EXPO_DEV_DOMAIN;
@@ -19,7 +19,10 @@ const allowedOrigins = [
 
 const isDev = process.env.NODE_ENV !== 'production';
 
-const nextConfig: NextConfig = {
+// Plain JavaScript on purpose: a next.config.ts makes every production start load
+// TypeScript and the native SWC compiler just to read this file.
+/** @type {import("next").NextConfig} */
+const nextConfig = {
   // OAuth authorization codes/state must never appear in development request logs.
   logging: { incomingRequests: { ignore: [/\/api\/crm\/gmail\/callback(?:\?|$)/] } },
   eslint: { ignoreDuringBuilds: true },
@@ -30,8 +33,11 @@ const nextConfig: NextConfig = {
   // Standalone output bundles everything needed into .next-build/standalone/server.js
   // so the production container can start without a separate build step persisting.
   output: isDev ? undefined : "standalone",
-  outputFileTracingRoot: path.join(__dirname),
+  outputFileTracingRoot: path.dirname(fileURLToPath(import.meta.url)),
   experimental: {
+    // Load each route on first use instead of all of them at boot, which delayed
+    // startup on new Autoscale instances.
+    preloadEntriesOnStart: false,
     serverActions: {
       allowedOrigins,
     },
