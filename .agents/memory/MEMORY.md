@@ -66,3 +66,4 @@
 - [Test bookings trigger automations](test-bookings-trigger-live-automations.md) — Plano appointments start live SMS/email workflows; use temp calendars and fictional contacts.
 - [Server actions during URL rewrite](server-action-url-change.md) — first-load address changes leave the action pending forever; wait for the final URL.
 - [Calendar tests reach live](calendar-tests-live-lookup.md) — public booking flag is on in the workspace; force preview=1 or route tests hit shared Supabase.
+- [CRM Suite reads can send](crm-suite-read-side-effects.md) — GET /api/crm/suite dispatches due workflow runs; check for due runs before sampling live.

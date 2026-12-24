@@ -1,8 +1,9 @@
 # CRM Suite load time (24 December 2026)
 
-**Status: portal change ready; database change NOT installed.** Live speed is
-unchanged until `isolated/suite-snapshot.sql` is approved and applied. No live
-schema change, outreach, publication or load test was made.
+**Status: database change installed on 24 December 2026 with owner approval;
+portal change NOT published.** The published portal still calls
+`crm_suite_snapshot`, so it gets only the wrapper's gain. See "Live results".
+No outreach, publication or load test was made.
 
 ## Cause
 
@@ -54,22 +55,43 @@ Parity: identical text across 72 identity, location and filter cases including
 `STABLE SECURITY DEFINER`, and restore returns the original definition. The API
 payload matched apart from clock-derived values.
 
-## What this does not show
+## Live results
 
-The **<300 ms live snapshot target is not verified.** This machine is not the
-live database. The earlier live figure was about 1 s; a 2.8x reduction on the
-private copy does not guarantee the same live. The payload is unchanged, so
-transfer and parsing of about 9 MB remain, and they grow with every workflow run.
+Applied in one transaction to `exjcwvvglthnxerzpukw` after matching the reviewed
+function hash, and recorded as `20270115000000_crm_suite_snapshot_json`. Both
+functions keep the original privileges; an anonymous call is refused.
 
-## Release, only after explicit approval
+**Snapshot time (database only, including printing the result), n=15, busiest
+location, test owner claims, read-only transactions:**
 
-1. Confirm the target and that `crm_suite_snapshot` is still the reviewed body
-   (the script refuses otherwise).
-2. Apply `isolated/suite-snapshot.sql` in one transaction and record it in
-   migration history under the name agreed at approval.
-3. Publish the portal (order does not matter). Sample the signed-in route again.
+|Read|median ms|max ms|
+|---|---:|---:|
+|Before install|471|727|
+|`crm_suite_snapshot` after (what the published portal calls)|391|437|
+|`crm_suite_snapshot_json` after|**215**|243|
 
-Rollback: `isolated/restore-suite-snapshot.sql`, one transaction.
+The new read is under the 300 ms snapshot target. The published portal does not
+use it yet, so **the target is not met for the live site**.
 
-Reproduce: `bash scripts/check-suite-snapshot.sh` (rebuilds its own disposable
-profile) and `node --test portal/tests/crm-suite-snapshot-read.test.cjs`.
+**End to end, signed-in `GET https://ih.fittcoaching.ai/api/crm/suite`** (old
+portal code, after install), from the workspace, sequential, 8 warm requests:
+median **2694 ms** (2377-3348) to the full body, 2391 ms to headers; first
+request 4250 ms; 9.3 MB decoded. No end-to-end sample was taken before install,
+so no live end-to-end gain is claimed. The published route sent no
+`server-timing`, so this run does not split out its snapshot time.
+
+## Still open
+
+Publish the portal, then repeat both measurements. The payload is still about
+9 MB and grows with every workflow run.
+
+A GET of this route advances due workflow runs, which can send messages. Before
+sampling it, confirm the location has no due or pending run.
+
+## Rollback
+
+`isolated/restore-suite-snapshot.sql`, one transaction. Also remove the
+`20270115000000` history row and migration file.
+
+Reproduce privately: `bash scripts/check-suite-snapshot.sh` (rebuilds its own
+disposable profile) and `node --test portal/tests/crm-suite-snapshot-read.test.cjs`.
