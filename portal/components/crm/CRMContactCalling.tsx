@@ -10,7 +10,7 @@ import { CRMVoiceSetup } from "./CRMVoiceSetup";
 import "./contact-calling.css";
 
 type PendingPayload = { action: "start"; thread_id: string; revision: number; key: string; method: CallMethod; mode: CallAgentMode; request_recording: boolean; request_transcript: boolean };
-type PendingCall = { key: string; threadId: string; revision: number; method: CallMethod; mode: CallAgentMode; payload: PendingPayload; actorId: string; locationId: string; locationName?: string; preview: boolean };
+type PendingCall = { key: string; threadId: string; revision: number; method: CallMethod; mode: CallAgentMode; payload: PendingPayload; actorId: string; locationId: string; locationName?: string; preview: boolean; createdAt?: number };
 type Scope = { actorId: string; locationId: string; preview: boolean; locationName?: string };
 type SnapshotState = { scope: Scope; snapshot: CallingSnapshot };
 type CallingContextValue = Scope & {
@@ -36,6 +36,8 @@ type CallingContextValue = Scope & {
 const CallingContext = createContext<CallingContextValue | null>(null);
 const endpoint = "/api/crm/calls";
 const CALLING_UNAVAILABLE_MS = 5 * 60_000;
+// A saved call request with no matching call after this long was never created on the server.
+const PENDING_RELEASE_MS = 60_000;
 const callingUnavailableUntil = new Map<string, { until: number; message: string }>();
 const queryFor = (scope: Scope, threadId?: string) => {
   const params = new URLSearchParams({ location_id: scope.locationId });
@@ -247,6 +249,15 @@ export function CRMCallingProvider({ actorId, locationId, locationName, preview,
           try { sessionStorage.removeItem(pendingKey(requestScope)); } catch { /* Keep same-page reconciliation available. */ }
           setNotice("Call evidence received. Review its current status before starting another call.");
           setNoticeScopeStamp(expectedStamp);
+        } else if (startFlight.current === null && !snapshot.calls.some(blocksCalling) &&
+          Date.now() - (unresolved.createdAt || 0) > PENDING_RELEASE_MS) {
+          // The server never recorded this request (no call with its operation key), and nothing
+          // is in flight or active, so no call exists for it. Release it so staff can call again.
+          pendingRef.current = null;
+          setPending(null);
+          try { sessionStorage.removeItem(pendingKey(requestScope)); } catch { /* In-memory release is enough for this page. */ }
+          setNotice("Your last call request was not placed. You can call again.");
+          setNoticeScopeStamp(expectedStamp);
         }
       }
       const hasActiveCall = snapshot.calls.some(blocksCalling);
@@ -421,7 +432,7 @@ export function CRMCallingProvider({ actorId, locationId, locationName, preview,
       if (mode !== "off" && !snap.agent.ready) throw new Error(snap.agent.reason || "Agent participation is not available.");
       const key = crypto.randomUUID();
       const payload: PendingPayload = { action: "start", thread_id: threadId, revision: snap.thread.revision, key, method, mode, request_recording: requestRecording, request_transcript: requestTranscript };
-      const callPending: PendingCall = { key, threadId, revision: snap.thread.revision, method, mode, payload, actorId, locationId: requestScope.locationId, locationName: requestScope.locationName, preview };
+      const callPending: PendingCall = { key, threadId, revision: snap.thread.revision, method, mode, payload, actorId, locationId: requestScope.locationId, locationName: requestScope.locationName, preview, createdAt: Date.now() };
       try { sessionStorage.setItem(pendingKey(requestScope), JSON.stringify(callPending)); }
       catch { throw new Error("Call was not started because this browser cannot safely retain its operation key."); }
       stable = callPending;
