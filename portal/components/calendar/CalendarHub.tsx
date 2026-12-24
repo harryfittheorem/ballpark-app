@@ -125,6 +125,8 @@ export function CalendarHub({
     navigate(`${pathname}?${next.toString()}`);
   }
 
+  const quietRefresh = useRef(false);
+
   useEffect(() => {
     const refresh = () => setRevision(value => value + 1);
     window.addEventListener('assistant:booking-changed', refresh);
@@ -138,7 +140,9 @@ export function CalendarHub({
     // The gym's day can start hours before or after this device's day.
     range.start.setDate(range.start.getDate() - 1);
     range.end.setDate(range.end.getDate() + 1);
-    setLoading(true);
+    // A background refresh keeps the current events on screen.
+    if (!quietRefresh.current) setLoading(true);
+    quietRefresh.current = false;
     setScheduleError('');
     fetchScheduleRange(range.start.toISOString(), range.end.toISOString(), allMembers ? undefined : locationId || undefined).then(result => {
       if (!cancelled) setBookings(result.bookings);
@@ -150,9 +154,11 @@ export function CalendarHub({
   }, [view, span, cursor, locationId, list, revision, tenantId, focusId, allMembers, search, timeZone, addressReady]);
 
   useEffect(() => {
-    if (view !== 'upcoming' || list !== 'today') return;
+    // Picks up check-ins, cancellations and coach changes made on the phone.
+    if (view !== 'calendar' && !(view === 'upcoming' && list === 'today')) return;
     const triggerRefresh = () => {
       if (document.visibilityState === 'visible') {
+        quietRefresh.current = true;
         setRevision(value => value + 1);
       }
     };

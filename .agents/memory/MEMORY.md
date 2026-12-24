@@ -68,3 +68,5 @@
 - [Calendar tests reach live](calendar-tests-live-lookup.md) — public booking flag is on in the workspace; force preview=1 or route tests hit shared Supabase.
 - [CRM Suite reads must not send](crm-suite-read-side-effects.md) — dispatch belongs to the scheduled worker; older published builds still send on GET.
 - [Portal cold start](portal-cold-start.md) — boot, not the first request, dominates; plain JS Next config, no route preload, measure with evicted disk cache.
+- [Request logs for diagnosis](supabase-request-logs.md) — shared-project logs show which real phone/web calls failed; no test records needed.
+- [Staff attendance and Manage Session](staff-attendance-rules.md) — expected behavior of check-in/no-show/cancel/assign; parent self check-in hidden on purpose.

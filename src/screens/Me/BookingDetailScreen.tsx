@@ -40,6 +40,7 @@ import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/th
 import { errorMessage } from '@/utils/error';
 import {
   canMemberSelfCheckIn,
+  PARENT_SELF_CHECK_IN_ENABLED,
   formatSelfCheckInError,
   isBookingCheckedIn,
 } from '@/utils/selfCheckIn';
@@ -250,7 +251,7 @@ export default function BookingDetailScreen() {
     : 'Session';
 
   const checkedIn = isBookingCheckedIn(booking);
-  const showSelfCheckIn = canMemberSelfCheckIn(booking, nowMs);
+  const showSelfCheckIn = PARENT_SELF_CHECK_IN_ENABLED && canMemberSelfCheckIn(booking, nowMs);
 
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>

@@ -2,17 +2,18 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { OwnerTodayStackParamList } from '@/navigation/types';
 import { creditDetail, formatClock } from '@/owner/format';
-import { activeRoster, isUndoAvailable } from '@/owner/logic';
+import { activeRoster, awaitingStart, isUndoAvailable } from '@/owner/logic';
 import { useOwner } from '@/owner/workspace';
 import type { RosterPerson } from '@/owner/types';
 import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
 import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
+import { useAttendanceActions, useTodayRefresh } from './attendanceActions';
 import { Avatar, BackHeader, Notice, OwnerPage, Pill, Sheet, useOwnerFrame } from './chrome';
 
 export default function AttendanceScreen() {
@@ -34,6 +35,11 @@ export default function AttendanceScreen() {
   const credits = person ? (draft ?? person.credits) : null;
   const delta = person && person.credits != null && credits != null ? credits - person.credits : 0;
   const timezone = owner.today?.timezone;
+  const attendance = useAttendanceActions();
+  const pull = useTodayRefresh(attendance.refreshFailed);
+  const open = person?.status === 'expected';
+  const early = !!person && !!session && awaitingStart(person, session, owner.nowMs());
+  const saving = !!person && !!owner.savingBookings[person.bookingId];
 
   const move = async (bookingId: string, toSessionId: string) => {
     // A session disappears with its last athlete, so follow the athlete then.
@@ -61,7 +67,10 @@ export default function AttendanceScreen() {
             </Pressable>
           )}
         />
-        <ScrollView contentContainerStyle={styles.scroll}>
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={ownerBright.gold} />}
+        >
           <Notice text={owner.notice} onDismiss={owner.clearNotice} />
           <Text style={styles.title}>{session?.title ?? 'Session'}</Text>
           <Text style={styles.sub}>
@@ -69,7 +78,8 @@ export default function AttendanceScreen() {
           </Text>
           <View style={styles.card}>
             {session ? activeRoster(session.roster).map((row) => {
-              const undo = isUndoAvailable(row.checkedInAt, owner.nowMs(), row.status);
+              const undo = !row.leadAppointmentId && isUndoAvailable(row.checkedInAt, owner.nowMs(), row.status);
+              const rowSaving = !!owner.savingBookings[row.bookingId];
               const here = row.status === 'here';
               return (
                 <View
@@ -86,14 +96,16 @@ export default function AttendanceScreen() {
                   </View>
                 </Pressable>
                 {undo ? (
-                  <Pill testID={`undo-${row.memberId}`} label="Undo" tone="quiet" onPress={() => owner.undoCheckIn(row.bookingId)} />
+                  <Pill testID={`undo-${row.memberId}`} label="Undo" tone="quiet" loading={owner.savingBookings[row.bookingId] === 'undo'} disabled={rowSaving} onPress={() => attendance.undo(row.bookingId)} />
                 ) : null}
                 {here ? (
                   <Text style={styles.here}>✓ Here</Text>
                 ) : row.status === 'no-show' ? (
                   <Text style={styles.noshow}>No-show</Text>
+                ) : awaitingStart(row, session, owner.nowMs()) ? (
+                  <Text style={styles.meta}>Opens at start</Text>
                 ) : (
-                  <Pill testID={`checkin-${row.memberId}`} label="Check In" tone="ink" onPress={() => owner.checkIn(row.bookingId)} />
+                  <Pill testID={`checkin-${row.memberId}`} label={rowSaving ? 'Saving…' : 'Check In'} tone="ink" loading={rowSaving} onPress={() => attendance.checkIn({ bookingId: row.bookingId, name: row.name, locationId: session.locationId })} />
                 )}
               </View>
               );
@@ -121,6 +133,7 @@ export default function AttendanceScreen() {
           </View>
         </ScrollView>
       </View>
+      {attendance.overlays}
 
       <Sheet testID="member-sheet" visible={!!person} title={person?.name ?? 'Member'} onClose={() => setBookingId(null)}>
         {person ? (
@@ -150,8 +163,12 @@ export default function AttendanceScreen() {
                 />
               ) : null}
               <Pill testID="move-session" label="Move Session" tone="quiet" onPress={() => setMoveOpen(true)} />
-              <Pill testID="mark-noshow" label="Mark No-Show" tone="quiet" onPress={() => { owner.markNoShow(person.bookingId); setBookingId(null); }} />
-              <Pill testID="cancel-spot" label="Cancel Spot & Return Credit" tone="danger" onPress={() => { owner.cancelSpot(person.bookingId, true); setBookingId(null); }} />
+              {open && !early ? (
+                <Pill testID="mark-noshow" label="Mark No-Show" tone="quiet" disabled={saving} onPress={() => { attendance.noShow(person.bookingId); setBookingId(null); }} />
+              ) : null}
+              {open ? (
+                <Pill testID="cancel-spot" label="Cancel Spot" tone="danger" disabled={saving} onPress={() => { setBookingId(null); attendance.askCancel(person.bookingId, person.name, person.personKind === 'lead'); }} />
+              ) : null}
             </View>
           </>
         ) : null}

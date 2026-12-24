@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import CRMAppointmentReschedule from '@/components/crm/CRMAppointmentReschedule';
 import { getSchedulingOptions, searchSchedulingAthletes } from '@/app/owner/schedule/actions';
 import { applyAppointmentOutcome } from '@/components/calendar/outcome';
+import { fetchCheckInInstructors } from '@/app/admin/check-in/actions';
 import { MemberEntitlementMeta, MemberStatusBadge } from '@/components/calendar/MemberStatusBadge';
 import {
   formatPortalBookingError,
@@ -114,7 +115,33 @@ function Detail({ event, locationId, onClose, onSaved, onSnapshot }: {
   const [status, setStatus] = useState(event.status);
   const open = status === 'confirmed' || status === 'pending';
   const appointment = toAppointment({ ...event, status });
-  const when = new Date(event.start).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const timeFormat: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+  const when = new Date(event.start).toLocaleString(undefined, timeFormat);
+  const lead = !!event.leadAppointmentId;
+  // Member check-in opens 24 hours ahead; lead outcomes are recorded from the start time.
+  const leadTime = lead ? 0 : 86_400_000;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const early = nowMs < Date.parse(event.startsAt) - leadTime;
+  const [instructorId, setInstructorId] = useState('');
+  const [instructorRefused, setInstructorRefused] = useState(false);
+  const [instructors, setInstructors] = useState<{ id: string; first_name: string; last_name: string | null }[]>([]);
+  const needsInstructor = !lead && (instructorRefused || (!event.coachId && event.sessionTypeCategory !== 'cage'));
+  const chooseInstructor = open && !early && needsInstructor;
+
+  useEffect(() => {
+    if (!open) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [open]);
+
+  useEffect(() => {
+    if (!chooseInstructor) return;
+    let active = true;
+    fetchCheckInInstructors(locationId)
+      .then(rows => { if (active) setInstructors(rows); })
+      .catch(() => { if (active) setError('Instructors could not be loaded.'); });
+    return () => { active = false; };
+  }, [chooseInstructor, locationId]);
 
   async function outcome(next: 'completed' | 'no_show' | 'cancelled') {
     setBusy(true);
@@ -125,12 +152,14 @@ function Detail({ event, locationId, onClose, onSaved, onSnapshot }: {
         leadAppointmentId: event.leadAppointmentId,
         bookingId: event.bookingId,
         status: next,
-        actualCoachId: event.coachId ?? undefined,
+        actualCoachId: needsInstructor ? instructorId || undefined : event.coachId ?? undefined,
       });
-      setStatus(next === 'completed' ? 'completed' : next);
+      setStatus(next);
       onSaved();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The appointment was not updated.');
+      const message = cause instanceof Error ? cause.message : 'The appointment was not updated.';
+      if (/instructor/i.test(message)) setInstructorRefused(true);
+      setError(message);
     } finally {
       setBusy(false);
     }
@@ -153,11 +182,25 @@ function Detail({ event, locationId, onClose, onSaved, onSnapshot }: {
       </dl>
       <p className="ui-helper">{event.phone || 'No phone'} · {event.email || 'No email'}</p>
       {error && <p role="alert">{error}</p>}
+      {open && early && (
+        <p className="ui-helper" role="status">
+          {lead ? 'Showed and No-show open' : 'Check-in opens'} {new Date(Date.parse(event.start) - leadTime).toLocaleString(undefined, timeFormat)}.
+        </p>
+      )}
+      {chooseInstructor && (
+        <label className="ui-field">
+          <span className="ui-label">Who taught this lesson?</span>
+          <select className="ui-input" aria-label="Who taught this lesson?" value={instructorId} disabled={busy} onChange={change => setInstructorId(change.target.value)}>
+            <option value="">Choose instructor</option>
+            {instructors.map(person => <option key={person.id} value={person.id}>{[person.first_name, person.last_name].filter(Boolean).join(' ')}</option>)}
+          </select>
+        </label>
+      )}
       <div className="cal-sheet-actions">
         {event.conversationHref && <a className="ui-btn ui-btn--secondary ui-btn--sm" href={event.conversationHref}>Open conversation</a>}
         {open && <>
-          <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" disabled={busy} onClick={() => void outcome('completed')}>Showed</button>
-          <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" disabled={busy} onClick={() => void outcome('no_show')}>No-show</button>
+          {!early && <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" disabled={busy || (needsInstructor && !instructorId)} onClick={() => void outcome('completed')}>Showed</button>}
+          {!(early && lead) && <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" disabled={busy} onClick={() => void outcome('no_show')}>No-show</button>}
           <button type="button" className="ui-btn ui-btn--danger ui-btn--sm" disabled={busy} onClick={() => void outcome('cancelled')}>Cancel</button>
         </>}
       </div>

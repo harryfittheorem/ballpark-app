@@ -32,6 +32,7 @@ import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/th
 import { formatEligibilityBlockMessage, formatShortDate } from '@/utils/bookingEntitlement';
 import {
   canMemberSelfCheckIn,
+  PARENT_SELF_CHECK_IN_ENABLED,
   formatSelfCheckInError,
   isBookingCheckedIn,
   SELF_CHECK_IN_LATE_MS,
@@ -574,7 +575,7 @@ export default function BookScreen() {
                 const sc = statusColors(b.status ?? 'pending');
                 const locationSub = b.location?.name ?? null;
                 const checkedIn = isBookingCheckedIn(b);
-                const showCheckIn = canMemberSelfCheckIn(b, nowMs);
+                const showCheckIn = PARENT_SELF_CHECK_IN_ENABLED && canMemberSelfCheckIn(b, nowMs);
                 const isCheckingIn = checkingInId === b.id;
                 return (
                   <View key={b.id} style={shellStyles.upcomingCard}>

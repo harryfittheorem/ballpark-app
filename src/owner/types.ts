@@ -69,6 +69,8 @@ export interface RosterPerson {
   name: string;
   initials: string;
   personKind?: 'member' | 'lead';
+  /** Set for web calendar bookings, whose outcomes are recorded on the appointment. */
+  leadAppointmentId?: string | null;
   parentName?: string;
   packName: string;
   credits: number | null;

@@ -2,6 +2,7 @@ import { ChevronLeft, LogOut, Search, User } from 'lucide-react-native';
 import { useEffect, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -252,12 +253,15 @@ export function Pill({
   onPress,
   testID,
   disabled,
+  loading,
 }: {
   label: string;
   tone: 'ink' | 'danger' | 'quiet' | 'gold' | 'success';
   onPress?: () => void;
   testID?: string;
   disabled?: boolean;
+  /** Shows a spinner and blocks taps while the action saves. */
+  loading?: boolean;
 }) {
   const { styles } = useChromeStyles();
   const toneStyle = {
@@ -278,10 +282,12 @@ export function Pill({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      disabled={disabled}
+      accessibilityState={{ busy: !!loading, disabled: !!(disabled || loading) }}
+      disabled={disabled || loading}
       onPress={onPress}
-      style={[styles.pill, toneStyle, disabled && styles.disabled]}
+      style={[styles.pill, toneStyle, loading ? { flexDirection: 'row', gap: 8 } : null, disabled && !loading && styles.disabled]}
     >
+      {loading ? <ActivityIndicator size="small" color={StyleSheet.flatten(textStyle).color} /> : null}
       <Text style={[styles.pillText, textStyle]}>{label}</Text>
     </Pressable>
   );

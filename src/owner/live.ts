@@ -11,7 +11,6 @@ import {
 } from '@/api/bookings';
 import { listAuthorizedStaffLocations } from '@/api/locations';
 import { pauseMembership } from '@/api/membership';
-import { restoreSessionCredit } from '@/api/memberships';
 import type { RawAppRole } from '@/hooks/useAuth';
 import { supabase } from '@/lib/supabase';
 import { uuidv4 } from '@/utils/uuid';
@@ -22,7 +21,7 @@ import { paymentReference } from './enrollReceipt';
 import { countLabel, greetingForHour, hourInZone, initials, money } from './format';
 import { isUuid, uuidList } from './ids';
 import { moneyExact } from './money';
-import { groupRoster, readAgentChecklist, sessionCoaches, type RosterSourceRow } from './logic';
+import { activeRoster, groupRoster, readAgentChecklist, sessionCoaches, type RosterSourceRow } from './logic';
 import { applyLiveAttendance, buildLiveMoney, portalSend } from './moneyLive';
 import { leadFromThread, threadIsLead } from './people';
 import {
@@ -100,6 +99,72 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
     : (locations.find((location) => isUuid(location.id))?.id ?? '');
   const active = locations.find((location) => location.id === locationId);
   const timezone = active?.timezone || 'America/Chicago';
+  const now = new Date();
+
+  const { today: day, here, booked, threads } = await loadLiveDay({
+    locationId,
+    locationName: active?.name ?? 'Location',
+    timezone,
+    notices,
+    threads: () => (locationId ? loadThreads(locationId, active?.name ?? 'Location', notices) : Promise.resolve([])),
+  });
+  const today = locationId ? day : emptyToday('none', 'No location', timezone);
+
+  const members = await loadMembers(locationId, notices);
+  const leads = threads
+    .filter((thread) => threadIsLead(thread, members))
+    .map((thread) => leadFromThread(thread, locationId));
+  const people = [...members, ...leads];
+  const announcements = await loadAnnouncements(locationId, notices);
+  const moneyDesk = applyLiveAttendance(await buildLiveMoney({
+    locations: locations.map((location) => ({
+      id: location.id,
+      name: location.name,
+      timezone: location.timezone || timezone,
+    })),
+    activeLocationId: locationId,
+    members,
+    threads,
+    notices,
+    now,
+  }), here, booked, locationId);
+
+  const todayByLocation: Record<string, TodaySnapshot> = {};
+  for (const location of locations) {
+    todayByLocation[location.id] = location.id === locationId ? today : emptyToday(location.id, location.name, location.timezone || timezone);
+  }
+  if (!locations.length) todayByLocation.none = today;
+
+  return {
+    notices,
+    state: {
+      locations: locations.map((location) => ({
+        id: location.id,
+        name: location.name,
+        timezone: location.timezone || timezone,
+      })),
+      locationId: locationId || 'none',
+      coachFilterId: null,
+      todayByLocation,
+      members: people,
+      threads,
+      announcements,
+      money: moneyDesk,
+      callRecaps: [],
+      nowIso: null,
+    },
+  };
+}
+
+/** Today’s board for one location. Also used to reload it without touching anything else on the desk. */
+export async function loadLiveDay(input: {
+  locationId: string;
+  locationName: string;
+  timezone: string;
+  notices: string[];
+  threads: () => Promise<MessageThread[]>;
+}): Promise<{ today: TodaySnapshot; here: number; booked: number; threads: MessageThread[] }> {
+  const { locationId, timezone, notices } = input;
   const now = new Date();
   const bounds = dayBounds(timezone, now);
 
@@ -198,6 +263,7 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
       kidId: row.kid_id ?? '',
       kidName,
       personKind: isLead ? 'lead' : 'member',
+      leadAppointmentId: detail?.lead_appointment_id ?? null,
       parentName: isLead && leadParent && leadAthlete ? leadParent : undefined,
       memberId: kid?.family_id ?? row.kid_id ?? row.id,
       status: row.status,
@@ -213,7 +279,7 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
     };
   });
 
-  const sessions = groupRoster(rows);
+  let sessions = groupRoster(rows);
   if (sessions.length) {
     const [coaches, availability] = await safe('Coaches', notices, () => Promise.all([
       listCoaches(locationId),
@@ -346,13 +412,13 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
       coachId: entry.coach_id,
     });
   }
+  // Cancelled bookings leave nothing to manage. A waitlist keeps its session so someone can be promoted.
+  sessions = sessions.filter((session) => activeRoster(session.roster).length > 0 || session.waitlist.length > 0);
   sessions.forEach((session) => {
     session.waitlist.sort((a, b) => a.position - b.position);
   });
 
-  const threads = locationId
-    ? await loadThreads(locationId, active?.name ?? 'Location', notices)
-    : [];
+  const threads = await input.threads();
   const lead = threads.find((thread) => thread.isNewLead && thread.unreplied);
   if (lead) {
     attention.unshift({
@@ -368,65 +434,20 @@ export async function loadLiveOwner(input: LiveLoadInput): Promise<{ state: Owne
 
   const checklist = await loadChecklist(locationId, notices, attention);
 
-  const today: TodaySnapshot = locationId
-    ? {
-      locationId,
-      locationName: active?.name ?? 'Location',
-      timezone,
-      greeting: greetingForHour(hourInZone(now.toISOString(), timezone)),
-      summary: `${bounds.label} · ${countLabel(sessions.length, 'session', 'sessions')} · ${here} of ${booked} checked in`,
-      attention,
-      checklist: checklist.items,
-      checklistShared: checklist.shared,
-      sessions,
-      savedAt: now.toISOString(),
-    }
-    : emptyToday('none', 'No location', timezone);
-
-  const members = await loadMembers(locationId, notices);
-  const leads = threads
-    .filter((thread) => threadIsLead(thread, members))
-    .map((thread) => leadFromThread(thread, locationId));
-  const people = [...members, ...leads];
-  const announcements = await loadAnnouncements(locationId, notices);
-  const moneyDesk = applyLiveAttendance(await buildLiveMoney({
-    locations: locations.map((location) => ({
-      id: location.id,
-      name: location.name,
-      timezone: location.timezone || timezone,
-    })),
-    activeLocationId: locationId,
-    members,
-    threads,
-    notices,
-    now,
-  }), here, booked, locationId);
-
-  const todayByLocation: Record<string, TodaySnapshot> = {};
-  for (const location of locations) {
-    todayByLocation[location.id] = location.id === locationId ? today : emptyToday(location.id, location.name, location.timezone || timezone);
-  }
-  if (!locations.length) todayByLocation.none = today;
-
-  return {
-    notices,
-    state: {
-      locations: locations.map((location) => ({
-        id: location.id,
-        name: location.name,
-        timezone: location.timezone || timezone,
-      })),
-      locationId: locationId || 'none',
-      coachFilterId: null,
-      todayByLocation,
-      members: people,
-      threads,
-      announcements,
-      money: moneyDesk,
-      callRecaps: [],
-      nowIso: null,
-    },
+  const today: TodaySnapshot = {
+    locationId,
+    locationName: input.locationName,
+    timezone,
+    greeting: greetingForHour(hourInZone(now.toISOString(), timezone)),
+    summary: `${bounds.label} · ${countLabel(sessions.length, 'session', 'sessions')} · ${here} of ${booked} checked in`,
+    attention,
+    checklist: checklist.items,
+    checklistShared: checklist.shared,
+    sessions,
+    savedAt: now.toISOString(),
   };
+
+  return { today, here, booked, threads };
 }
 
 async function loadChecklist(
@@ -661,8 +682,8 @@ async function loadAnnouncements(locationId: string, notices: string[]): Promise
   }, []);
 }
 
-export async function liveCheckIn(bookingId: string): Promise<void> {
-  await checkInBookingRpc(bookingId);
+export async function liveCheckIn(bookingId: string, instructorId?: string | null): Promise<void> {
+  await checkInBookingRpc(bookingId, instructorId ?? undefined);
 }
 
 export async function liveUndo(bookingId: string): Promise<void> {
@@ -673,12 +694,30 @@ export async function liveNoShow(bookingId: string): Promise<void> {
   await markNoShowRpc(bookingId);
 }
 
-export async function liveCancelSpot(bookingId: string, refund: boolean): Promise<void> {
+/** Lead appointments record their outcome through the web calendar, as the portal does. */
+export async function liveLeadOutcome(
+  locationId: string,
+  appointmentId: string,
+  status: 'completed' | 'no_show' | 'cancelled',
+): Promise<void> {
+  const result = await portalSend('POST', `/api/crm/calendars?location_id=${encodeURIComponent(locationId)}`, {
+    command: { kind: status === 'cancelled' ? 'cancel' : 'outcome', id: appointmentId, status },
+  });
+  if (!result.ok) throw new Error(result.status === 0 ? 'Network request failed' : result.message);
+}
+
+/**
+ * Cancels with the staff override. The database returns the credit itself when
+ * the cancellation policy allows, and reports whether it did.
+ */
+export async function liveCancelSpot(bookingId: string): Promise<{ creditRestored: boolean | null; alreadyCancelled: boolean }> {
   const result = await cancelBookingRpc(bookingId, 'Cancelled from the floor', true);
-  if (!('ok' in result) && result.code !== 'ALREADY_CANCELLED') {
-    throw new Error(result.message);
+  if (!('ok' in result)) {
+    if (result.code === 'ALREADY_CANCELLED') return { creditRestored: null, alreadyCancelled: true };
+    throw new Error(result.code);
   }
-  if (refund) await restoreSessionCredit(bookingId);
+  const restored = (result as { credit_restored?: unknown }).credit_restored;
+  return { creditRestored: typeof restored === 'boolean' ? restored : null, alreadyCancelled: false };
 }
 
 export async function liveMoveBooking(bookingId: string, targetBookingId: string): Promise<void> {

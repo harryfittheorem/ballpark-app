@@ -337,3 +337,50 @@ test('live data: Who\'s Here moves an athlete and shows a refusal', async ({ pag
   expect([OTHER, SIBLING]).toContain(calls.at(-1)?.p_target_booking_id);
   if (shotsDir) await page.screenshot({ path: `${shotsDir}/live-06-moved.png` });
 });
+
+test('live data: cancelled bookings leave no session, and Cancel session saves before the card goes', async ({ page }) => {
+  const start = new Date();
+  start.setUTCMinutes(0, 0, 0);
+  const booking = {
+    id: BOOKING, location_id: LOCATION, kid_id: KID, coach_id: COACH, actual_coach_id: null,
+    session_type_id: LESSON, scheduled_start: start.toISOString(),
+    scheduled_end: new Date(start.getTime() + 3_600_000).toISOString(),
+    cage_number: null, status: 'confirmed', attended_at: null,
+    kids: { first_name: 'Riley', last_name: 'Cruz' }, coaches: { first_name: 'Pat', last_name: 'Lee' },
+    session_types: { name: 'Hitting Lesson', type_category: 'private' },
+  };
+  const ghost = { ...booking, id: '70000000-0000-4000-8000-000000000009', status: 'cancelled',
+    session_types: { name: 'Ghost Lesson', type_category: 'private' },
+    scheduled_start: new Date(start.getTime() + 7_200_000).toISOString() };
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await simulateBackend(page, {
+    tables: { bookings: [booking, ghost] },
+    rpc: (name) => {
+      if (name === 'get_staff_checkin_roster') return { body: [] };
+      if (name !== 'cancel_booking') return null;
+      booking.status = 'cancelled';
+      return { body: { ok: true, credit_restored: false } };
+    },
+  });
+  await page.route('**/rest/v1/rpc/cancel_booking', async (route) => { await held; await route.fallback(); });
+
+  await page.goto('/');
+  await expect(page.locator('[data-testid^="session-manage-"]')).toHaveCount(1);
+  await expect(page.getByText('Ghost Lesson')).toHaveCount(0);
+  await page.locator('[data-testid^="session-manage-"]').click();
+  await expect(page.getByTestId('refund-toggle')).toHaveCount(0);
+
+  await page.getByTestId('cancel-session').click();
+  await page.getByTestId('cancel-session-confirm').click();
+  await expect(page.getByTestId('manage-saving')).toContainText('Cancelling');
+  await expect(page.getByTestId('cancel-session')).toContainText('Cancelling');
+  if (process.env.BOOK_SESSION_SHOTS_DIR) await page.screenshot({ path: `${process.env.BOOK_SESSION_SHOTS_DIR}/manage-cancelling.png` });
+  release();
+
+  await expect(page.getByTestId('session-gone')).toContainText('Session cancelled.');
+  await expect(page.getByTestId('attendance-feedback')).toContainText('No session credit was returned.');
+  if (process.env.BOOK_SESSION_SHOTS_DIR) await page.screenshot({ path: `${process.env.BOOK_SESSION_SHOTS_DIR}/manage-cancelled.png` });
+  await page.getByTestId('session-back').click();
+  await expect(page.locator('[data-testid^="session-manage-"]')).toHaveCount(0);
+});

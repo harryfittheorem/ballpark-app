@@ -9,19 +9,21 @@ import {
   type ReactNode,
 } from 'react';
 
+import { getCheckInInstructors } from '@/api/bookings';
 import { useAuth } from '@/hooks/useAuth';
 import { errorMessage } from '@/utils/error';
 import { uuidv4 } from '@/utils/uuid';
 
 import { chargedLine, previewEnrollmentReceipt, receiptCardLabel } from './enrollReceipt';
 import { confirmationRows, receiptReference, saleConfirmation, type PurchaseConfirmation } from './purchaseConfirmation';
+import { attendanceFailure, cancelledMessage, type AttendanceResult, type AttendanceVerb } from './attendanceMessages';
 import { findThreadForMember } from './comms';
 import { readTodayCache, writeTodayCache } from './cache';
 import { createEmptyOwnerState } from './empty';
 import { createOwnerState } from './fixtures';
 import { isUuid } from './ids';
 import { resolvePosCustomer } from './posCustomer';
-import { currentToday, findMember, findSession, sessionKey } from './logic';
+import { activeRoster, currentToday, findBooking, findMember, findSession, sessionKey } from './logic';
 import {
   liveAnnounce,
   liveAssignCoach,
@@ -29,6 +31,8 @@ import {
   livePromoteGroup,
   liveCancelSpot,
   liveCheckIn,
+  liveLeadOutcome,
+  loadLiveDay,
   liveMoveBooking,
   liveNoShow,
   livePause,
@@ -86,18 +90,25 @@ export interface OwnerApi {
   retryMembers: () => void;
   setCoachFilter: (coachId: string | null) => void;
   toggleChecklist: (id: string) => void;
-  checkIn: (bookingId: string) => void;
-  undoCheckIn: (bookingId: string) => void;
+  /** Attendance rows change only once the server has saved them. */
+  checkIn: (bookingId: string, instructorId?: string) => Promise<AttendanceResult>;
+  undoCheckIn: (bookingId: string) => Promise<AttendanceResult>;
+  /** The action now saving, per booking. */
+  savingBookings: Record<string, AttendanceVerb>;
+  loadInstructors: (locationId: string) => Promise<{ id: string; name: string }[]>;
+  /** Reloads only today’s board. Resolves false when the old list had to stay. */
+  refreshToday: () => Promise<boolean>;
   promote: (waitlistId: string) => void;
   saveCredits: (memberId: string, credits: number | null) => void;
-  markNoShow: (bookingId: string) => void;
+  markNoShow: (bookingId: string) => Promise<AttendanceResult>;
   markOpenNoShows: () => void;
-  cancelSpot: (bookingId: string, refund: boolean) => void;
+  cancelSpot: (bookingId: string, refund: boolean) => Promise<AttendanceResult>;
   /** Resolves to true once the move is saved live. */
   moveBooking: (bookingId: string, toSessionId: string) => Promise<boolean>;
   /** Resolves to the session's new id once saved live, otherwise null. */
-  assignCoach: (sessionId: string, coachId: string) => Promise<string | null>;
-  cancelSession: (sessionId: string, refund: boolean) => void;
+  /** `nextId` is the session’s id under its new coach, or null when it cannot be followed. */
+  assignCoach: (sessionId: string, coachId: string) => Promise<{ nextId: string | null; result: AttendanceResult }>;
+  cancelSession: (sessionId: string, refund: boolean) => Promise<AttendanceResult>;
   retryPayment: (attentionId: string, membershipId?: string) => void;
   pauseMember: (memberId: string) => void;
   bookMember: (sessionId: string, memberId: string) => void;
@@ -280,12 +291,92 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
     setState(next);
   }, []);
 
+  /** Moves on each saved attendance change, so older loads can be told apart. */
+  const attendanceVersion = useRef(0);
+  const todaySeq = useRef(0);
+  const savingRef = useRef(new Set<string>());
+  const [savingBookings, setSavingBookings] = useState<Record<string, AttendanceVerb>>({});
+  const signedInUserId = auth.user?.id ?? null;
+
+  const refreshToday = useCallback(async (): Promise<boolean> => {
+    if (preview || !signedInUserId) return true;
+    const { locationId, locations } = stateRef.current;
+    const location = locations.find((item) => item.id === locationId);
+    if (!location || !isUuid(locationId)) return true;
+    const seq = ++todaySeq.current;
+    const epoch = locationEpoch.current;
+    const version = attendanceVersion.current;
+    const notices: string[] = [];
+    try {
+      const { today } = await loadLiveDay({
+        locationId,
+        locationName: location.name,
+        timezone: location.timezone,
+        notices,
+        threads: async () => stateRef.current.threads,
+      });
+      // A newer reload or save makes this answer out of date.
+      if (seq !== todaySeq.current || epoch !== locationEpoch.current || version !== attendanceVersion.current) return true;
+      const failed = (label: string) => notices.some((item) => item.startsWith(`${label}:`));
+      if (['Today’s schedule', 'Session details', 'Session types', 'Athletes', 'Memberships', 'Lead names'].some(failed)) return false;
+      const previous = stateRef.current.todayByLocation[locationId];
+      if (previous && failed('Waitlist')) {
+        for (const session of today.sessions) {
+          session.waitlist = previous.sessions.find((item) => item.id === session.id)?.waitlist ?? [];
+        }
+      }
+      if (previous && failed('GM checklist')) {
+        today.checklist = previous.checklist;
+        today.checklistShared = previous.checklistShared;
+      }
+      dispatch({ type: 'hydrate-today', today });
+      setHydration('fresh');
+      void writeTodayCache(today);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [dispatch, preview, signedInUserId]);
+
+  /** Saves one attendance change. A second tap while saving does nothing. */
+  const attend = useCallback(async (
+    bookingId: string,
+    verb: AttendanceVerb,
+    work: (target: NonNullable<ReturnType<typeof findBooking>>) => Promise<AttendanceResult>,
+  ): Promise<AttendanceResult> => {
+    if (savingRef.current.has(bookingId)) return { ok: false, message: null };
+    const target = findBooking(stateRef.current, bookingId);
+    if (!target) return { ok: false, message: 'This booking is no longer on today’s list.' };
+    savingRef.current.add(bookingId);
+    setSavingBookings((current) => ({ ...current, [bookingId]: verb }));
+    try {
+      const result = await work(target);
+      if (result.ok) {
+        attendanceVersion.current += 1;
+        void refreshToday();
+      }
+      return result;
+    } catch (error) {
+      // Another screen may have changed this booking; show what is saved now.
+      void refreshToday();
+      return attendanceFailure(error, verb);
+    } finally {
+      savingRef.current.delete(bookingId);
+      setSavingBookings((current) => {
+        const next = { ...current };
+        delete next[bookingId];
+        return next;
+      });
+    }
+  }, [refreshToday]);
+
   /**
    * Loads and applies one location. Resolves null, changing nothing, when
    * another location was chosen while this one was in flight.
    */
   const loadOwner = useCallback(async (input: Parameters<typeof loadLiveOwner>[0]) => {
     const epoch = locationEpoch.current;
+    const version = attendanceVersion.current;
     try {
       const loaded = await loadLiveOwner(input);
       if (epoch !== locationEpoch.current) return null;
@@ -297,6 +388,8 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         return null;
       }
       dispatch({ type: 'replace', state: loaded.state });
+      // Attendance saved while this was loading is not in it.
+      if (version !== attendanceVersion.current) void refreshToday();
       return loaded;
     } catch (error) {
       if (epoch !== locationEpoch.current) return null;
@@ -304,7 +397,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       setMemberLoad((current) => (current === 'loading' ? 'failed' : current));
       throw error;
     }
-  }, [dispatch]);
+  }, [dispatch, refreshToday]);
 
   const run = useCallback(async (optimistic: OwnerAction, task?: () => Promise<void>, revert?: OwnerAction) => {
     dispatch(optimistic);
@@ -361,7 +454,6 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
     };
   }, [dispatch, preview]);
 
-  const signedInUserId = auth.user?.id ?? null;
   const rawAppRoleRef = useRef(auth.rawAppRole);
   rawAppRoleRef.current = auth.rawAppRole;
 
@@ -459,20 +551,33 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           void liveToggleChecklist(item.serverId, !item.done, today.locationId).catch((error) => setNotice(errorMessage(error)));
         }
       },
-      checkIn: (bookingId) => {
+      checkIn: (bookingId, instructorId) => attend(bookingId, 'checkin', async ({ session, person }) => {
         const at = state.nowIso ?? new Date().toISOString();
-        void run(
-          { type: 'check-in', bookingId, at },
-          () => liveCheckIn(bookingId),
-          { type: 'undo-check-in', bookingId, force: true, nowMs: Date.now() },
-        );
-      },
-      undoCheckIn: (bookingId) => {
-        void run(
-          { type: 'undo-check-in', bookingId, nowMs: state.nowIso ? new Date(state.nowIso).getTime() : Date.now() },
-          () => liveUndo(bookingId),
-          { type: 'check-in', bookingId, at: new Date().toISOString() },
-        );
+        if (!preview && person.leadAppointmentId) {
+          await liveLeadOutcome(session.locationId, person.leadAppointmentId, 'completed');
+        } else {
+          const coachId = instructorId ?? session.coachId;
+          if (!coachId && session.bookingCategory !== 'cage') {
+            return { ok: false, message: 'Choose who taught this lesson.', needsInstructor: true };
+          }
+          if (!preview) await liveCheckIn(bookingId, coachId);
+        }
+        dispatch({ type: 'check-in', bookingId, at });
+        return { ok: true, message: `${person.name} is checked in.` };
+      }),
+      undoCheckIn: (bookingId) => attend(bookingId, 'undo', async ({ person }) => {
+        const nowMs = state.nowIso ? new Date(state.nowIso).getTime() : Date.now();
+        if (!preview) await liveUndo(bookingId);
+        dispatch({ type: 'undo-check-in', bookingId, nowMs, force: !preview });
+        return { ok: true, message: `Check-in undone for ${person.name}.` };
+      }),
+      savingBookings,
+      refreshToday,
+      loadInstructors: async (locationId) => {
+        if (preview) return today?.sessions.flatMap((session) => session.coaches.map((coach) => ({ id: coach.id, name: coach.name })))
+          .filter((coach, index, all) => all.findIndex((item) => item.id === coach.id) === index) ?? [];
+        const rows = await getCheckInInstructors(locationId);
+        return rows.map((row) => ({ id: row.id, name: [row.first_name, row.last_name].filter(Boolean).join(' ') || 'Coach' }));
       },
       promote: (waitlistId) => {
         const session = today?.sessions.find((item) => item.waitlist.some((person) => person.id === waitlistId));
@@ -520,9 +625,14 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           member?.membershipId && credits != null ? () => liveSaveCredits(member.membershipId!, credits) : undefined,
         );
       },
-      markNoShow: (bookingId) => {
-        void run({ type: 'mark-no-show', bookingId }, () => liveNoShow(bookingId));
-      },
+      markNoShow: (bookingId) => attend(bookingId, 'noshow', async ({ session, person }) => {
+        if (!preview) {
+          if (person.leadAppointmentId) await liveLeadOutcome(session.locationId, person.leadAppointmentId, 'no_show');
+          else await liveNoShow(bookingId);
+        }
+        dispatch({ type: 'mark-no-show', bookingId });
+        return { ok: true, message: `${person.name} is marked no-show.` };
+      }),
       markOpenNoShows: () => {
         const ids = today?.sessions
           .filter((session) => session.phase === 'needs-outcome')
@@ -532,9 +642,20 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           for (const id of ids) await liveNoShow(id);
         });
       },
-      cancelSpot: (bookingId, refund) => {
-        void run({ type: 'cancel-spot', bookingId, refund }, () => liveCancelSpot(bookingId, refund));
-      },
+      cancelSpot: (bookingId, refund) => attend(bookingId, 'cancel', async ({ session, person }) => {
+        const kind = person.leadAppointmentId || person.personKind === 'lead' ? 'lead' : 'member';
+        let creditRestored: boolean | null = kind === 'member' && refund && person.credits != null;
+        if (!preview && person.leadAppointmentId) {
+          await liveLeadOutcome(session.locationId, person.leadAppointmentId, 'cancelled');
+          creditRestored = false;
+        } else if (!preview) {
+          const result = await liveCancelSpot(bookingId);
+          if (result.alreadyCancelled) throw new Error('ALREADY_CANCELLED');
+          creditRestored = result.creditRestored;
+        }
+        dispatch({ type: 'cancel-spot', bookingId, refund: creditRestored === true });
+        return { ok: true, message: cancelledMessage(person.name, kind, creditRestored) };
+      }),
       moveBooking: async (bookingId, toSessionId) => {
         if (preview) {
           dispatch({ type: 'move-booking', bookingId, toSessionId });
@@ -556,41 +677,106 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
       },
       assignCoach: async (sessionId, coachId) => {
         const session = findSession(state, sessionId);
-        if (!session) return null;
+        const coach = session?.coaches.find((item) => item.id === coachId);
+        if (!session || !coach) return { nextId: null, result: { ok: false, message: 'This session changed. Pull to refresh.' } };
+        const saved = `${coach.name} is now assigned.`;
         if (preview) {
           dispatch({ type: 'assign-coach', sessionId, coachId });
-          return null;
+          return { nextId: null, result: { ok: true, message: saved } };
         }
-        const ids = session.roster.filter((person) => person.status !== 'cancelled').map((person) => person.bookingId);
         try {
-          await liveAssignCoach(ids, coachId);
+          await liveAssignCoach(activeRoster(session.roster).map((person) => person.bookingId), coachId);
         } catch (error) {
-          setNotice(errorMessage(error));
-          return null;
+          await refreshToday();
+          const raw = errorMessage(error);
+          // Database codes are never shown to staff.
+          const message = raw === 'This booking no longer exists.'
+            ? 'This session changed somewhere else, so the coach was not changed. The list is now up to date.'
+            : /[a-z]_[a-z]|[A-Z]_[A-Z]/.test(raw) ? 'The coach was not changed. Please try again.' : raw;
+          return { nextId: null, result: { ok: false, message } };
         }
-        return (await refreshAfterBooking())
-          ? sessionKey(session.startIso, session.title, coachId, session.locationId)
-          : null;
+        attendanceVersion.current += 1;
+        const nextId = sessionKey(session.startIso, session.title, coachId, session.locationId);
+        const reloaded = await refreshToday();
+        if (reloaded && !findSession(stateRef.current, nextId)) await refreshToday();
+        if (!findSession(stateRef.current, nextId)) {
+          return { nextId: null, result: { ok: true, message: `${saved} Pull to refresh to see it.` } };
+        }
+        return { nextId, result: { ok: true, message: saved } };
       },
-      cancelSession: (sessionId, refund) => {
+      cancelSession: async (sessionId, refund) => {
         const session = findSession(state, sessionId);
-        const ids = session?.roster.filter((person) => person.status !== 'cancelled').map((person) => person.bookingId) ?? [];
-        void run({ type: 'cancel-session', sessionId, refund }, async () => {
-          for (const id of ids) await liveCancelSpot(id, refund);
-          const text = refund
-            ? `${session?.title ?? 'Session'} is cancelled. Your session credit is back.`
-            : `${session?.title ?? 'Session'} is cancelled.`;
-          const plan = textsForCancelledSession({
-            members: state.members,
-            threads: state.threads,
-            rosterMemberIds: session?.roster.filter((person) => person.status !== 'cancelled').map((person) => person.memberId) ?? [],
-            text,
-          });
-          if (today) {
-            for (const send of plan.sends) await liveSendSms(today.locationId, send.threadId, send.revision, send.text);
+        if (!session) return { ok: false, message: 'This session changed. Pull to refresh.' };
+        if (preview) {
+          dispatch({ type: 'cancel-session', sessionId, refund });
+          return { ok: true, message: 'Session cancelled.' };
+        }
+        // Checked-in and no-show bookings are attendance history; only expected ones can be cancelled.
+        const people = session.roster.filter((person) => person.status === 'expected' && !savingRef.current.has(person.bookingId));
+        if (!people.length) return { ok: false, message: 'There is nothing left to cancel in this session.' };
+        for (const person of people) savingRef.current.add(person.bookingId);
+        setSavingBookings((current) => ({ ...current, ...Object.fromEntries(people.map((person) => [person.bookingId, 'cancel' as const])) }));
+
+        const cancelled: typeof people = [];
+        let members = 0;
+        let returned = 0;
+        let failure: string | null = null;
+        try {
+          for (const person of people) {
+            try {
+              if (person.leadAppointmentId) {
+                await liveLeadOutcome(session.locationId, person.leadAppointmentId, 'cancelled');
+              } else {
+                const result = await liveCancelSpot(person.bookingId);
+                // Cancelled or marked elsewhere: nothing was saved here, so no text.
+                if (result.alreadyCancelled) continue;
+                members += 1;
+                if (result.creditRestored === true) returned += 1;
+              }
+              cancelled.push(person);
+              attendanceVersion.current += 1;
+            } catch (error) {
+              failure = attendanceFailure(error, 'cancel').message;
+            }
           }
-          setNotice(cancelSmsSummary(plan.sends.length + plan.untexted, plan.sends.length));
-        });
+
+          let texts = '';
+          if (cancelled.length) {
+            const plan = textsForCancelledSession({
+              members: state.members,
+              threads: state.threads,
+              rosterMemberIds: cancelled.map((person) => person.memberId),
+              // Only promise a credit the cancellation policy actually returned.
+              text: returned === cancelled.length
+                ? `${session.title} is cancelled. Your session credit is back.`
+                : `${session.title} is cancelled.`,
+            });
+            try {
+              for (const send of plan.sends) await liveSendSms(session.locationId, send.threadId, send.revision, send.text);
+              texts = cancelSmsSummary(plan.sends.length + plan.untexted, plan.sends.length);
+            } catch {
+              texts = 'Session cancelled, but a text could not be sent. Message them from Messages.';
+            }
+          }
+          await refreshToday();
+
+          if (failure) {
+            return { ok: false, message: cancelled.length ? `${cancelled.length} of ${people.length} bookings were cancelled. ${failure}` : failure };
+          }
+          if (!cancelled.length) return { ok: false, message: 'These bookings were already changed somewhere else.' };
+          const credit = !members ? ''
+            : returned === members ? (members === 1 ? ' The session credit was returned.' : ' Session credits were returned.')
+              : returned === 0 ? ' No session credit was returned.'
+                : ` ${returned} of ${members} session credits were returned.`;
+          return { ok: true, message: `${texts}${credit}` };
+        } finally {
+          for (const person of people) savingRef.current.delete(person.bookingId);
+          setSavingBookings((current) => {
+            const next = { ...current };
+            for (const person of people) delete next[person.bookingId];
+            return next;
+          });
+        }
       },
       retryPayment: (attentionId, membershipId) => {
         void run({ type: 'retry-payment', attentionId }, async () => {
@@ -1846,7 +2032,7 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         setNotice(loaded.notices.find((item) => item.startsWith('People:')) ?? loaded.notices[0] ?? null);
       },
     };
-  }, [auth.rawAppRole, auth.tenantId, auth.user, dispatch, hydration, loading, notice, posBusy, posPayment, posPaymentLinkUrl, loadOwner, memberLoad, preview, run, signupPayment, state, purchaseConfirmation, clearedSales]);
+  }, [auth.rawAppRole, auth.tenantId, auth.user, dispatch, hydration, loading, notice, posBusy, posPayment, posPaymentLinkUrl, loadOwner, memberLoad, preview, run, signupPayment, state, purchaseConfirmation, clearedSales, attend, refreshToday, savingBookings]);
 
   return <OwnerContext.Provider value={api}>{children}</OwnerContext.Provider>;
 }

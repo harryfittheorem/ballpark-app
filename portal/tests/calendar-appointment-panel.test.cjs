@@ -2,10 +2,18 @@ const {test} = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), ts = require('typescript');
 const sandbox = require('node:module').createRequire(path.resolve(__dirname, '../../artifacts/mockup-sandbox/package.json'));
 const React = sandbox('react'), {act, create} = sandbox('react-test-renderer');
+const attended = [];
+const checkIn = {
+  fetchCheckInInstructors: async () => [{id:'coach', first_name:'Casey', last_name:'Lee'}],
+  checkInBookingAction: async (...args) => { attended.push(args); return {ok:true}; },
+  markNoShowAction: async () => ({ok:true}),
+  undoCheckInAction: async () => ({ok:true}),
+};
 function load(module, file) {
   const original = module.require.bind(module);
   module.require = id => {
     if (id === '@/app/owner/schedule/actions') return {};
+    if (id === '@/app/admin/check-in/actions') return checkIn;
     if (id === '@/components/crm/CRMAppointmentReschedule') return {__esModule:true, default:()=>null};
     if (id === 'react' || id.startsWith('react/')) return sandbox(id);
     return original(id.startsWith('@/') ? path.resolve(__dirname, '..', id.slice(2)) : id);
@@ -47,4 +55,41 @@ test('lead creation discloses automatic assignment without a misleading staff se
   await act(async()=>{tree=create(render('member'));});
   assert.equal(tree.root.findAllByProps({'aria-label':'Staff'}).length,1);
   await act(async()=>tree.unmount());
+});
+const member = (startsInHours, extra) => {
+  const at = new Date(Date.now() + startsInHours * 3_600_000).toISOString();
+  return {id:'booking', bookingId:'booking', leadAppointmentId:null, status:'confirmed', title:'Kid', start:at, startsAt:at,
+    endsAt:at, calendarId:'member', calendarName:'Member sessions', staff:'', coachId:'a', sessionTypeCategory:'private', ...extra};
+};
+const detail = async event => {
+  let tree;
+  await act(async()=>{tree=create(React.createElement(AppointmentPanel,{...base,mode:'detail',event,calendars:[]}));});
+  const button = label => tree.root.findAllByType('button').find(node=>node.children.join('')===label);
+  return {tree, button, text:()=>JSON.stringify(tree.toJSON())};
+};
+test('Showed waits for the 24 hour check-in window', async () => {
+  const far = await detail(member(48));
+  assert.equal(far.button('Showed'), undefined);
+  assert.ok(far.button('No-show'));
+  assert.match(far.text(), /Check-in opens/);
+  const near = await detail(member(23));
+  assert.ok(near.button('Showed'));
+  await act(async()=>{far.tree.unmount(); near.tree.unmount();});
+});
+test('a lead records Showed and No-show only from the start time', async () => {
+  const lead = await detail(member(2, {leadAppointmentId:'lead', bookingId:null, coachId:null}));
+  assert.equal(lead.button('Showed'), undefined);
+  assert.equal(lead.button('No-show'), undefined);
+  assert.ok(lead.button('Cancel'));
+  await act(async()=>lead.tree.unmount());
+});
+test('an unassigned youth lesson asks who taught it, then removes the outcome buttons', async () => {
+  const panel = await detail(member(1, {coachId:null}));
+  assert.equal(panel.button('Showed').props.disabled, true);
+  const select = panel.tree.root.findByProps({'aria-label':'Who taught this lesson?'});
+  await act(async()=>select.props.onChange({target:{value:'coach'}}));
+  await act(async()=>panel.button('Showed').props.onClick());
+  assert.deepEqual(attended.at(-1), ['booking', 'coach']);
+  for (const label of ['Showed', 'No-show', 'Cancel']) assert.equal(panel.button(label), undefined);
+  await act(async()=>panel.tree.unmount());
 });

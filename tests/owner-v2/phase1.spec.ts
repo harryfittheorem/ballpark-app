@@ -141,7 +141,14 @@ test.describe("who's here", () => {
     await page.getByTestId('move-to-private-515').click();
     await expect(page.getByTestId('roster-maya')).toHaveCount(0);
 
+    // Checked-in athletes no longer offer No-show or Cancel.
     await page.getByTestId('roster-chloe').click();
+    await expect(page.getByTestId('member-sheet')).toBeVisible();
+    await expect(page.getByTestId('mark-noshow')).toHaveCount(0);
+    await expect(page.getByTestId('cancel-spot')).toHaveCount(0);
+    await page.getByTestId('member-sheet').getByRole('button', { name: /close/i }).first().click();
+
+    await page.getByTestId('roster-liam').click();
     await page.getByTestId('mark-noshow').click();
     await expect(page.getByText('No-show').first()).toBeVisible();
 
@@ -150,6 +157,8 @@ test.describe("who's here", () => {
 
     await page.getByTestId('roster-noah').click();
     await page.getByTestId('cancel-spot').click();
+    await page.getByTestId('cancel-confirm').click();
+    await expect(page.getByTestId('attendance-feedback')).toContainText('cancelled');
     await expect(page.getByTestId('roster-noah')).toHaveCount(0);
   });
 });
@@ -167,6 +176,7 @@ test.describe('manage session', () => {
     await page.getByTestId('refund-toggle').click();
     await expect(page.getByTestId('cancel-preview')).toContainText('automatically returns session credits');
     await page.getByTestId('cancel-session').click();
+    await page.getByTestId('cancel-session-confirm').click();
     await expect(page.getByTestId('session-cancelled')).toContainText('credits returned');
     await page.getByTestId('edit-hours').click();
     await expect(page.getByTestId('hours-sheet')).toBeVisible();

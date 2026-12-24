@@ -220,6 +220,7 @@ export interface RosterSourceRow {
   kidId: string;
   kidName: string;
   personKind?: 'member' | 'lead';
+  leadAppointmentId?: string | null;
   parentName?: string;
   memberId: string;
   status: string;
@@ -297,7 +298,9 @@ export function sessionCoaches(input: {
 /** Group a flat staff roster into the sessions the Today and Who's Here screens render. */
 export function groupRoster(rows: RosterSourceRow[]): OwnerSession[] {
   const map = new Map<string, OwnerSession>();
-  for (const row of rows) {
+  // Cancelled rows go last so they never decide a session's time slot, place or phase.
+  const ordered = [...rows].sort((a, b) => Number(a.status === 'cancelled') - Number(b.status === 'cancelled'));
+  for (const row of ordered) {
     const key = sessionKey(row.start, row.sessionName, row.coachId, row.locationId);
     let session = map.get(key);
     if (!session) {
@@ -332,6 +335,7 @@ export function groupRoster(rows: RosterSourceRow[]): OwnerSession[] {
       name: row.kidName,
       initials: row.kidName.split(' ').map((part) => part[0] ?? '').join('').slice(0, 2).toUpperCase(),
       personKind: row.personKind ?? 'member',
+      leadAppointmentId: row.leadAppointmentId ?? null,
       parentName: row.parentName,
       packName: row.packName,
       credits: row.credits,
@@ -346,4 +350,18 @@ export function groupRoster(rows: RosterSourceRow[]): OwnerSession[] {
   return Array.from(map.values()).sort(
     (a, b) => new Date(a.startIso).getTime() - new Date(b.startIso).getTime(),
   );
+}
+
+/** The session and person behind one booking on the selected location’s board. */
+export function findBooking(state: OwnerState, bookingId: string): { session: OwnerSession; person: RosterPerson } | null {
+  for (const session of currentToday(state)?.sessions ?? []) {
+    const person = session.roster.find((row) => row.bookingId === bookingId);
+    if (person) return { session, person };
+  }
+  return null;
+}
+
+/** The web calendar records a lead’s attendance only once the appointment has started. */
+export function awaitingStart(person: Pick<RosterPerson, 'leadAppointmentId'>, session: Pick<OwnerSession, 'startIso'>, nowMs: number): boolean {
+  return !!person.leadAppointmentId && Date.parse(session.startIso) > nowMs;
 }
