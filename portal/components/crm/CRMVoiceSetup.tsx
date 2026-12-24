@@ -54,8 +54,10 @@ export function CRMVoiceSetup({ locationId, preview, setup, onClose, onUpdated }
         ? "Provisioning is pending. Refresh setup status before taking any further action."
         : payload.setup.enabled ? "Browser voice is enabled. No incoming call routing was changed." : "Voice setup is disabled.");
     } catch (caught) {
-      if (action === "enable") setCurrent(value => ({ ...value, state: "uncertain", reason: "Provisioning response was not confirmed. Refresh setup status before retrying." }));
-      setError(caught instanceof Error ? caught.message : "Voice setup could not be confirmed.");
+      const message = caught instanceof Error ? caught.message : "Voice setup could not be confirmed.";
+      // Show the state the server recorded instead of assuming "uncertain".
+      if (action === "enable") await refreshStatus();
+      setError(message);
     }
     finally { setBusy(false); }
   }

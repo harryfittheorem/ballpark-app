@@ -5,6 +5,7 @@ import { sealCredential, vaultReady } from "./credentialVault";
 import { CallingError } from "./calling";
 import type { CRMContext } from "./http";
 import { checkRateLimit } from "../rateLimit";
+import { setupFailureState, twilioRefusalMessage, type ProvisionTrack } from "./voice-setup-errors";
 
 async function admin(ctx:CRMContext,location:string,action:string,data:object={}) {
   return voiceRPC(ctx.preview,"crm_voice_admin",{p_tenant:ctx.tenantId,p_actor:ctx.userId,p_role:ctx.role,
@@ -13,6 +14,8 @@ async function admin(ctx:CRMContext,location:string,action:string,data:object={}
 export async function voiceSetupHandler(request:Request) {
   let started=false;let ctx:CRMContext|undefined;let location="";
   const resources:Record<string,string>={};
+  // Only a request that Twilio might have acted on blocks a retry.
+  const track:ProvisionTrack={created:false,uncertain:false};
   try {
     location=new URL(request.url).searchParams.get("location_id")||"";
     ctx=await voiceStaff(request,location);
@@ -50,10 +53,19 @@ export async function voiceSetupHandler(request:Request) {
       const root=`https://api.twilio.com/2010-04-01/Accounts/${credential.account}`;
       const authHeader={Authorization:`Basic ${Buffer.from(`${credential.account}:${credential.token}`).toString("base64")}`};
       const provider=async(path:string,payload:URLSearchParams)=>{
+        track.uncertain=true;
         const response=await fetch(root+path,{method:"POST",redirect:"error",signal:AbortSignal.timeout(12000),
           headers:{...authHeader,"Content-Type":"application/x-www-form-urlencoded"},body:payload});
+        if(response.status>=400&&response.status<500) {
+          // A definite refusal: Twilio created nothing for this request.
+          track.uncertain=false;
+          const detail=await response.json().catch(()=>null);
+          throw new CallingError(twilioRefusalMessage(response.status,detail),409,"provider_refused");
+        }
         if(!response.ok)throw new Error("Provisioning not confirmed");
-        return response.json();
+        const created=await response.json();
+        track.uncertain=false;track.created=true;
+        return created;
       };
       const callback=new URL("/api/crm/calls/media",applicationOrigin(request));
       if(ctx.preview)callback.searchParams.set("preview","1");
@@ -86,7 +98,7 @@ export async function voiceSetupHandler(request:Request) {
       disclosure:body.disclosure.trim(),policy_version:body.policy_version});
     return voiceReply({setup:(await voiceRPC(ctx,"crm_voice_snapshot",{p_location:location,p_thread:null})).voice.setup});
   } catch(error) {
-    if(started&&ctx)try {await admin(ctx,location,"finish",{state:"unknown",...resources});}catch{/* Never retry provisioning. */}
+    if(started&&ctx)try {await admin(ctx,location,"finish",{state:setupFailureState(track),...resources});}catch{/* Never retry provisioning. */}
     const e=voiceError(error);return voiceReply({error:e.message,code:e.code},e.status);
   }
 }
