@@ -144,9 +144,35 @@ test('a failed CRM job and batch 404 request monitoring without waiting on email
   new Function('require','exports','globalThis','process','console',code)(key=>mocks[key],api,{}, {env:{NODE_ENV:'production',REPLIT_DEPLOYMENT:'1'}},{error:message=>logs.push(message)});
   const settle=()=>new Promise(resolve=>setImmediate(resolve));
   api.record('snapshot','contacts',2010);api.record('batch404','agents',1);await settle();
-  assert.deepEqual(batches[0].map(s=>s.metric),['snapshot','batch404']);assert.equal(api.monitorStatus(),'delivery-failed');
-  api.record('jobFailure','bulk',1);await settle();assert.equal(api.monitorStatus(),'provider-accepted');
+  assert.deepEqual(batches[0].map(s=>s.metric),['snapshot','batch404']);assert.equal(api.monitorStatus().delivery,'delivery-failed');
+  api.record('jobFailure','bulk',1);await settle();assert.equal(api.monitorStatus().delivery,'provider-accepted');
   api.record('batch404','agents',1);await settle();assert.equal(attempts.length,2);assert.equal(logs.length,1);
+});
+test('storage recovers on a save without alerts, keeps delivery failures and never replays samples',async()=>{
+  const code=ts.transpileModule(fs.readFileSync(`${__dirname}/../lib/monitoring/queue.ts`,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const api={},batches=[],logs=[];
+  const results=[
+    {data:[{reason:'batch404',area:'agents'}],error:null},
+    {data:null,error:{message:'private database detail'}},
+    {data:[],error:null},
+    {data:[],error:null},
+  ];
+  const mocks={
+    '../performance':{traces:{exit:fn=>fn()}},
+    '../supabase/serviceClient':{createServiceClient:()=>({rpc:(_,{p_samples})=>({abortSignal:async()=>{batches.push(p_samples);return results.shift();}})})},
+    './alerts':{recipientReady:()=>true,sendAlert:async()=>false},
+  };
+  new Function('require','exports','globalThis','process','console',code)(key=>mocks[key],api,{}, {env:{NODE_ENV:'production',REPLIT_DEPLOYMENT:'1'}},{error:message=>logs.push(message)});
+  const save=async value=>{api.record('jobFailure','bulk',value);await new Promise(resolve=>setImmediate(resolve));return api.monitorStatus();};
+  assert.deepEqual(await save(1),{storage:'healthy',delivery:'delivery-failed'});
+  assert.deepEqual(await save(2),{storage:'storage-unavailable',delivery:'delivery-failed'});
+  assert.deepEqual(await save(3),{storage:'recovered',delivery:'delivery-failed'});
+  assert.deepEqual(await save(4),{storage:'recovered',delivery:'delivery-failed'});
+  assert.deepEqual(batches.map(batch=>batch.map(sample=>sample.value)),[[1],[2],[3],[4]]);
+  assert.deepEqual(logs.map(line=>{const {kind,status,stage}=JSON.parse(line);return [kind,status,stage];}),[
+    ['delivery','delivery-failed','send'],['storage','storage-unavailable','write'],['storage','recovered',undefined],
+  ]);
+  assert.doesNotMatch(logs.join(''),/private/);
 });
 test('benchmark distinguishes missing answer previews, completed turns and connector reads',async()=>{
   const {benchmark}=await import('../../scripts/portal-performance-samples.mjs');

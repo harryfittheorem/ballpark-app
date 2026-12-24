@@ -22,7 +22,7 @@ export async function GET(request:Request) {
     const {recipientReady}=await import('@/lib/monitoring/alerts');
     const {data,error}=await createServiceClient().rpc('portal_metric_history');
     if(error || !Array.isArray(data))return Response.json({error:'Hourly measurements could not load. Nothing changed. Retry in HQ Settings.'},{status:503,headers});
-    return Response.json({hours:data,delivery:recipientReady()?monitorStatus():'missing-recipient'},{headers});
+    return Response.json({hours:data,storage:monitorStatus().storage,delivery:recipientReady()?monitorStatus().delivery:'missing-recipient'},{headers});
   }
   return Response.json({ scope: 'This instance only, last 15 minutes, up to 512 requests', samples: recentTimings() }, { headers });
 }

@@ -23,13 +23,13 @@ test('HQ history loads on demand, shows percentiles and removes stale results af
   t.mock.method(global,'fetch',async url=>{
     assert.equal(url,'/api/hq/timings?hourly=1');
     if(++calls>1)return new Response(null,{status:403});
-    return Response.json({delivery:'missing-recipient',hours:[{hour:'2026-12-23T04:00:00Z',area:'members',metric:'database',region:'unobserved',n:11,p50:101,p95:278,maximum:500}]});
+    return Response.json({storage:'recovered',delivery:'missing-recipient',hours:[{hour:'2026-12-23T04:00:00Z',area:'members',metric:'database',region:'unobserved',n:11,p50:101,p95:278,maximum:500}]});
   });
   await act(async()=>view.render(React.createElement(Panel)));
   assert.equal(calls,0);
   const click=()=>act(async()=>document.querySelector('button').click());
   await click();
-  for(const text of ['Alerts are off','members','unobserved','278','2026-12-23 04:00'])assert.ok(document.body.textContent.includes(text),text);
+  for(const text of ['saving again','Alerts are off','members','unobserved','278','2026-12-23 04:00'])assert.ok(document.body.textContent.includes(text),text);
   await click();
   assert.match(document.body.textContent,/could not load/);assert.doesNotMatch(document.body.textContent,/members|278/);
 });

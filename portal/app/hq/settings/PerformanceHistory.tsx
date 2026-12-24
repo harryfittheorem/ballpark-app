@@ -13,13 +13,16 @@ const labels:Record<string,string> = {
 const deliveryLabels:Record<string,string> = {
   'missing-recipient':'Alerts are off. Configure PORTAL_ALERT_EMAIL for the HQ operations inbox.',
   'delivery-failed':'Alert delivery failed. Check the email service and recipient settings.',
+  'provider-accepted':'The email provider accepted an alert. Inbox delivery is not confirmed.',
+};
+const storageLabels:Record<string,string> = {
   'storage-unavailable':'Recent metrics could not be saved. Check the monitoring database connection.',
   'queue-full':'Monitoring capacity was exceeded. Some samples are missing.',
-  'provider-accepted':'The email provider accepted an alert. Inbox delivery is not confirmed.',
+  recovered:'Metrics are saving again after an earlier interruption. Some samples from that time may be missing.',
 };
 const size=24;
 export default function PerformanceHistory(){
-  const [report,setReport]=useState<{hours:Hour[];delivery:string}>();
+  const [report,setReport]=useState<{hours:Hour[];storage:string;delivery:string}>();
   const [loading,setLoading]=useState(false);
   const [failed,setFailed]=useState(false);
   const [metric,setMetric]=useState('database');
@@ -42,6 +45,7 @@ export default function PerformanceHistory(){
     </div>
     {failed && <p role="alert">Performance history could not load. Nothing changed. Retry with an active HQ account.</p>}
     {report && <>
+      {storageLabels[report.storage] && <p role="status">{storageLabels[report.storage]}</p>}
       <p role="status">{deliveryLabels[report.delivery]??'Email delivery has not been verified on this instance.'}</p>
       <label>Measurement <select className="ui-input" value={metric} onChange={e=>{setPage(0);setMetric(e.target.value);}}>
         {Object.entries(labels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
