@@ -5,7 +5,7 @@ require.extensions[".ts"] = (m, f) => m._compile(ts.transpileModule(fs.readFileS
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
 }).outputText, f);
 const { callingHandlers } = require("../lib/crm/calling.ts");
-const { callDisplay,mergeCallEvidence } = require("../lib/crm/calling-types.ts");
+const { callDisplay,callExplanation,mergeCallEvidence } = require("../lib/crm/calling-types.ts");
 const { hangupContactCall } = require("../lib/crm/callingStore.ts");
 test("stale contact reads cannot turn a rejected call back into waiting or erase human terminal evidence",()=>{
  const failed=call({status:"failed",reason:"Voice dispatch rejected (HTTP 403, code 10005)."});
@@ -132,4 +132,27 @@ test("uncertain hangup never redials or claims success; synthetic calls never co
   let network = 0;
   await assert.rejects(hangupContactCall(ctx, L, { ...target, simulated: true }, async () => { network++; }, credential), /no real phone call/);
   assert.equal(network, 0);
+});
+test("a call that was never dialed is a finished result, not a live call that pins the panel or blocks work", () => {
+  for (const status of ["held", "blocked"]) {
+    const shown = callDisplay(call({ status, attempted_at: null, reason: "Calling is not connected for this location" }));
+    assert.equal(shown.active, false);
+    assert.equal(shown.uncertain, false);
+    assert.equal(shown.label, "Not dialed");
+    assert.equal(callExplanation(call({ status, attempted_at: null, reason: "Calling is not connected for this location" })), "Calling is not connected for this location");
+  }
+  // Anything that may be ringing, or whose outcome is unknown, still counts as live and cannot be dismissed.
+  assert.equal(callDisplay(call({ status: "held", attempted_at: "2026-12-24T10:00:00Z" })).active, true);
+  assert.equal(callDisplay(call({ status: "unknown" })).active, true);
+  assert.equal(callDisplay(call({ status: "unknown" })).uncertain, true);
+  assert.equal(callDisplay(call({ status: "unknown" })).label, "Call outcome unknown");
+});
+test("the call history says why a call ended, in plain words, and the stored reason wins", () => {
+  assert.match(callExplanation(call({ status: "failed", reason: null })), /could not be connected/);
+  assert.equal(callExplanation(call({ status: "failed", reason: "Twilio: number not verified" })), "Twilio: number not verified");
+  assert.match(callExplanation(call({ status: "held", attempted_at: null, reason: null })), /not placed/);
+  assert.match(callExplanation(call({ status: "unknown", reason: null })), /not confirmed what happened/);
+  assert.equal(callExplanation(call({ status: "busy", reason: null })), "The line was busy.");
+  assert.equal(callExplanation(call({ status: "no-answer", reason: null })), "Nobody picked up.");
+  assert.equal(callExplanation(call({ status: "queued", attempted_at: null, reason: null })), "", "a call still in progress needs no explanation");
 });

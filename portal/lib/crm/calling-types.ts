@@ -46,13 +46,33 @@ export function callDisplay(call: ContactCall): { label: string; active: boolean
     return { label: call.status === "completed" ? "Completed · staff reported" : call.status === "no-answer" ? "No answer" : call.status === "busy" ? "Busy" : "Call failed", active: false, uncertain: false };
   if (call.recipient && terminal.has(call.recipient.status))
     return { label: `Customer ${call.recipient.status} · waiting for staff line to end`, active: true, uncertain: false };
-  if (call.status === "unknown") return { label: "Call outcome unknown · do not redial", active: true, uncertain: true };
+  if (call.status === "unknown") return { label: "Call outcome unknown", active: true, uncertain: true };
   if (call.recipient?.status === "in-progress") return { label: "Customer line answered", active: true, uncertain: false };
   if (call.recipient?.status === "ringing") return { label: "Customer ringing", active: true, uncertain: false };
   if (call.recipient) return { label: "Connecting customer", active: true, uncertain: false };
   if (call.staff?.status === "in-progress") return { label: "Staff phone answered · customer not yet answered", active: true, uncertain: false };
   if (call.staff?.status === "ringing") return { label: "Your phone is ringing", active: true, uncertain: false };
+  // Never dialed (for example the location's calling is not connected): nothing is ringing and nothing is
+  // uncertain, so this is a finished result for the call history, not a live call that pins a panel or blocks work.
+  if (["held", "blocked"].includes(call.status) && !call.attempted_at)
+    return { label: "Not dialed", active: false, uncertain: false };
   if (["held", "blocked"].includes(call.status)) return { label: "Call needs attention · not dialing", active: true, uncertain: false };
   if (!call.attempted_at) return { label: "Waiting to dial", active: true, uncertain: false };
   return { label: "Connecting your phone · customer answer not confirmed", active: true, uncertain: false };
+}
+/**
+ * Plain words for the call history: why a call ended the way it did. The stored
+ * reason wins; otherwise a short explanation for the status. Live calls need none.
+ */
+export function callExplanation(call: ContactCall): string {
+  if (call.reason) return call.reason;
+  const shown = callDisplay(call);
+  if (call.status === "unknown") return "The phone provider has not confirmed what happened to this call. Check the contact's phone log before calling again.";
+  if (shown.active) return "";
+  if (call.status === "held" || call.status === "blocked") return "The call was not placed. Check that calling is connected for this location.";
+  if (call.status === "suppressed") return "The call was stopped before dialing.";
+  if (call.status === "failed") return "The call could not be connected. Check that calling is connected for this location and that both phone numbers are correct.";
+  if (call.status === "busy") return "The line was busy.";
+  if (call.status === "no-answer") return "Nobody picked up.";
+  return "";
 }
