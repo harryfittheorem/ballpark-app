@@ -6,7 +6,7 @@ hidden = [".config", "package-lock.json", "node_modules"]
 channel = "stable-24_05"
 
 [deployment]
-run = ["npm", "--prefix", "portal", "run", "start"]
+run = ["sh", "-c", "cd portal && exec node scripts/start.cjs"]
 deploymentTarget = "autoscale"
 build = ["npm", "--prefix", "portal", "run", "build"]
 healthcheckPath = "/api/health"

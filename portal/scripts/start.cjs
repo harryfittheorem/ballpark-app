@@ -15,6 +15,6 @@ async function start(){
     catch{if(!res.headersSent)res.writeHead(500);res.end();console.error('Portal request failed');}
   });
   server.on('upgrade',app.getUpgradeHandler());
-  server.listen(port,'0.0.0.0',()=>{globalThis.portalBootMs=performance.now()-boot;console.log('Portal ready',port);});
+  server.listen(port,'0.0.0.0',()=>{globalThis.portalBootMs=performance.now()-boot;console.log('Portal ready',port,`boot=${Math.round(globalThis.portalBootMs)}ms`);});
 }
 start().catch(e=>{console.error(e.name,e.code);process.exit(1);});

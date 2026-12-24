@@ -57,13 +57,31 @@ The cost of loading on demand: the first request is about 0.1–0.2 s slower. In
 
 - **Publishing is required** for any production effect.
 - **Production may still exceed 3 s.** The old build booted in 7.4–8.1 s there versus about 3 s locally with an evicted cache. If the same ratio (about 2.5×) applies, boot plus a light request would be near 2.8 s and a heavy first page above 3 s. This is an extrapolation, not a measurement.
-- **npm wrapper (needs approval, publishing config):** 1.3–1.6 s passes before npm runs the launcher. It is outside the `cold` metric but users wait through it. Running `node scripts/start.cjs` from `portal/` directly would avoid most of npm's share; the split between npm and container overhead is unmeasured.
+- **npm wrapper:** removed from the start command (owner approved, 24 December 2026). See below.
 - **Avoiding cold starts altogether (needs approval, spend):** an always-running deployment. Not changed.
-- **Observed, not changed:** startup probes in the logs request `/`, not the configured `/api/health`. The local build leaves a 2.2 GB `.next-build/cache`; whether the published image carries it, or it affects startup, is unverified.
+- **Observed, not changed:** the local build leaves a 2.2 GB `.next-build/cache`; whether the published image carries it, or it affects startup, is unverified.
+
+## Start command without npm
+
+The deployment run command is now `sh -c "cd portal && exec node scripts/start.cjs"` instead of `npm --prefix portal run start`. It takes effect on the next publish. To undo, restore the old command and publish again.
+
+Locally (existing build of 21 December, warm disk cache, 7 alternating starts each), median spawn to "Portal ready" was 614 ms with npm and 423 ms direct. Both returned 200 on `/api/health` and 307 on `/`. The production saving is unmeasured.
+
+## Why startup probes request `/`
+
+The platform's default probe is `GET /`. `.replit` also has `healthcheckPath = "/api/health"`, but the production logs of 23 December show probes on `/` only, so that entry is evidently not applied. The "status 500" probe failures in those logs all come before "Portal ready", while the portal is still starting. Left unchanged.
 
 ## Verify after publishing
 
-From production logs, for several new instances: time from "starting up user application" to "Portal ready", then the first `portal_request` total. Compare with the table above and count `cold` values over 3000 ms.
+Before (production, 23 December, old command), two starts:
+
+| Phase (seconds) | Start 1 | Start 2 |
+|---|---:|---:|
+| "starting up user application" → npm prints its command | 1.27 | 1.64 |
+| npm prints its command → "Portal ready" | 7.36 | 8.07 |
+| Total | 8.63 | 9.71 |
+
+After: for several new instances, read "starting up user application" → "Portal ready". The ready line now ends with `boot=<ms>ms`. Total minus boot is the time before the launcher's first line; it includes Node's own start, so compare it with 1.27–1.64 s as an approximation. The next publish may also be the first to carry the faster boot, so judge this change by that gap, not by the total. Then read the first `portal_request` total and count `cold` values over 3000 ms.
 
 ## Reproduce
 
