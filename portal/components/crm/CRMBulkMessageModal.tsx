@@ -194,7 +194,7 @@ export default function CRMBulkMessageModal({
     if (channel !== "workflow_enroll") return;
     let active = true;
     setLoadingWorkflows(true);
-    const suiteUrl = `/api/crm/suite?location_id=${encodeURIComponent(locationId)}${preview ? "&preview=1" : ""}`;
+    const suiteUrl = `/api/crm/suite?location_id=${encodeURIComponent(locationId)}${preview ? "&preview=1" : ""}&part=no-runs`;
     fetch(suiteUrl, { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } })
       .then(res => readJsonResponse<{ suite?: { workflows?: Array<{ id: string; name: string; status: string; version: number }> } }>(res, "Could not load published workflows"))
       .then(parsed => {

@@ -237,10 +237,20 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
     if(!actorId||!locationId||["overview","reviews","forms","ai-bots","calendars"].includes(view))return;
     const q=new URLSearchParams({location_id:locationId,...(preview?{preview:"1"}:{})});
     let active=true;setCanManage(false);
-    // Runs alongside /api/crm; the suite panel reuses this same response on its first load.
-    void shareSuite(`/api/crm/suite?${q}`).then(r=>{const p=r.ok?r.payload as {suite?:{capabilities?:{manage?:boolean}}}|null:null;if(active)setCanManage(p?.suite?.capabilities?.manage===true);}).catch(()=>{if(active)setCanManage(false);});
+    void shareSuite(`/api/crm/suite?${q}&part=manage`).then(r=>{const p=r.ok?r.payload as {suite?:{capabilities?:{manage?:boolean}}}|null:null;if(active)setCanManage(p?.suite?.capabilities?.manage===true);}).catch(()=>{if(active)setCanManage(false);});
     return()=>{active=false;};
   },[actorId,locationId,preview,view]);
+  // Before the first state arrives, start the suite request the view's panel
+  // will read alongside /api/crm. Mounted panels load their own.
+  const awaitingState=state===null;
+  useEffect(()=>{
+    if(!awaitingState||!actorId||!locationId)return;
+    const history=view==="recovery"||(modern&&view==="workflows");
+    const summary=["contacts","audiences","reports","rollout"].includes(view)||(modern&&view==="inbox");
+    if(!history&&!summary)return;
+    const q=new URLSearchParams({location_id:locationId,...(preview?{preview:"1"}:{}),...(summary?{part:"no-runs"}:{})});
+    void shareSuite(`/api/crm/suite?${q}`).catch(()=>{});
+  },[actorId,locationId,preview,view,modern,awaitingState]);
   useEffect(() => { setSelectedSlot(savedSelection); }, [selectedId, savedSelection]);
   const savedParent = thread?.parent ?? "", savedAthlete = thread?.athlete ?? "", savedAge = thread?.age;
   useEffect(() => {

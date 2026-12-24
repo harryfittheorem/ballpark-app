@@ -148,6 +148,8 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
       if (draftsRef.current.date_to) query.set("date_to", draftsRef.current.date_to);
       if (draftsRef.current.report_source) query.set("source", draftsRef.current.report_source);
     }
+    // Only the Workflows and Recovery views read run history.
+    if (view !== "journeys" && view !== "recovery") query.set("part", "no-runs");
     return `/api/crm/suite?${query.toString()}`;
   }, [locationId, preview, view]);
 
@@ -210,7 +212,8 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     const timer = window.setTimeout(() => setStagePreview(null), remaining);
     return () => window.clearTimeout(timer);
   }, [stagePreview]);
-  useEffect(() => { void reload(); }, [reload]);
+  // Pipeline renders its own data and never reads the suite.
+  useEffect(() => { if (experience !== "pipeline") void reload(); }, [reload, experience]);
 
   const send = async (kind: string, fields: Record<string, unknown> = {}) => {
     setBusy(true); setNotice(""); setError("");

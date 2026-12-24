@@ -39,3 +39,32 @@ test('refusals and other failures are not retried against the original',async()=
  await assert.rejects(read,/not authorized/);
  assert.deepEqual(calls,['crm_suite_snapshot_json']);
 });
+
+function handlers(rpc,locations=[{id:L,name:'x'}]){
+ delete require.cache[require.resolve('../lib/crm/suite.ts')];
+ const {suiteHandlers}=require('../lib/crm/suite.ts');
+ return suiteHandlers(async()=>({preview:false,userId:'u',role:'admin',tenantId:'t',locations,client:{rpc}}));
+}
+const get=(h,query)=>h.GET(new Request(`http://fixture/api/crm/suite?${query}`));
+
+test('the manager flag is read without building the snapshot',async()=>{
+ for(const [data,expected] of [[true,true],[false,false],[null,false]]){
+  const calls=[];
+  const response=await get(handlers(async name=>{calls.push(name);return {data,error:null};}),`location_id=${L}&part=manage`);
+  assert.deepEqual((await response.json()).suite,{capabilities:{manage:expected}});
+  assert.deepEqual(calls,['crm_suite_manager']);
+ }
+});
+
+test('partial reads keep the location check',async()=>{
+ const h=handlers(async()=>assert.fail('no database call'),[]);
+ for(const part of ['manage','no-runs'])assert.equal((await get(h,`location_id=${L}&part=${part}`)).status,403);
+});
+
+test('no-runs leaves out run history and nothing else',async()=>{
+ const records=[{kind:'run',data:{status:'done'}},{kind:'tag',data:{}},{kind:'template',data:{}}];
+ const full={...snapshot,records,workflows:[{id:'w'}],capabilities:{manage:true}};
+ const h=handlers(async()=>({data:full,error:null}));
+ assert.deepEqual((await(await get(h,`location_id=${L}&part=no-runs`)).json()).suite,{...full,records:records.slice(1)});
+ assert.deepEqual((await(await get(h,`location_id=${L}`)).json()).suite,full);
+});

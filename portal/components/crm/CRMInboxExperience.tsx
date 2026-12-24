@@ -231,7 +231,7 @@ export default function CRMInboxExperience(props: Props) {
     if (props.active === false) return;
     const messagesUrl = `/api/crm/messages?${query}`;
     const pilotUrl = `/api/crm/pilot?${query}`;
-    const suiteUrl = `/api/crm/suite?${query}`;
+    const suiteUrl = `/api/crm/suite?${query}&part=no-runs`;
     const cachedMessages = peekCrmCache<{ messages: Message[]; contactEntities: Record<string, string> }>(messagesUrl);
     if (cachedMessages) {
       setMessages(cachedMessages.messages);
@@ -510,7 +510,7 @@ export default function CRMInboxExperience(props: Props) {
     if (!thread || pending) return;
     setPending(true);
     try {
-      const response = await fetch(`/api/crm/suite?${query}`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+      const response = await fetch(`/api/crm/suite?${query}&part=no-runs`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ command: { kind, key: crypto.randomUUID(), ...(kind === "tag_apply" ? { tag_id: id, entity_type: "adult", entity_id: thread.id, reason: "Staff contact tag update" } : { id, reason: "Staff contact tag removal" }) } }) });
       const parsed = await readJsonResponse<{ suite?: SuiteSnapshot; error?: string }>(response, "Tag update failed");
       if (!parsed.ok || !parsed.data.suite) throw new Error(parsed.error || "Tag update failed");

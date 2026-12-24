@@ -228,6 +228,16 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
   }
   return snap;
 }
+// The same database function the snapshot reports as capabilities.manage. It
+// covers location access itself, so no access reads as false.
+async function suiteManager(ctx: CRMContext, location: string): Promise<boolean> {
+  if (ctx.preview) return await localSQL(`SELECT crm_suite_manager('${assertUUID(location)}');`, ctx) === true;
+  if (!ctx.client) throw new Error('Authenticated staff client required');
+  const { data, error } = await ctx.client.rpc('crm_suite_manager', { p_location: location });
+  if (error) throw new Error(error.message);
+  return data === true;
+}
+
 export function suiteHandlers(resolve: (request: Request) => Promise<CRMContext>) {
   async function handle(request: Request, write: boolean) {
     try {
@@ -241,6 +251,10 @@ export function suiteHandlers(resolve: (request: Request) => Promise<CRMContext>
       if (!ctx.locations.some(l => l.id === location)) return Response.json({ code: 'permission_denied', error: 'Location not authorized. Ask the administrator to verify this account’s explicit location grant; opening the portal shell is not that grant.' }, { status: 403 });
       const command = body?.command as SuiteCommand | undefined;
       if (write && (!command || typeof command.kind !== 'string' || typeof command.key !== 'string')) return Response.json({ error: 'A typed action and stable key are required' }, { status: 400 });
+      // Callers that need only part of the suite say so. Location checks above
+      // apply to every part.
+      const part = url.searchParams.get('part');
+      if (!write && part === 'manage') return Response.json({ suite: { capabilities: { manage: await suiteManager(ctx, location) } }, actor_id: ctx.userId }, { headers: { 'Cache-Control': 'no-store' } });
       const filter = Object.fromEntries(['date_from','date_to','source'].map(key => [key, url.searchParams.get(key) || '']));
       for (const key of ['date_from','date_to']) if (filter[key] && !/^\d{4}-\d{2}-\d{2}$/.test(filter[key])) throw new Error('Use facility calendar dates YYYY-MM-DD');
       if (filter.date_from && filter.date_to && filter.date_from > filter.date_to) throw new Error('Start date must not follow end date');
@@ -249,7 +263,10 @@ export function suiteHandlers(resolve: (request: Request) => Promise<CRMContext>
         if (!suite.capabilities.export) return Response.json({ error: 'Separate export permission required' }, { status: 403 });
         return Response.json({ generated_at: suite.generated_at, timezone: suite.timezone, reports: suite.reports }, { headers: { 'Content-Disposition': 'attachment; filename="crm-cohort-report.json"', 'Cache-Control': 'no-store' } });
       }
-      return Response.json({ suite, actor_id: ctx.userId }, { headers: { 'Cache-Control': 'no-store' } });
+      // Run history is most of the payload and only Workflows, Recovery and a
+      // contact's workflow list read it.
+      const visible = part === 'no-runs' && Array.isArray(suite.records) ? { ...suite, records: suite.records.filter(r => r.kind !== 'run') } : suite;
+      return Response.json({ suite: visible, actor_id: ctx.userId }, { headers: { 'Cache-Control': 'no-store' } });
     } catch (failure) {
       const raw = failure instanceof Error ? failure.message : 'CRM request failed';
       const message = raw.includes('ERROR:') ? raw.split('ERROR:')[1].split('\n')[0].trim() : raw;
