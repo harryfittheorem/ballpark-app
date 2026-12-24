@@ -239,7 +239,9 @@ export function suiteHandlers(resolve: (request: Request) => Promise<CRMContext>
       return Response.json({ suite: visible, actor_id: ctx.userId }, { headers: { 'Cache-Control': 'no-store' } });
     } catch (failure) {
       const raw = failure instanceof Error ? failure.message : 'CRM request failed';
-      const message = raw.includes('ERROR:') ? raw.split('ERROR:')[1].split('\n')[0].trim() : raw;
+      const picked = raw.includes('ERROR:') ? raw.split('ERROR:')[1].split('\n')[0].trim() : raw;
+      // A gateway/CDN outage can surface a whole HTML error page as the message; never show markup to the user.
+      const message = /<!doctype|<html|<head|<body/i.test(picked) ? 'The database service is temporarily unavailable. Please retry in a moment.' : picked;
       return Response.json({ error: message.slice(0, 320) }, { status: /sign-in|permission|authorized|denied/i.test(message) ? 403 : 409, headers: { 'Cache-Control': 'no-store' } });
     }
   }

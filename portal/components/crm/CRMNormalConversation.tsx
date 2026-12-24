@@ -128,7 +128,7 @@ export default function CRMNormalConversation({locationId,threadId,channel,onCha
     </div>
     {hold==="STOP"&&<p className="cx-alert" role="status">This contact replied STOP (DND) and cannot be messaged.</p>}
     {channel==="sms"&&data!==null&&!active&&<div className="cx-channel-warning" role="alert"><strong>SMS not configured</strong><p>This location&apos;s SMS channel is not connected. A manager needs to set up Communication Channels before messages can be sent.</p><button type="button" onClick={onSettings}>Open Communication Channels</button></div>}
-    {channel==="sms"&&data===null&&!active&&<p className="cx-inline-alert">Checking channel status…</p>}
+    {channel==="sms"&&data===null&&!error&&!active&&<p className="cx-inline-alert">Checking channel status…</p>}
     {error&&<p className="cx-alert" role="alert">{error}</p>}
     {notice&&<div className="cx-status-pill" role="status">{notice}</div>}
     <div className="cx-composer">

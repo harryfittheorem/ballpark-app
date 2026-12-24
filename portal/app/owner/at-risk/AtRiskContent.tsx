@@ -9,6 +9,7 @@ import { OButton, PageHeader, OCard, Chip, FlashToast, OOverlay } from '@/compon
 import { ConfirmDialog } from '@/components/ui';
 import { Send, Phone, Mail, Gift, Sparkles, CheckCircle2, Loader2, AlertCircle, Smartphone, Trophy } from 'lucide-react';
 import type { OwnerMember } from '@/lib/supabase/ownerQueries';
+import { getRecurringMemberMrr } from '@/lib/memberDirectoryUtils';
 
 interface CampaignLimitStatus {
   allowed: boolean;
@@ -90,7 +91,7 @@ export function AtRiskContent({ members: rawMembers }: Props) {
   const atRisk = rawMembers.filter(m => m.atRisk === true);
   // getOwnerMembers already reports paused, cancelled and pending rows at $0 MRR;
   // active at-risk rows have status 'at-risk', so do not filter on 'active'.
-  const totalMrr = atRisk.reduce((s, m) => s + m.mrr, 0);
+  const totalMrr = atRisk.reduce((s, m) => s + getRecurringMemberMrr(m), 0);
 
   const requestCampaign = () => {
     if (campaignLockRef.current || campaign.status === 'sending') return;

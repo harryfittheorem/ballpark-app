@@ -7,9 +7,15 @@ require.extensions['.ts'] = require.extensions['.tsx'] = (m, f) => m._compile(ts
 }).outputText, f);
 const React = require('react');
 require.extensions['.ts']=require.extensions['.tsx'];
+// Resolve the app's '@/' alias (tsconfig paths) the same way Next does, for this plain-node test.
+const Module = require('node:module');
+const originalResolve = Module._resolveFilename;
+Module._resolveFilename = function (request, ...rest) {
+  if (typeof request === 'string' && request.startsWith('@/')) request = require('node:path').join(__dirname, '..', request.slice(2));
+  return originalResolve.call(this, request, ...rest);
+};
 const { renderToStaticMarkup } = require('react-dom/server');
 require.extensions['.css'] = m => { m.exports = {}; };
-const Module = require("node:module");
 const resolve = Module._resolveFilename;
 Module._resolveFilename = function(name,...args) { return resolve.call(this, name.startsWith("@/") ? require("node:path").join(__dirname,"..",name.slice(2)) : name,...args); };
 const Inbox = require('../components/crm/CRMInboxExperience.tsx').default;

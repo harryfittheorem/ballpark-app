@@ -23,7 +23,7 @@ function load(file, mocks = {}) {
     if (id.endsWith('.css')) return {};
     if (id.startsWith('@/') || id.startsWith('.')) {
       const target = id.startsWith('@/') ? path.join(root, id.slice(2)) : path.resolve(path.dirname(filename), id);
-      const found = [target, `${target}.ts`, `${target}.tsx`].find(f => fs.existsSync(f) && fs.statSync(f).isFile());
+      const found = [target, `${target}.ts`, `${target}.tsx`, path.join(target, 'index.ts'), path.join(target, 'index.tsx')].find(f => fs.existsSync(f) && fs.statSync(f).isFile());
       if (found) return load(path.relative(root, found), mocks);
     }
     return require(id);

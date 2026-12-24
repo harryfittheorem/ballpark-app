@@ -395,6 +395,7 @@ export default function CRMContactsExperience(props: Props) {
       <span className="ghc-bulk-actions-sep" aria-hidden="true" />
       <button type="button" className="ghc-btn primary" disabled={busy} onClick={() => setBulkComposerChannel("sms")}><MessageSquare size={14}/>Send SMS</button>
       <button type="button" className="ghc-btn primary" disabled={busy} onClick={() => setBulkComposerChannel("email")}><Mail size={14}/>Send Email</button>
+      <button type="button" className="ghc-btn primary" disabled={busy} onClick={() => setBulkComposerChannel("workflow_enroll")}><Workflow size={14}/>Enroll in Workflow</button>
       <button
         type="button"
         className="ghc-btn"
@@ -1152,7 +1153,8 @@ export default function CRMContactsExperience(props: Props) {
         onLaunched={(batch: BulkBatchSummary) => {
           setBulkComposerChannel(null);
           clearSelection();
-          setNotice(`Bulk ${batch.channel.toUpperCase()} "${batch.name}" queued for ${batch.eligible_count} eligible contact${batch.eligible_count === 1 ? "" : "s"}.`);
+          const actionLabel = batch.channel === "workflow_enroll" ? "Workflow enrollment" : `Bulk ${batch.channel.toUpperCase()}`;
+          setNotice(`${actionLabel} "${batch.name}" queued for ${batch.eligible_count} eligible contact${batch.eligible_count === 1 ? "" : "s"}.`);
           setBulkActionsBatchId(batch.id);
           setBulkActionsOpen(true);
         }}

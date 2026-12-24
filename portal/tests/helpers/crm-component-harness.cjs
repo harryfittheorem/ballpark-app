@@ -1,4 +1,4 @@
-const fs=require('node:fs'),path=require('node:path'),{createRequire}=require('node:module');
+const fs=require('node:fs'),path=require('node:path'),Module=require('node:module'),{createRequire}=Module;
 const ts=require('typescript'),{webcrypto}=require('node:crypto');
 
 // A small hook/effect driver for isolated UI regressions without a browser,
@@ -16,6 +16,13 @@ exports.harness=(file,props,fetch)=>{
    const previous=slots[i];slots[i]={deps};effects.push(()=>{previous?.cleanup?.();slots[i].cleanup=effect();});
   }},
  };
+ // Resolve the app's '@/' alias for modules Node loads itself (nested components).
+ if(!Module._resolveFilename.__crmAlias){const orig=Module._resolveFilename;Module._resolveFilename=function(r,...rest){
+  if(typeof r==='string'&&r.startsWith('@/'))r=path.join(__dirname,'../..',r.slice(2));return orig.call(this,r,...rest);};Module._resolveFilename.__crmAlias=true;}
+ if(!require.extensions['.css'])require.extensions['.css']=m=>{m.exports={};};
+ // Sibling components are .tsx; register it so relative imports (e.g. './CRMCustomMerge') resolve.
+ if(!require.extensions['.tsx'])require.extensions['.tsx']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{
+  module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,f);
  const filename=path.resolve(file),local=createRequire(filename),module={exports:{}};
  const compiled=ts.transpileModule(fs.readFileSync(filename,'utf8'),{compilerOptions:{
   module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,esModuleInterop:true,
