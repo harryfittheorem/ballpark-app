@@ -295,6 +295,12 @@ function plainCalendarMessage(raw: string): string {
   if (/online booking is not open yet/i.test(extracted)) return 'Online booking is not open yet.';
   if (/location not authorized|permission denied/i.test(extracted)) return 'You do not have access to calendars at this location.';
   if (/manager permission/i.test(extracted)) return 'You do not have permission to change calendars at this location.';
+  if (/invalid input syntax for type uuid|Configured evaluation service with matching duration required/i.test(extracted)) {
+    return 'This location has no evaluation service set up for the chosen duration. Add one in Calendars > Settings, then save the calendar again.';
+  }
+  if (/Configured instruction resource required/i.test(extracted)) {
+    return 'This location has no bookable instruction space (cage or room) set up yet, which every calendar needs. Ask engineering to add one for this location.';
+  }
   if (/Valid name, type, assignment, timezone and status required/i.test(extracted)) {
     return 'The calendar could not be saved. Check the name, type, who it is assigned to and the timezone. If all of those are filled in and it still fails, the latest calendar update has not been installed yet; ask engineering.';
   }

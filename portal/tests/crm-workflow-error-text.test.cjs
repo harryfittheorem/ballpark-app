@@ -66,3 +66,11 @@ test('a paused or missing public form shows a friendly page', () => {
   const page = read('../app/forms/[slug]/not-found.tsx');
   assert.match(page, /This form isn&apos;t available right now/);
 });
+
+test('calendar save errors about the missing service or space are explained', () => {
+  const src = read('../lib/crm/calendars.ts');
+  assert.match(src, /invalid input syntax for type uuid\|Configured evaluation service with matching duration required/);
+  assert.match(src, /no evaluation service set up for the chosen duration/);
+  assert.match(src, /Configured instruction resource required/);
+  assert.match(src, /no bookable instruction space/);
+});
