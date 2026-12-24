@@ -197,3 +197,53 @@ On the disposable task build with loopback fixture credentials only, set `REPLIT
 ### Implementation handoff
 
 Live acceptance was explicitly separated from implementation. After syncing the calendar time-zone work from main, portal typecheck and 42 Calendar Hub, scope and performance tests passed. The appointment panel, CRM calendar connections and calendar form suites passed another 12 checks. Two additional isolated CRM calendar assertions failed (`portal/tests/crm-calendars.test.cjs:145,257`): synthetic public booking expected 200 but got 409; completing a future booking expected 409 but got 200. The tested CRM calendar handlers and test file match main. These failures remain open; no 409 behavior was changed. Keep the release hold in place.
+
+## India browser and streamed Ask verification — 24 December 2026: blocked
+
+**Neither acceptance measurement was taken. Keep the release hold.** No browser sign-in, QA session, grant, Ask question, load test or production change was made.
+
+### Release inspected (about 08:15 UTC)
+
+`https://ih.fittcoaching.ai`: public Autoscale deployment, North America, us-central1. The deployment service reports a successful current build. The source commit of that build was **not** established; do not assume it equals the repository head.
+
+### Blockers
+
+1. **No verified India browser.** The workspace egress is Oregon, US. No India browser or device service was found in the environment, and the location of the Agent's test browser is undocumented. Simulated geography is not accepted.
+2. **Web Ask has no enforceable read-only mode.** In `portal/app/api/assistant/route.ts`, only `client: 'mobile'` honours `read_only`, and that path returns plain JSON without streaming. Both web NDJSON paths call `askAssistant` without `readOnly`, so a `read_only` field is ignored. A synthetic-sounding question is not an enforced guarantee. This is from the repository source. `scripts/portal-performance-samples.mjs` passes `readOnly` to a caller-supplied `ask`; it does not enforce it on the server. Mobile completion times are not a substitute.
+3. **Origin timing cannot be paired through the public host.** The `/login` response carried no `Server-Timing` header (one request). Unless an India session shows otherwise, origin and network estimates stay unavailable.
+
+### Results against targets
+
+|Measure|Samples|Result|Target|Status|
+|---|---:|---|---|---|
+|India first byte, cold / warm, per screen|0|unavailable|<500 ms (heavy <800 ms)|blocked|
+|India usable, cold / warm, per screen|0|unavailable|<4 s cold, <2.5 s warm|blocked|
+|Origin headers and network/proxy estimate|0|unavailable|—|blocked|
+|Ask first-text coverage|0 of 0|unavailable|report with timings|blocked|
+|Ask completion median / p95|0|unavailable|<4 s / <9 s|blocked|
+
+Controls on Dashboard, Calendar, CRM Contacts and Opportunities, Members, Payments and Agents were **not** exercised.
+
+### Vitals delivery to HQ storage
+
+A read-only aggregate query (`portal_metric_history()`, the source of HQ's history view) shows the live collector is storing samples, between the 23 December 19:00 and 24 December 07:00 UTC hour buckets:
+
+|Area|TTFB|LCP|INP|CLS|
+|---|---:|---:|---:|---:|
+|owner|6|7|9|11|
+|crm|7|3|1|3|
+|hq|2|2|0|1|
+
+All have region `unobserved`. They cannot be attributed to India, to cold or warm, or to a test browser, so their values are not reported as acceptance results. Delivery from a specific browser session to HQ was not compared, and the signed-in HQ screen was not opened.
+
+No `portal_answer` log lines were returned for the currently serving build (36-hour query), so there is no observational Ask timing either.
+
+### Other public observation
+
+One hashed script from `/login` returned Brotli with `Cache-Control: private, max-age=31536000, immutable`. The target is **public** immutable: compression passes for this file, public caching does not.
+
+### To unblock
+
+* A real browser or device in India, with its location confirmed at test time.
+* A published, server-enforced read-only option on web Ask streaming.
+* Temporary sign-in to the synthetic two-site QA tenant (`scripts/plano-qa-fixtures.mjs`); revoke only the sessions issued for the run.
