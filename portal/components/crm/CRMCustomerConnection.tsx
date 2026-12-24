@@ -250,7 +250,7 @@ export default function CRMCustomerConnection({ locationId, preview, onChanged }
       </details>
     </footer>
     {showDisconnectConfirm && <div className="cc-confirm" role="group" aria-label="Confirm disconnect">
-      <p>Disconnecting pauses this facility’s connection. It does not revoke the Twilio account token or restore previous number routing.</p>
+      <p>Disconnecting pauses this facility’s connection and clears its Twilio number and browser calling setup, so you can connect a different account. Message history is kept. It does not revoke the Twilio account token or restore previous number routing.</p>
       <label><input disabled={busy} type="checkbox" checked={disconnectApproved} onChange={event => setDisconnectApproved(event.target.checked)} />I understand this facility will be disconnected.</label>
       <button className="cc-danger" type="button" disabled={busy || !disconnectApproved} onClick={() => void submit("disconnect")}>{busy ? "Disconnecting…" : "Confirm disconnect"}</button>
       <button className="cc-subtle" type="button" disabled={busy} onClick={() => setShowDisconnectConfirm(false)}>Cancel</button>

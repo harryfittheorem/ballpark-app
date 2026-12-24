@@ -97,6 +97,28 @@ async function connectionRPC(ctx: CRMContext, name: 'crm_suite_manager' | 'crm_c
   if (error) throw new Error('Connection permission or release setup is unavailable');
   return data;
 }
+/** Fields that tie a location to one Twilio account and number; a disconnect must drop all of them. */
+const BINDING_FIELDS = ['sender','sms_sender','number_sid','sms_number_sid','sms_callback_url','account_hint','account_name','account_status','account_type','sms_routing_pending','generation'] as const;
+export function unboundInfo(info: ConnectionInfo, revision: number): ConnectionInfo {
+  const next: Record<string, unknown> = { ...info };
+  for (const key of BINDING_FIELDS) delete next[key];
+  return { ...next, numbers: [], state: 'disconnected', revision } as unknown as ConnectionInfo;
+}
+/** Clear the account, sender and browser-calling setup of the old account so another account can be connected. */
+async function releaseLocationBinding(ctx: CRMContext, location: string) {
+  if (ctx.preview) {
+    await localSQL(`BEGIN; UPDATE crm_locations SET sender=NULL,account_sid=NULL,connection='missing' WHERE location_id='${assertUUID(location)}' AND tenant_id='${assertUUID(ctx.tenantId)}';
+      UPDATE crm_voice_config SET enabled=false,state='disabled',application_sid=NULL,key_sid=NULL,encrypted_credentials=NULL WHERE location_id='${assertUUID(location)}'; COMMIT; SELECT true;`);
+    return;
+  }
+  const { createServiceClient } = await import('../supabase/serviceClient');
+  const client = createServiceClient();
+  // connection='missing' is required by crm_locations_check before sender/account_sid may be null.
+  const loc = await client.from('crm_locations').update({ sender: null, account_sid: null, connection: 'missing' }).eq('location_id', location).eq('tenant_id', ctx.tenantId);
+  if (loc.error) throw new Error('Could not clear the location Twilio account');
+  const voice = await client.from('crm_voice_config').update({ enabled: false, state: 'disabled', application_sid: null, key_sid: null, encrypted_credentials: null }).eq('location_id', location);
+  if (voice.error) throw new Error('Could not clear browser calling setup');
+}
 async function pauseBinding(ctx: CRMContext, location: string) {
   if (ctx.preview) {
     await localSQL(`BEGIN; UPDATE crm_pilot_config SET paused=true,revision=revision+1 WHERE location_id='${location}';
@@ -226,7 +248,7 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
           const credentials = { account: String(body.account_sid || '').trim(), token: String(body.auth_token || '').trim() };
           const inspected = await inspectTwilio(credentials, requestTwilio);
           await log('succeeded');
-          if (stored?.info.sender || stored?.info.sms_sender) {
+          if (stored?.info.state !== 'disconnected' && (stored?.info.sender || stored?.info.sms_sender)) {
             const old = JSON.parse(await openCredential(stored.encrypted_credential, scope(ctx.tenantId, location), ctx.preview));
             if (old.account !== credentials.account) throw new Error(ACCOUNT_SWITCH_BLOCKED);
           }
@@ -241,7 +263,8 @@ export function connectionHandlers(resolve: (r: Request) => Promise<CRMContext>,
         } else if (body.action === 'disconnect') {
           if (!stored) throw new Error('No connection to disconnect');
           await pauseBinding(ctx, location);
-          await writeStored(ctx, location, { ...stored.info, state: 'disconnected', revision: stored.revision + 1 }, stored.encrypted_credential, stored.revision);
+          await writeStored(ctx, location, unboundInfo(stored.info, stored.revision + 1), stored.encrypted_credential, stored.revision);
+          await releaseLocationBinding(ctx, location);
         } else if (body.action === 'health') {
           stage='inventory';
           if (!stored) throw new Error('Connect the location account first');
