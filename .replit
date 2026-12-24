@@ -8,7 +8,7 @@ channel = "stable-24_05"
 [deployment]
 run = ["sh", "-c", "cd portal && exec node scripts/start.cjs"]
 deploymentTarget = "autoscale"
-build = ["npm", "--prefix", "portal", "run", "build"]
+build = ["sh", "-c", "npm --prefix portal run build && { echo 'Build cache removed before publish:'; du -sh portal/.next-build/cache; rm -rf portal/.next-build/cache; }"]
 healthcheckPath = "/api/health"
 
 [env]
