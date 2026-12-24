@@ -1,5 +1,64 @@
 # Clubhouse performance — 23 December 2026, release evidence
 
+## 24 December 01:00 IST — signed-in recheck of the 00:47 release
+
+Supersedes the initial no-snapshot observation. Two sequential passes with a Plano-only synthetic owner, verified assigned to one site. No bodies retained. 18/18 HTTP 200; temporary owner and HQ sessions revoked. Workspace HTTP client and HQ recent-instance observations are **separate**: no Server-Timing on any response, no request-level pairing, no inferred network residual. Columns are milliseconds, first / second observation (n=2 per route), not cold/warm browser labels.
+
+|Route|Workspace headers|Workspace complete|HQ origin headers|HQ origin complete|
+|---|---:|---:|---:|---:|
+|Dashboard|986 / 429|1165 / 626|662 / 331|853 / 528|
+|Calendar|719 / 578|753 / 589|599 / 475|635 / 495|
+|CRM document|948 / 787|1241 / 797|618 / 467|913 / 479|
+|Contacts API|1366 / 1085|1479 / 1146|1277 / 948|1279 / 950|
+|Pipelines API|738 / 899|800 / 973|—|—|
+|Suite API|2810 / 3229|3241 / 3623|2616 / 2935|2631 / 2949|
+|Members|774 / 612|1701 / 1399|481 / 313|1410 / 1102|
+|Payments|640 / 507|944 / 618|349 / 409|656 / 523|
+|Agents|656 / 744|980 / 1089|365 / 447|689 / 790|
+
+Pipelines normalized to a shared path, so no origin attribution. HQ showed one verification per document; Agents had six database calls per document, same account, not a scaling test. Browser sign-in was unavailable in the isolated browser environment. India geography, vitals delivery, hydrated controls and readiness remain unverified. No synthetic vitals submitted.
+
+|Snapshot|Historical supplied ms|Hourly discrete p50 / p95 ms (n=2 each)|Target median|Observed|
+|---|---:|---:|---:|---|
+|Contacts|~3000|266 / 495|<500|Under|
+|Sales|2000–3000|308 / 323|<400|Under|
+|Suite|~1000|1241 / 1489|<300|Over|
+
+Small sample, not sustained performance. At 19:30 UTC, the 19:00 UTC hour had 18 groups, 57 observations (12 origin, 12 database, 6 snapshots, 25 jobs, 2 cold). HQ still reported `storage-unavailable`. Isolated reproduction against the queue with one failed save followed by two successful saves returning no alerts left the warning set all three times. Successful no-alert saves return before updating status. This explains how a stale warning can persist, not the cause of the original error. Revision log access remained unavailable. 13 focused performance and history tests passed.
+
+## 24 December IST — published recheck (supersedes the earlier version check)
+
+Public Autoscale build `1f8fd489-2412-4d5c-b792-f29805bdc3f3`, successful 23 December 19:17:38 UTC (00:47:38 IST). Checked 19:20–19:22 UTC. Partial verification, **not a full pass**. Assigned North America `us-central1` unchanged; database previously verified `us-west-2`. All hourly rows said `unobserved` for source region. No evidence of DB egress placement or regional gain.
+
+|Measure|Before|Published observation (ms unless noted)|Target / status|
+|---|---|---|---|
+|HQ hourly history|404|Signed out 403 JSON (1); synthetic HQ 200 private/no-store (2), same 3 groups and 10 samples, not 20|Access passed; both reads reported `storage-unavailable`. At least one collector error; not proof of continuing outage or successful alert delivery.|
+|Cold server + boot|Unavailable|2 `other` responses: 7486 and 8243|Both over 3000 alert threshold. Not cold browser usability.|
+|Job duration|Unavailable|Bulk n=4 p50/p95 148/223; workflow n=4 565/1001|Descriptive only; one UTC hour starting 19:00, no continuity claim|
+|Agent batch|13 historical failures; later direct 200s|Direct RPC, 1/9/50 absent synthetic IDs, one request each: 200/200/200, complete null maps, 140/85/94 ms from workspace|RPC passed. No batch404 row; no proof of dashboard counts or fallback absence.|
+|MCP reads|760–1600 typical, first ~5000, different mix|Plano-only QA cookie `list_features` from workspace, 4 sequential successful replies 622/387/348/381; median 384, nearest-rank p95/max 622|Subset under 600/1200/3000. Separate preliminary 727 ms HTTP 200 excluded: nonempty feature list not established. No delegated comparison.|
+|MCP origin|n=49 mixed headers 713/2410 p50/p95|HQ recent instance n=5 HTTP 200, headers 296/585, completion 297/586 p50/p95|Different mix, not paired by route; no speedup inferred|
+|Hashed files|Private, identity for br-only|7 JS + 2 CSS all Brotli, 2 fonts identity; all 11 private, immutable, max-age 31536000. One JS gzip fallback confirmed.|Compression passed, public caching failed|
+|Login size|~216 KB|One login document + 11 modern dependencies, recompressed gzip plus original fonts 213,713 bytes|Estimate <220,000 passed; not browser wire bytes|
+|India TTFB / heavy CRM|900–1200 / 5900|n=0 India navigations; public login and sampled MCP responses lacked Server-Timing|<500 / <800 unverified. No same-navigation origin, network residual, DNS, connection or TLS estimate.|
+|Calendar / HQ→owner / CRM / dashboard / payments / members / agents usable|≥5300 / 5100 / 6100 / 1720 / 3090 / 2360 / 1870|n=0 warm and cold readiness samples|<2500 warm / <4000 cold unverified|
+|Contacts / sales / suite snapshots|~3000 / 2000–3000 / 1000|No hourly snapshot rows (n=0 each)|Median <500 / 400 / 300 unverified|
+|CRM overview / streamed Ask|2700 / completion 7800 median, 17000 p95|n=0 overview, first-text and answered turns|<1000 / completion <4000 median, <9000 p95 unverified|
+
+Revision logs unavailable; used the HQ recent and hourly APIs, not a fleet-wide log. No browser vitals in the returned hour. No customer enumeration, load test, activation or outreach. Temporary test sessions revoked. The full `scripts/portal-performance-samples.mjs` run needs an isolated two-location QA tenant (includes unfiltered family and financial reads), a matched 30-question set and an enforced read-only streaming client. The web stream does not pass the mobile `read_only` flag to `askAssistant`. Use India browser samples with actual readiness assertions; keep missing origin pairs null.
+
+## 24 December IST — serving version check (supersedes the hold status below)
+
+The owner confirmed location clearance and reported the updates live. At 00:22–00:23 IST (23 December 18:52–18:53 UTC), the latest successful public Autoscale build was still `eef2b113-ccb9-4a45-bf4d-ce41e0eff0bf`, created 12:49:56 UTC, updated 12:59:40 UTC. The corresponding publication checkpoint `a7609249` lacks both HQ timings and browser vitals routes. The portal monitoring merge `9c723c4c` followed at 18:32:49 UTC. Assigned region: `us-central1`, North America, unchanged from baseline; DB source unobserved. The installed database migrations alone do not establish portal rollout.
+
+|Public check|Before|Serving build, not acceptance|Target / status|
+|---|---|---|---|
+|HQ hourly history|No deployed history verified|Signed-out GET `/api/hq/timings?hourly=1`, n=1: 404 HTML|Expected 403 JSON signed out, 200 with hourly aggregates for HQ. Route unavailable; no inference about stored rows.|
+|Hashed login JS|Private, gzip|One `4bd1b696-bad92808725a934a.js` asset, two 200 GETs: br-only returned identity, gzip returned gzip; both private, max-age=31536000, immutable|Public immutable + Brotli not met on serving build|
+|Public login|No Server-Timing|One 200 GET, no Server-Timing|No paired estimate; not an India sample|
+
+Passive log reads were unavailable, not evidence of zero traffic or failures. **Eligible post-merge n=0** for all comparisons below, including India cold/warm readiness, paired origin and network residuals, snapshots, batch, MCP, streamed answers and HQ history. No authenticated benchmark against the earlier build. Resume with a confirmed serving revision containing the portal changes and India QA browser access. No publication, load test or outreach.
+
 **Current gate: Monitoring storage installed; synthetic delivery verified. Published verification outstanding.** Approved live migrations: `20261223090000_agent_live_access_batch`, `20261223090100_crm_snapshot_reads`, `20261223090200_owner_member_window`, `20261223090300_crm_minute_jobs`, `20261223090400_portal_policy_initplans`, `20261223090500_portal_metrics`. No publication, region change, customer outreach, payment or production load test. The Plano/Frisco release hold in [the rehearsal](clubhouse-dec23.md) remains open. Earlier gate entries below are historical; no local time counts as a deployed browser result.
 
 ## Plano-only family isolation — release blocked
