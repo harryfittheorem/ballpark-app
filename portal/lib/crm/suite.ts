@@ -12,9 +12,6 @@ const LEGACY_WORKFLOW_TRIGGERS = new Set([
   'enrollment',
 ]);
 
-const lastAutoAdvanceByLocation = new Map<string, number>();
-const AUTO_ADVANCE_MIN_INTERVAL_MS = 15_000;
-
 const devTestWatchers = new Map<string, { timer: ReturnType<typeof setInterval>; expiresAt: number; busy: boolean }>();
 const DEV_TEST_POLL_MS = 5_000;
 const DEV_TEST_WINDOW_MS = 5 * 60_000;
@@ -52,22 +49,6 @@ function scheduleDevTestAdvance(location: string, preview: boolean) {
   };
   if (typeof entry.timer.unref === 'function') entry.timer.unref();
   devTestWatchers.set(key, entry);
-}
-
-function hasDispatchableWorkflowRuns(snap: SuiteSnapshot | null | undefined): boolean {
-  const records = snap?.records;
-  if (!Array.isArray(records)) return false;
-  const now = Date.now();
-  return records.some(r => {
-    if (r.kind !== 'run') return false;
-    const status = String(r.data?.status || '');
-    if (status === 'pending_sms' || status === 'pending_email') return true;
-    if (status === 'active' || status === 'waiting') {
-      const nextAt = typeof r.data?.next_at === 'string' ? Date.parse(r.data.next_at) : NaN;
-      return Number.isFinite(nextAt) && nextAt <= now;
-    }
-    return false;
-  });
 }
 
 function toLegacySafeWorkflowSave(command: SuiteCommand): SuiteCommand {
@@ -184,19 +165,8 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
     : await readSnapshot(ctx.client, location, filter);
   if (error) throw new Error(error.code === 'PGRST202' ? 'CRM expansion migration is not applied to this target. Use the isolated staging release.' : error.message);
   let snap = data as SuiteSnapshot;
-  if (!command && hasDispatchableWorkflowRuns(snap)) {
-    const last = lastAutoAdvanceByLocation.get(location) ?? 0;
-    if (Date.now() - last >= AUTO_ADVANCE_MIN_INTERVAL_MS) {
-      lastAutoAdvanceByLocation.set(location, Date.now());
-      try {
-        await advanceWorkflowsAcrossLocations({ locationId: location, preview: false });
-        const refreshed = await readSnapshot(ctx.client, location, filter);
-        if (!refreshed.error && refreshed.data) snap = refreshed.data as SuiteSnapshot;
-      } catch {
-        // Best-effort dispatch; pg_cron worker will retry.
-      }
-    }
-  }
+  // Reads never dispatch: the scheduled worker (/api/crm/workflows/advance)
+  // sends due and pending runs. Only explicit commands advance immediately.
   if (command?.kind === 'workflow_enroll') {
     try {
       await advanceWorkflowsAcrossLocations({ locationId: location, preview: false });

@@ -68,3 +68,22 @@ test('no-runs leaves out run history and nothing else',async()=>{
  assert.deepEqual((await(await get(h,`location_id=${L}&part=no-runs`)).json()).suite,{...full,records:records.slice(1)});
  assert.deepEqual((await(await get(h,`location_id=${L}`)).json()).suite,full);
 });
+
+test('reading never dispatches due or pending runs; enrolling still does',async t=>{
+ const runner=require.resolve('../lib/crm/workflow-runner.ts');
+ const real=require.cache[runner];
+ const advanced=[];
+ require.cache[runner]={id:runner,filename:runner,loaded:true,exports:{advanceWorkflowsAcrossLocations:async o=>{advanced.push(o);}}};
+ t.after(()=>{if(real)require.cache[runner]=real;else delete require.cache[runner];});
+ const records=[{status:'pending_sms'},{status:'pending_email'},{status:'active',next_at:'2000-01-01T00:00:00Z'},{status:'waiting',next_at:'2000-01-01T00:00:00Z'}]
+  .map(data=>({kind:'run',data}));
+ const calls=[];
+ const h=handlers(async name=>{calls.push(name);return {data:{...snapshot,records},error:null};});
+ assert.equal((await get(h,`location_id=${L}`)).status,200);
+ assert.deepEqual(advanced,[]);
+ assert.deepEqual(calls,['crm_suite_snapshot_json']);
+ const response=await h.POST(new Request('http://fixture/api/crm/suite',{method:'POST',headers:{'content-type':'application/json'},
+  body:JSON.stringify({location_id:L,command:{kind:'workflow_enroll',key:'k'}})}));
+ assert.equal(response.status,200);
+ assert.deepEqual(advanced,[{locationId:L,preview:false}]);
+});
