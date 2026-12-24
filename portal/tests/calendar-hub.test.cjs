@@ -298,3 +298,64 @@ test('calendar times are drawn on the gym clock while saving keeps the real inst
   assert.equal(wallDate('not a date', 'America/Chicago').toString(), 'Invalid Date');
   assert.equal(wallDate('2026-12-29T15:00:00Z', 'Not/AZone').getTime(), Date.parse('2026-12-29T15:00:00Z'));
 });
+
+test('a server-streamed instructor list, whose then returns nothing, fills the Staff filter or fails quietly', async t => {
+  const { JSDOM } = require('jsdom');
+  const React = require('react');
+  const root = path.resolve(__dirname, '..');
+  const dom = new JSDOM('<main></main>', { url: `https://fixture/owner/calendar?view=calendar&span=month&date=2026-12-18&members=current` });
+  const previous = { window: global.window, document: global.document, fetch: global.fetch, act: global.IS_REACT_ACT_ENVIRONMENT };
+  global.window = dom.window;
+  global.navigator ??= window.navigator;
+  global.document = window.document;
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  global.fetch = async () => ({ ok: true, json: async () => ({ snapshot: {} }) });
+  const apps = [];
+  t.after(async () => {
+    for (const app of apps) await React.act(async () => app.unmount());
+    dom.window.close();
+    Object.assign(global, { window: previous.window, document: previous.document, fetch: previous.fetch, IS_REACT_ACT_ENVIRONMENT: previous.act });
+  });
+  const mocks = {
+    'next/navigation': { usePathname: () => '/owner/calendar', useSearchParams: () => new URLSearchParams(window.location.search), useRouter: () => ({}) },
+    '@/app/owner/schedule/actions': { fetchScheduleRange: async () => ({ bookings: [
+      { id: 'one', locationId: L, kidName: 'Member one', scheduledStart: '2026-12-19T18:00:00Z', status: 'confirmed' },
+    ] }) },
+    '@/app/admin/check-in/actions': { fetchCheckInInstructors: async () => assert.fail('the streamed list should be used') },
+    './AppointmentPanel': {}, './UpcomingPanel': {}, './BookedDay': {},
+    '@/components/crm/CRMLeadCalendars': {}, '@/components/crm/CRMCalendarConnections': {},
+  };
+  function load(file) {
+    const source = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+    }).outputText;
+    const mod = { exports: {} };
+    function local(id) {
+      if (Object.hasOwn(mocks, id)) return mocks[id];
+      if (id.endsWith('.css')) return {};
+      if (!id.startsWith('@/') && !id.startsWith('.')) return require(id);
+      const base = id.startsWith('@/') ? path.join(root, id.slice(2)) : path.resolve(path.dirname(file), id);
+      return load(fs.existsSync(`${base}.ts`) ? `${base}.ts` : `${base}.tsx`);
+    }
+    new Function('require', 'exports', 'module', source)(local, mod.exports, mod);
+    return mod.exports;
+  }
+  const { CalendarHub } = load(path.join(root, 'components/calendar/CalendarHub.tsx'));
+  const show = async instructors => {
+    const app = require('react-dom/client').createRoot(document.querySelector('main'));
+    apps.push(app);
+    await React.act(async () => app.render(React.createElement(CalendarHub, {
+      roleBase: '/owner', tenantId: 'test', locationId: L, initialBookings: [], timeZone: 'America/Chicago', instructors,
+    })));
+    return () => [...document.querySelector('select[aria-label="Staff"]').options].map(option => option.textContent);
+  };
+
+  const filled = await show({ then(resolve) { resolve([{ id: 'coach', first_name: 'Alex', last_name: 'Reed' }]); } });
+  assert.deepEqual(filled(), ['All staff', 'Alex Reed']);
+  assert.match(document.body.textContent, /Member one/);
+  await React.act(async () => apps.pop().unmount());
+
+  const failed = await show({ then(_resolve, reject) { reject(new Error('offline')); } });
+  assert.deepEqual(failed(), ['All staff']);
+  assert.match(document.body.textContent, /Member one/);
+});

@@ -70,3 +70,4 @@
 - [Portal cold start](portal-cold-start.md) — boot, not the first request, dominates; plain JS Next config, no route preload, measure with evicted disk cache.
 - [Request logs for diagnosis](supabase-request-logs.md) — shared-project logs show which real phone/web calls failed; no test records needed.
 - [Staff attendance and Manage Session](staff-attendance-rules.md) — expected behavior of check-in/no-show/cancel/assign; parent self check-in hidden on purpose.
+- [Server-streamed promises](server-streamed-promises.md) — wrap promise props in Promise.resolve before .then().catch(), or the page crashes.

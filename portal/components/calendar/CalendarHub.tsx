@@ -87,7 +87,9 @@ export function CalendarHub({
     if (!locationId) { setLocationStaff([]); return; }
     if (!addressReady) return;
     let active = true;
-    (instructors ?? fetchCheckInInstructors(locationId)).then(rows => {
+    // A promise streamed from the server is only a thenable: its `then` returns
+    // nothing, so adopt it before chaining.
+    Promise.resolve(instructors ?? fetchCheckInInstructors(locationId)).then(rows => {
       if (!active) return;
       setLocationStaff(rows.map(row => ({ id: row.id, name: [row.first_name, row.last_name].filter(Boolean).join(' ') })));
     }).catch(() => { if (active) setLocationStaff([]); });
