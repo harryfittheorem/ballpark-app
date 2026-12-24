@@ -1007,6 +1007,7 @@ export default function CRMContactsExperience(props: Props) {
         <label className="ghc-field">Email<input type="email" maxLength={254} value={newContact.email} onChange={e => setNewContact({ ...newContact, email: e.target.value })}/></label>
         <label className="ghc-field">Source<input maxLength={120} value={newContact.source} onChange={e => setNewContact({ ...newContact, source: e.target.value })}/></label>
         <p>A contact does not require an athlete. Family identity, membership status and messaging consent are not assumed.</p>
+        {(!newContact.name.trim() || !newContact.phone) && <p role="status">Enter a name and a phone number with country code (like +1…) to create the contact.</p>}
         <div className="ghc-drawer-actions"><button className="ghc-btn primary" disabled={busy || !newContact.name.trim() || !newContact.phone}>{saving ? "Creating…" : "Create contact"}</button></div>
       </fieldset></form>}
     </CRMExperienceDialog>}

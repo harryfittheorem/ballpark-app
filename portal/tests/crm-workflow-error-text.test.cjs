@@ -50,3 +50,19 @@ test('the calendar save failure explains what to check', () => {
   assert.match(src, /Valid name, type, assignment, timezone and status required/);
   assert.match(src, /latest calendar update has not been installed yet/);
 });
+
+test('contact destination change tells the user to press Save profile', () => {
+  const src = read('../lib/crm/contact-workspace-http.ts');
+  assert.match(src, /Review destination change/);
+  assert.match(src, /Press Save profile to confirm it/);
+});
+
+test('Create contact says why it is disabled, and the dedupe tile shows a dash with no leads', () => {
+  assert.match(read('../components/crm/CRMContactsExperience.tsx'), /Enter a name and a phone number with country code/);
+  assert.match(read('../components/crm/CRMLeadCaptureStudio.tsx'), /metrics\.leads_30d > 0 \? `\$\{metrics\.dedupe_rate\}%` : "—"/);
+});
+
+test('a paused or missing public form shows a friendly page', () => {
+  const page = read('../app/forms/[slug]/not-found.tsx');
+  assert.match(page, /This form isn&apos;t available right now/);
+});

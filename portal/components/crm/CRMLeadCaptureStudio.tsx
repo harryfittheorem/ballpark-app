@@ -624,7 +624,7 @@ export default function CRMLeadCaptureStudio({
           },
           {
             label: "Auto-Dedupe Rate",
-            value: `${metrics.dedupe_rate}%`,
+            value: metrics.leads_30d > 0 ? `${metrics.dedupe_rate}%` : "—",
             sub: "Matched by phone or email into Contacts",
             accent: "var(--lcs-info)",
             Icon: ShieldCheck,

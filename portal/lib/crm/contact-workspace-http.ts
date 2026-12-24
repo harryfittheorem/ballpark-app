@@ -56,7 +56,11 @@ export function contactWorkspaceHandlers(resolve: (request: Request) => Promise<
       return Response.json({ workspace, ...(workspace.thread_id ? { thread_id: workspace.thread_id } : {}) }, { headers: { "Cache-Control": "no-store" } });
     } catch (e) {
       const raw = e instanceof Error ? e.message : "Contact workspace unavailable";
-      const error = (raw.includes("ERROR:") ? raw.split("ERROR:")[1].split("\n")[0].trim() : raw).slice(0, 350);
+      const plain = (raw.includes("ERROR:") ? raw.split("ERROR:")[1].split("\n")[0].trim() : raw).slice(0, 350);
+      // The raw database sentence does not say what to do next.
+      const error = /Review destination change/i.test(plain)
+        ? "The phone or email on this contact was changed. Press Save profile to confirm it: messages already waiting will be held for review and consent does not carry over to the new number or address."
+        : plain;
       const code = /contact changed/i.test(error)
         ? "version_conflict"
         : /shared or duplicate recipient/i.test(error)
