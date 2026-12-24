@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CRMCommand } from './types';
+import { defaultCRMLocation } from './default-location';
 import { localExecute, localSnapshot, localSQL } from './local';
 import { controlledInquiryModel, runAssistant } from './engine';
 
@@ -12,7 +13,7 @@ export function makeCRMHandlers(resolve: (req: Request) => Promise<CRMContext>) 
       const ctx = await resolve(req);
       const url = new URL(req.url);
       const body = write ? await req.json() : null;
-      const location = body?.location_id || url.searchParams.get('location_id') || ctx.locations[0]?.id;
+      const location = body?.location_id || url.searchParams.get('location_id') || defaultCRMLocation(req, ctx.locations);
       if (!ctx.locations.some(l => l.id === location)) return Response.json({ error: 'Location not authorized' }, { status: 403 });
       authorized = ctx;
       authorizedLocation = location;

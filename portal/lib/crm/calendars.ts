@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { assertUUID, literal, localSQL, previewReady } from './local';
 import { localSigner } from './provider';
 import type { CRMContext } from './http';
+import { defaultCRMLocation } from './default-location';
 import type { BookingAppointmentDetail } from './calendar-types';
 import { BookingClosedError, bookingSigningKey, livePublicBooking, publicBookingEnabled, throttlePublicBooking, type PublicBookingClient } from './public-booking';
 
@@ -494,7 +495,7 @@ export function calendarHandlers(resolve: (r: Request) => Promise<CRMContext>) {
   async function handle(request: Request, write: boolean) {
     try {
       const ctx = await resolve(request);
-      const location = new URL(request.url).searchParams.get('location_id') || ctx.locations[0]?.id;
+      const location = new URL(request.url).searchParams.get('location_id') || defaultCRMLocation(request, ctx.locations);
       if (!ctx.locations.some(l => l.id === location)) throw new Error('Location not authorized');
       const loc = assertUUID(location);
       const url = new URL(request.url);

@@ -1,6 +1,7 @@
 import type { CRMContext } from './http';
 import type { SuiteCommand, SuiteSnapshot } from './suite-types';
 import { assertUUID, literal, localSQL } from './local';
+import { defaultCRMLocation } from './default-location';
 import { advanceWorkflowsAcrossLocations } from './workflow-runner';
 
 const LEGACY_WORKFLOW_TRIGGERS = new Set([
@@ -219,7 +220,7 @@ export function suiteHandlers(resolve: (request: Request) => Promise<CRMContext>
       const text = write ? await request.text() : '';
       if (text.length > 600000) return Response.json({ error: 'Payload too large' }, { status: 413 });
       const body = write ? JSON.parse(text) : null;
-      const location = body?.location_id || url.searchParams.get('location_id') || ctx.locations[0]?.id;
+      const location = body?.location_id || url.searchParams.get('location_id') || defaultCRMLocation(request, ctx.locations);
       if (!ctx.locations.some(l => l.id === location)) return Response.json({ code: 'permission_denied', error: 'Location not authorized. Ask the administrator to verify this account’s explicit location grant; opening the portal shell is not that grant.' }, { status: 403 });
       const command = body?.command as SuiteCommand | undefined;
       if (write && (!command || typeof command.kind !== 'string' || typeof command.key !== 'string')) return Response.json({ error: 'A typed action and stable key are required' }, { status: 400 });

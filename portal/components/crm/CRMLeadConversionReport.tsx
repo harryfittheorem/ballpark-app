@@ -145,6 +145,7 @@ export function CRMLeadConversionReport({
   const [report, setReport] = useState<LeadConversionReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [drill, setDrill] = useState<DrillSelection | null>(null);
 
   const buildUrl = useCallback(
@@ -176,6 +177,30 @@ export function CRMLeadConversionReport({
       setError(err instanceof Error ? err.message : 'Could not load Lead Conversion report');
     } finally {
       setLoading(false);
+    }
+  }, [buildUrl]);
+
+  // Fetch the file so a failed export shows a message instead of saving an error body as a download.
+  const downloadCsv = useCallback(async () => {
+    setExportError(null);
+    try {
+      const res = await fetch(buildUrl('csv'), { credentials: 'include', cache: 'no-store' });
+      const type = res.headers.get('content-type') || '';
+      if (!res.ok || !/csv/i.test(type)) {
+        setExportError('The export could not be created. Sign in again or reload the page, then try again.');
+        return;
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement('a');
+      const name = /filename="?([^";]+)"?/i.exec(res.headers.get('content-disposition') || '')?.[1];
+      link.href = url;
+      link.download = name || 'lead-conversion.csv';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setExportError('The export could not be created. Check your connection and try again.');
     }
   }, [buildUrl]);
 
@@ -353,21 +378,22 @@ export function CRMLeadConversionReport({
               Business hours speed ({report.window.business_hours_start}am–{report.window.business_hours_end - 12}pm)
             </label>
 
-            <a
-              href={buildUrl('csv')}
-              download
+            <button
+              type="button"
+              onClick={() => void downloadCsv()}
               style={{
                 ...controlStyle,
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 6,
-                textDecoration: 'none',
+                textDecoration: 'none', cursor: 'pointer',
                 fontWeight: 600,
               }}
             >
               <Download size={14} />
               Export CSV
-            </a>
+            </button>
+            {exportError && <span role="alert" style={{ color: brand.danger, fontSize: 12 }}>{exportError}</span>}
           </div>
         </div>
 

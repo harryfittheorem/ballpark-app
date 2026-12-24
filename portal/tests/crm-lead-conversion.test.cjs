@@ -229,3 +229,13 @@ test('Empty cohort returns clean null rates and zero counts without crashing', (
   assert.equal(report.by_source.length, 0);
   assert.equal(report.by_staff.length, 0);
 });
+
+test('Export CSV fetches the file and reports a failed export instead of saving error JSON', () => {
+  const fs2 = require('node:fs');
+  const path2 = require('node:path');
+  const ui = fs2.readFileSync(path2.join(__dirname, '../components/crm/CRMLeadConversionReport.tsx'), 'utf8');
+  assert.match(ui, /onClick=\{\(\) => void downloadCsv\(\)\}/);
+  assert.doesNotMatch(ui, /href=\{buildUrl\('csv'\)\}/);
+  assert.match(ui, /!res\.ok \|\| !\/csv\/i\.test\(type\)/);
+  assert.match(ui, /The export could not be created/);
+});
