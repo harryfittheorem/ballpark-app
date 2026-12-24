@@ -4629,7 +4629,7 @@ export default function CRMWorkflowExperience(p: Props) {
                     {draftStep.type === "wait" && draftStep.wait_mode === "appointment" && (
                       <div style={{ display: "grid", gap: 10 }}>
                         <div className="cg-wait-row">
-                          <label style={{ flex: 1 }}>
+                          <label style={{ flex: "0 0 88px" }}>
                             Offset
                             <input
                               aria-label="Appointment offset"
@@ -4646,6 +4646,7 @@ export default function CRMWorkflowExperience(p: Props) {
                           </label>
                           <select
                             aria-label="Appointment offset unit"
+                            style={{ flex: 1, minWidth: 0 }}
                             value={draftStep.appointment_offset_unit || "hours"}
                             disabled={p.readOnly || p.busy}
                             onChange={e => setDraftStep({
@@ -4659,6 +4660,7 @@ export default function CRMWorkflowExperience(p: Props) {
                           </select>
                           <select
                             aria-label="Before or after the appointment"
+                            style={{ flex: 1, minWidth: 0 }}
                             value={draftStep.appointment_offset_when || "before"}
                             disabled={p.readOnly || p.busy}
                             onChange={e => setDraftStep({
