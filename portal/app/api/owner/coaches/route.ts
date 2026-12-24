@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createAdminAuthClient } from '@supabase/supabase-js';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
+import { setTrustedStaffRole, removeUnfinishedStaffUser } from '@/lib/staffRole';
 
 type AddCoachBody = {
   firstName: string;
@@ -102,7 +103,13 @@ async function onPOST(req: NextRequest) {
       return NextResponse.json({ error: 'Failed to create user account' }, { status: 500 });
     }
 
-    // handle_new_user trigger fires synchronously and creates the coaches row.
+    const trusted = await setTrustedStaffRole(userId, { app_role: 'coach', tenant_slug: tenant.slug });
+    if (trusted.error) {
+      await removeUnfinishedStaffUser(userId);
+      return NextResponse.json({ error: trusted.error }, { status: 502 });
+    }
+
+    // A database trigger creates the coaches row before the calls above return.
     // Update it with the additional fields from this form.
     const updatePayload: Record<string, unknown> = {
       primary_location_id: primaryLocationId,

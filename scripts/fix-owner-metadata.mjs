@@ -52,6 +52,7 @@ const patch = await fetch(`${url}/auth/v1/admin/users/${existing.id}`, {
   method: 'PUT',
   headers: adminHeaders,
   body: JSON.stringify({
+    app_metadata: { app_role: 'owner', tenant_slug: 'infinitehitting' },
     user_metadata: {
       ...(existing.user_metadata ?? existing.raw_user_meta_data ?? {}),
       app_role: 'owner',

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildEmailSender, renderEmailLayout, resolveEmailBranding, sendResendEmail } from '@/lib/email';
+import { setTrustedStaffRole, removeUnfinishedStaffUser } from '@/lib/staffRole';
 
 export type SendTeamInviteInput = {
   serviceClient: SupabaseClient;
@@ -97,6 +98,12 @@ export async function sendTeamInvite(input: SendTeamInviteInput): Promise<SendTe
     }
 
     createdUserId = linkBody.id ?? null;
+    if (!createdUserId) return { ok: false, status: 500, error: 'Failed to create user account' };
+    const trusted = await setTrustedStaffRole(createdUserId, { app_role: role, tenant_slug: tenantSlug });
+    if (trusted.error) {
+      await removeUnfinishedStaffUser(createdUserId);
+      return { ok: false, status: 502, error: trusted.error };
+    }
 
     let inviteLink: string;
     if (linkBody.hashed_token) {
@@ -187,6 +194,7 @@ export async function sendTeamInvite(input: SendTeamInviteInput): Promise<SendTe
         email_confirm: false,
         invite: true,
         user_metadata: userMeta,
+        app_metadata: { app_role: role, tenant_slug: tenantSlug },
       }),
     });
 

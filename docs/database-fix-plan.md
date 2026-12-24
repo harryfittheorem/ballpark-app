@@ -1,6 +1,6 @@
 # Database fix plan (24 December 2026)
 
-Nothing in this plan has been applied. All findings come from read-only checks.
+Nothing in this plan has been applied to the live database. Findings come from read-only checks.
 
 ## 0. Urgent: staff roles can be self-assigned
 
@@ -11,16 +11,22 @@ Nothing in this plan has been applied. All findings come from read-only checks.
 
 So anyone with the app's public key could likely create an owner, admin or coach account. This was not exploited or tested.
 
-**Fix**
-1. Review every existing owner, admin and coach account (today: 14 owner, 10 admin, 14 coach by signup metadata). Remove any you don't recognise.
-2. Store roles where only the server can write them (`raw_app_meta_data` or a staff table). Backfill from the reviewed list only, never by copying metadata blindly.
-3. Change every place that creates or changes staff: invite staff, HQ team, add coach, provisioning scripts.
-4. Change the token hook and `handle_new_user` to trust only the server-written role. Test that admin-created users have it at insert time; if not, the server creates the coach row itself.
-5. Replace the `user_metadata` role fallbacks in `pause-membership`, `resume-membership`, login and accept-invite. Audit database functions that read `raw_user_meta_data`.
-6. Rehearse: each role can still sign in; a self-signup asking for a staff role gets none.
-7. Deploy code first (writes both places), backfill, then switch the hook. Sessions already issued keep their old role until the token refreshes.
+**Prepared (24 December, not applied, deployed or pushed)**
+- Portal invite, add-coach, HQ role change and setup scripts also write the role to `app_metadata`, which only the server can write.
+- `pause-membership` and `resume-membership` no longer read a role from `user_metadata`.
+- Database change: `supabase/security-fix/staff_roles.sql`. Undo: `staff_roles_undo.sql` (the functions as installed today). Both are outside `supabase/migrations`, so automatic updates cannot run them.
+- Reviewed-list tool: `scripts/staff-role-backfill.mjs`.
+- Test on a throwaway database: `node --test tests/staff-role-security.test.cjs`. It does not cover real sign-in or invite emails.
 
-**Undo:** restore the saved copies of the two database functions.
+**Rollout, in this order (each step needs your approval)**
+1. Publish the portal and deploy the two membership functions. Current access rules keep working.
+2. `node scripts/staff-role-backfill.mjs list`, mark each account yes or no, then `apply` (dry run) and `apply --confirm`. Add `--deactivate-rejected-coaches` to switch off coaches marked no; otherwise their coach profile still grants access.
+3. Confirm a backup exists. Run `staff_roles.sql`. It refuses to run until a reviewed owner exists, but cannot tell whether every account was reviewed: an owner or admin left unmarked loses access.
+4. Check that one owner, admin, coach and parent can sign in, and invite one test coach. Sessions already issued keep their old role until the token refreshes.
+
+Do not invite or add staff between steps 2 and 3 with an unpublished portal or an old script.
+
+**Afterwards:** the Training team list and HQ team list still read editable metadata for display. They grant no access, but should be switched to `app_metadata`.
 
 ## 1. Enrollment columns (low risk)
 

@@ -79,11 +79,24 @@ export async function PATCH(req: Request) {
 
     const service = createServiceClient();
 
+    // The business is taken only from server-held records, never from user_metadata.
+    let tenantSlug: string | undefined;
+    if (fromRole === 'coach') {
+      const { data: coach } = await service.from('coaches').select('tenant_id').eq('user_id', userId).maybeSingle();
+      if (coach?.tenant_id) {
+        const { data: tenant } = await service.from('tenants').select('slug').eq('id', coach.tenant_id).maybeSingle();
+        tenantSlug = tenant?.slug ?? undefined;
+      }
+    }
+
     // Update auth metadata first.
     const res = await fetch(`${supabaseUrl}/auth/v1/admin/users/${userId}`, {
       method: 'PUT',
       headers: adminHeaders,
-      body: JSON.stringify({ user_metadata: { app_role: role } }),
+      body: JSON.stringify({
+        user_metadata: { app_role: role },
+        app_metadata: { app_role: role, ...(tenantSlug ? { tenant_slug: tenantSlug } : {}) },
+      }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({})) as { msg?: string };

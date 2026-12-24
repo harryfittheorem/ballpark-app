@@ -187,8 +187,16 @@ Deno.serve(async (req) => {
     return json({ error: { code: 'unauthorized', message: 'Invalid token' } }, 401);
   }
 
-  const userRole = (user.app_metadata?.app_role as string | undefined)
-    ?? (user.user_metadata?.app_role as string | undefined) ?? '';
+  // Never read user_metadata for a role: the account holder can edit it.
+  // getUser() above verified the token, so its hook-issued claim is safe to read.
+  const userRole: string = (() => {
+    try {
+      const payload = JSON.parse(atob(callerToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      return (payload.app_role as string | undefined) ?? (user.app_metadata?.app_role as string | undefined) ?? '';
+    } catch {
+      return (user.app_metadata?.app_role as string | undefined) ?? '';
+    }
+  })();
 
   // Accept any authenticated user. If the role claim is absent (Custom Access
   // Token Hook not running in this environment), we fall back to treating the

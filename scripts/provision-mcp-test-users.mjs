@@ -140,6 +140,11 @@ async function listAllUsers() {
 
 const existingUsers = await listAllUsers();
 
+// Only app_metadata grants a staff role; user_metadata is editable by the user.
+function trustedRole(meta) {
+  return { app_role: meta.app_role ?? null, tenant_slug: meta.tenant_slug ?? null };
+}
+
 async function ensureAuthUser({ email, password, createMetadata, finalMetadata }) {
   const existing = existingUsers.get(email.toLowerCase());
   if (existing) {
@@ -147,6 +152,7 @@ async function ensureAuthUser({ email, password, createMetadata, finalMetadata }
       password,
       email_confirm: true,
       user_metadata: finalMetadata,
+      app_metadata: trustedRole(finalMetadata),
     });
     must(error, `update auth user ${email}`);
     return { user: data.user, created: false };
@@ -157,6 +163,7 @@ async function ensureAuthUser({ email, password, createMetadata, finalMetadata }
     password,
     email_confirm: true,
     user_metadata: createMetadata,
+    app_metadata: trustedRole(createMetadata),
   });
   must(error, `create auth user ${email}`);
   let user = data.user;
@@ -164,6 +171,7 @@ async function ensureAuthUser({ email, password, createMetadata, finalMetadata }
   if (finalMetadata !== createMetadata) {
     const { data: updated, error: updErr } = await db.auth.admin.updateUserById(user.id, {
       user_metadata: finalMetadata,
+      app_metadata: trustedRole(finalMetadata),
     });
     if (updErr) {
       await db.auth.admin.deleteUser(user.id);

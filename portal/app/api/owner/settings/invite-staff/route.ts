@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient as _createClient } from '@supabase/supabase-js';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
+import { setTrustedStaffRole, removeUnfinishedStaffUser } from '@/lib/staffRole';
 import {
   claimIdempotencyKey,
   completeIdempotencyKey,
@@ -108,6 +109,14 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
 
     consumeActionLimit(`invite-staff-email:${tenantId}:${normalizedEmail}`, 1, TWO_MINUTES_MS);
     const userId = data.user?.id;
+    if (userId) {
+      const trusted = await setTrustedStaffRole(userId, { app_role: appRole, tenant_slug: tenant.slug });
+      if (trusted.error) {
+        await removeUnfinishedStaffUser(userId);
+        if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
+        return NextResponse.json({ error: trusted.error }, { status: 502 });
+      }
+    }
 
     // Record invite in app table so owners can track status
     const inviteRole = role === 'instructor' ? 'instructor' : 'gm';

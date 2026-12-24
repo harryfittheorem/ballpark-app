@@ -84,6 +84,7 @@ if (operation === 'seed') {
     const account = { email: `r06-${name.toLowerCase()}-${suffix}@ballpark.test`, password: randomBytes(24).toString('base64url') };
     const created = await request('/auth/v1/admin/users', { body: {
       email: account.email, password: account.password, email_confirm: true,
+      app_metadata: { app_role: role, tenant_slug: f.slug },
       user_metadata: { app_role: role, tenant_slug: f.slug, location_id: f.location, first_name: 'R06', last_name: `Test ${name}` },
     } });
     account.id = created.id; f.accounts[name] = account; save();
