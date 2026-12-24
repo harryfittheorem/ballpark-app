@@ -277,7 +277,7 @@ test('persisted lead calendar scheduling contract', async t => {
   });
   await t.test('staff booking with thread_id attaches to the open contact even when a newer contact shares the same email', async () => {
     const { execFileSync: runPsql } = require('node:child_process');
-    const migrationSql = fs.readFileSync('supabase/migrations/20261224210000_crm_lead_booking_thread_id.sql', 'utf8');
+    const migrationSql = fs.readFileSync('supabase/migrations/20261224210001_crm_lead_booking_thread_id.sql', 'utf8');
     // The isolated calendar-check profile only loads the 4-arg crm_suite_emit; bridge the 5-arg signature used in production migrations.
     await sql(`
       DO $$ BEGIN
