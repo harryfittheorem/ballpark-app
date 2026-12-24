@@ -50,12 +50,22 @@ export function BookContactSearchSheet({
   onClose,
   onSelect,
   onNewLead,
+  title = 'Book Session',
+  testID = 'book-pick-sheet',
+  locationId: sessionLocationId,
+  excludeKidIds,
 }: {
   visible: boolean;
   onClose: () => void;
   onSelect: (member: MemberProfile) => void;
   /** Shown when someone who is not a member yet can be booked. */
   onNewLead?: () => void;
+  title?: string;
+  testID?: string;
+  /** Defaults to the location selected on the desk. */
+  locationId?: string;
+  /** Athletes who cannot be picked, such as those already in the session. */
+  excludeKidIds?: string[];
 }) {
   const owner = useOwner();
   const palette = useOwnerPalette();
@@ -66,7 +76,7 @@ export function BookContactSearchSheet({
   const [searchError, setSearchError] = useState<string | null>(null);
   const seqRef = useRef(0);
 
-  const locationId = owner.state.locationId;
+  const locationId = sessionLocationId ?? owner.state.locationId;
   const localMembers = useMemo(
     () =>
       owner.state.members.filter(
@@ -126,21 +136,24 @@ export function BookContactSearchSheet({
     };
   }, [visible, query, locationId, owner.preview, localMembers]);
 
-  const displayedMembers = useMemo(
+  const matches = useMemo(
     () => bookingResults(remote, owner.state.members, locationId, query),
     [remote, owner.state.members, locationId, query],
   );
+  const displayedMembers = excludeKidIds
+    ? matches.filter((member) => !excludeKidIds.includes(member.kidId))
+    : matches;
 
   // Server search results stand on their own. Otherwise an empty list only means
   // "no members" once this location has loaded successfully.
   const searched = remote?.key === searchKey(locationId, query);
-  const pending = !owner.preview && !searched && displayedMembers.length === 0 ? owner.memberLoad : 'ready';
+  const pending = !owner.preview && !searched && matches.length === 0 ? owner.memberLoad : 'ready';
 
   return (
     <Sheet
-      testID="book-pick-sheet"
+      testID={testID}
       visible={visible}
-      title="Book Session"
+      title={title}
       onClose={onClose}
       header={
         <View style={styles.searchWrap}>
@@ -208,9 +221,11 @@ export function BookContactSearchSheet({
         </View>
       ) : displayedMembers.length === 0 ? (
         <Text testID="book-pick-empty" style={styles.empty}>
-          {query.trim()
-            ? 'No matching members found.'
-            : 'No members at this location yet.'}
+          {matches.length > 0
+            ? 'Already booked into this session.'
+            : query.trim()
+              ? 'No matching members found.'
+              : 'No members at this location yet.'}
         </Text>
       ) : (
         displayedMembers.map((member) => {

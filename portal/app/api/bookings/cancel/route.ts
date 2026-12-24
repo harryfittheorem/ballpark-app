@@ -3,13 +3,13 @@ import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/bookings/cancel
  *
- * Staff override: cancel a booking bypassing the cancellation-window policy.
- * Uses the cancel_booking SECURITY DEFINER RPC with p_override=true.
+ * Staff cancel. `cancelled_by: 'gym'` returns the session credit whatever the
+ * notice; `'member'` (the default) returns it only before the cancellation cut-off.
  *
  * Auth: owner or admin role required.
  *
  * Request body:
- *   { booking_id: string, reason?: string }
+ *   { booking_id: string, reason?: string, cancelled_by?: 'gym' | 'member' }
  *
  * Returns:
  *   { ok: true }
@@ -39,15 +39,20 @@ async function onPOST(req: NextRequest) {
   const body = await req.json().catch(() => ({})) as {
     booking_id?: string;
     reason?: string;
+    cancelled_by?: string;
   };
   if (!body.booking_id) return clientErr(400, 'booking_id is required');
+  if (body.cancelled_by !== undefined && body.cancelled_by !== 'gym' && body.cancelled_by !== 'member') {
+    return clientErr(400, "cancelled_by must be 'gym' or 'member'");
+  }
+  const byGym = body.cancelled_by === 'gym';
 
   const { data, error } = await (
     supabase as unknown as import('@supabase/supabase-js').SupabaseClient
-  ).rpc('cancel_booking', {
+  ).rpc(byGym ? 'cancel_booking_by_gym' : 'cancel_booking', {
     p_booking_id: body.booking_id,
     p_reason: body.reason ?? null,
-    p_override: true,
+    ...(byGym ? {} : { p_override: true }),
   });
 
   if (error) {

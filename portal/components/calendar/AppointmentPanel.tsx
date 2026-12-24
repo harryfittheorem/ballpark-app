@@ -13,7 +13,7 @@ import {
   type SchedulingAthlete,
 } from '@/lib/bookingEntitlement';
 import { zonedWallTimeToUtc } from '@/lib/assistant/zonedTime';
-import { displayStaff, formatDay, MEMBER_CALENDAR_ID, statusLabel, type GridEvent, type StaffChoice } from '@/lib/calendar/grid';
+import { canUndoNoShow, displayStaff, formatDay, MEMBER_CALENDAR_ID, statusLabel, type GridEvent, type StaffChoice } from '@/lib/calendar/grid';
 import type { CalendarAppointment, CalendarSnapshot, PublicCalendar } from '@/lib/crm/calendar-types';
 
 export interface BookableCalendar {
@@ -82,6 +82,7 @@ export function AppointmentPanel({
         key={`${locationId}:${event.id}:${event.status}`}
         event={event}
         locationId={locationId}
+        timeZone={timeZone}
         onClose={onClose}
         onSaved={onSaved}
         onSnapshot={onSnapshot}
@@ -103,15 +104,18 @@ export function AppointmentPanel({
   );
 }
 
-function Detail({ event, locationId, onClose, onSaved, onSnapshot }: {
+function Detail({ event, locationId, timeZone, onClose, onSaved, onSnapshot }: {
   event: GridEvent;
   locationId: string;
+  timeZone?: string;
   onClose: () => void;
   onSaved: () => void;
   onSnapshot: (snapshot: CalendarSnapshot) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [credit, setCredit] = useState('');
+  const [askWho, setAskWho] = useState(false);
   const [status, setStatus] = useState(event.status);
   const open = status === 'confirmed' || status === 'pending';
   const appointment = toAppointment({ ...event, status });
@@ -143,18 +147,22 @@ function Detail({ event, locationId, onClose, onSaved, onSnapshot }: {
     return () => { active = false; };
   }, [chooseInstructor, locationId]);
 
-  async function outcome(next: 'completed' | 'no_show' | 'cancelled') {
+  async function outcome(next: 'completed' | 'no_show' | 'cancelled' | 'undo_no_show', cancelledBy?: 'gym' | 'member') {
     setBusy(true);
     setError('');
+    setCredit('');
+    setAskWho(false);
     try {
-      await applyAppointmentOutcome({
+      const result = await applyAppointmentOutcome({
+        cancelledBy,
         locationId,
         leadAppointmentId: event.leadAppointmentId,
         bookingId: event.bookingId,
         status: next,
         actualCoachId: needsInstructor ? instructorId || undefined : event.coachId ?? undefined,
       });
-      setStatus(next);
+      setStatus(next === 'undo_no_show' ? 'confirmed' : next);
+      if (result) setCredit(result.creditRestored ? '1 session credit was returned.' : 'No session credit was returned.');
       onSaved();
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'The appointment was not updated.';
@@ -178,13 +186,14 @@ function Detail({ event, locationId, onClose, onSaved, onSnapshot }: {
         <div><dt>Calendar</dt><dd>{event.calendarName}</dd></div>
         <div><dt>Staff</dt><dd>{displayStaff(event.staff)}</dd></div>
         <div><dt>Time</dt><dd>{when}</dd></div>
-        <div><dt>Status</dt><dd>{statusLabel(status)}</dd></div>
+        <div><dt>Status</dt><dd>{statusLabel(status, lead || !!event.isLead)}</dd></div>
       </dl>
       <p className="ui-helper">{event.phone || 'No phone'} · {event.email || 'No email'}</p>
       {error && <p role="alert">{error}</p>}
+      {credit && <p className="ui-helper" role="status">{credit}</p>}
       {open && early && (
         <p className="ui-helper" role="status">
-          {lead ? 'Showed and No-show open' : 'Check-in opens'} {new Date(Date.parse(event.start) - leadTime).toLocaleString(undefined, timeFormat)}.
+          {lead ? 'Check In and No-show open' : 'Check-in opens'} {new Date(Date.parse(event.start) - leadTime).toLocaleString(undefined, timeFormat)}.
         </p>
       )}
       {chooseInstructor && (
@@ -198,10 +207,16 @@ function Detail({ event, locationId, onClose, onSaved, onSnapshot }: {
       )}
       <div className="cal-sheet-actions">
         {event.conversationHref && <a className="ui-btn ui-btn--secondary ui-btn--sm" href={event.conversationHref}>Open conversation</a>}
+        {canUndoNoShow({ ...event, status }, nowMs, timeZone) && <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" disabled={busy} onClick={() => void outcome('undo_no_show')}>Undo no-show</button>}
+        {askWho && <p className="ui-helper">Gym cancelled returns the session credit. Member asked follows the cancellation cut-off.</p>}
         {open && <>
-          {!early && <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" disabled={busy || (needsInstructor && !instructorId)} onClick={() => void outcome('completed')}>Showed</button>}
+          {!early && <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" disabled={busy || (needsInstructor && !instructorId)} onClick={() => void outcome('completed')}>Check In</button>}
           {!(early && lead) && <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" disabled={busy} onClick={() => void outcome('no_show')}>No-show</button>}
-          <button type="button" className="ui-btn ui-btn--danger ui-btn--sm" disabled={busy} onClick={() => void outcome('cancelled')}>Cancel</button>
+          {askWho ? <>
+            <button type="button" className="ui-btn ui-btn--danger ui-btn--sm" disabled={busy} onClick={() => void outcome('cancelled', 'gym')}>Gym cancelled</button>
+            <button type="button" className="ui-btn ui-btn--danger ui-btn--sm" disabled={busy} onClick={() => void outcome('cancelled', 'member')}>Member asked</button>
+            <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={() => setAskWho(false)}>Keep booking</button>
+          </> : <button type="button" className="ui-btn ui-btn--danger ui-btn--sm" disabled={busy} onClick={() => lead || event.isLead || event.leadAppointmentId ? void outcome('cancelled') : setAskWho(true)}>Cancel</button>}
         </>}
       </div>
       {event.leadAppointmentId && locationId && (

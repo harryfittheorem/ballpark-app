@@ -18,7 +18,7 @@ import { SkeletonCards, SkeletonList, SkeletonTiles } from '@/components/ui/Skel
 import type { OwnerTabParamList, OwnerTodayStackParamList } from '@/navigation/types';
 import type { CallDueItem } from '@/owner/comms';
 import { countLabel, formatClock } from '@/owner/format';
-import { awaitingStart, todayArrivals, todayFloorSchedule, unrepliedThreads } from '@/owner/logic';
+import { awaitingStart, isNoShowUndoAvailable, todayArrivals, todayFloorSchedule, unrepliedThreads } from '@/owner/logic';
 import { isWaitlistNotice } from '@/owner/waitlistCopy';
 import type { MemberProfile } from '@/owner/types';
 import { useOwner } from '@/owner/workspace';
@@ -30,7 +30,7 @@ import { useAttendanceActions, useTodayRefresh } from './attendanceActions';
 import { BookContactSearchSheet } from './BookContactSearchSheet';
 import { BookSessionSheet } from './BookSessionSheet';
 import { CallSheet } from './CallSheet';
-import { Notice, OwnerPage, Pill, Sheet, TopBar, useOwnerFrame, useScrollClearance } from './chrome';
+import { OwnerPage, Pill, Sheet, TopBar, useOwnerFrame, useScrollClearance } from './chrome';
 
 const ACTIONS = [
   { id: 'new-member', label: 'New Member', icon: UserPlus },
@@ -67,7 +67,11 @@ export default function TodayScreen() {
   const callsDue = useMemo(() => buildCallsDue(owner.state.threads, arrivals, today?.checklist ?? [], doneCalls), [owner.state.threads, arrivals, today?.checklist, doneCalls]);
   const clearance = useScrollClearance();
   const waitingForLive = !owner.preview && !today;
-  const attendance = useAttendanceActions();
+  const attendance = useAttendanceActions(isWaitlistNotice(owner.notice) ? (
+    <Pressable testID="waitlist-retry" accessibilityRole="button" onPress={() => owner.refreshLive()} style={styles.retryWaitlist}>
+      <Text style={styles.retryWaitlistText}>Retry waitlist</Text>
+    </Pressable>
+  ) : null);
   const pull = useTodayRefresh(attendance.refreshFailed);
 
   const runAction = (id: (typeof ACTIONS)[number]['id']) => {
@@ -95,12 +99,6 @@ export default function TodayScreen() {
             onLocation={() => setLocationsOpen(true)}
             onSearch={() => tabs?.navigate('People', { screen: 'PeopleHome' })}
           />
-          <Notice text={owner.notice} onDismiss={owner.clearNotice} />
-          {isWaitlistNotice(owner.notice) ? (
-            <Pressable testID="waitlist-retry" accessibilityRole="button" onPress={() => owner.refreshLive()} style={styles.retryWaitlist}>
-              <Text style={styles.retryWaitlistText}>Retry waitlist</Text>
-            </Pressable>
-          ) : null}
           <Text style={styles.greeting}>{today?.greeting ?? 'Good morning'}</Text>
           <Text style={styles.summary}>{waitingForLive ? 'Loading today’s floor…' : today?.summary}</Text>
           {waitingForLive ? (
@@ -214,17 +212,22 @@ export default function TodayScreen() {
                         <Text style={styles.rowTitle}>{person.name}</Text>
                         <Text style={styles.rowSub}>{person.personKind === 'lead' ? 'Lead' : 'Member'} · {person.calendarName} · {saving ? 'Saving…' : person.status === 'here' ? 'Checked in' : person.status === 'no-show' ? 'No-show' : 'Expected'}</Text>
                         {person.parentName ? <Text style={styles.rowSub}>Parent: {person.parentName}</Text> : null}
-                        {person.status === 'expected' && early ? <Text style={styles.rowSub}>Check in and No-show open when it starts.</Text> : null}
+                        {person.status === 'expected' && early ? <Text style={styles.rowSub}>Check In and No-show open when it starts.</Text> : null}
                       </View>
                       {person.status === 'expected' ? (
                         <View style={styles.arrivalActions}>
                           {early ? null : (
                             <>
-                              <Pill testID={`arrival-checkin-${person.bookingId}`} label={verb === 'checkin' ? 'Checking in…' : 'Check in'} tone="ink" loading={verb === 'checkin'} disabled={saving} onPress={() => attendance.checkIn({ bookingId: person.bookingId, name: person.name, locationId: session.locationId })} />
+                              <Pill testID={`arrival-checkin-${person.bookingId}`} label={verb === 'checkin' ? 'Checking in…' : 'Check In'} tone="ink" loading={verb === 'checkin'} disabled={saving} onPress={() => attendance.checkIn({ bookingId: person.bookingId, name: person.name, locationId: session.locationId })} />
                               <Pill testID={`arrival-noshow-${person.bookingId}`} label={verb === 'noshow' ? 'Saving…' : 'No-show'} tone="quiet" loading={verb === 'noshow'} disabled={saving} onPress={() => attendance.noShow(person.bookingId)} />
                             </>
                           )}
                           <Pill testID={`arrival-cancel-${person.bookingId}`} label={verb === 'cancel' ? 'Cancelling…' : 'Cancel'} tone="danger" loading={verb === 'cancel'} disabled={saving} onPress={() => attendance.askCancel(person.bookingId, person.name, person.personKind === 'lead')} />
+                        </View>
+                      ) : null}
+                      {person.status === 'no-show' && person.personKind !== 'lead' && !booked?.leadAppointmentId && isNoShowUndoAvailable(session.startIso, today?.timezone, owner.nowMs()) ? (
+                        <View style={styles.arrivalActions}>
+                          <Pill testID={`arrival-undo-noshow-${person.bookingId}`} label={verb === 'undo_noshow' ? 'Saving…' : 'Undo no-show'} tone="quiet" loading={verb === 'undo_noshow'} disabled={saving} onPress={() => attendance.undoNoShow(person.bookingId)} />
                         </View>
                       ) : null}
                     </View>
@@ -468,7 +471,7 @@ function makeStyles(ownerBright: OwnerPalette) {
     boxMark: { color: ownerBright.onInk, fontSize: 13 },
     callRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 8 },
     when: { fontFamily: fontFamilies.interSemiBold, color: ownerBright.secondary, fontSize: 14 },
-    retryWaitlist: { marginHorizontal: 16, marginBottom: 8, minHeight: 44, justifyContent: 'center' },
+    retryWaitlist: { minHeight: 44, justifyContent: 'center' },
     retryWaitlistText: { fontFamily: fontFamilies.interBold, color: ownerBright.gold, fontSize: 14 },
   });
 }

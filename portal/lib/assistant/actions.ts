@@ -12,7 +12,7 @@ import { checkPauseRequest, pauseToday, PauseRuleError } from '@/lib/owner/membe
  * The assistant itself never changes or sends anything.
  */
 export type ActionRequest =
-  | { type: 'cancel_booking'; bookingId: string; reason?: string }
+  | { type: 'cancel_booking'; bookingId: string; reason?: string; cancelledBy?: 'gym' | 'member' }
   | { type: 'member_email'; kidId: string; subject: string; message: string }
   | { type: 'pause_membership'; membershipId: string; startDate: string; resumeDate?: string; reason?: string }
   | { type: 'create_booking'; kidId: string; sessionTypeId: string; date?: string; time?: string; weeks: number; walkIn: boolean; cage?: string; notes?: string };
@@ -72,11 +72,11 @@ async function proposePortalAction(ctx: AssistantContext, request: ActionRequest
       details: [
         { label: 'Player', value: name(kid?.first_name, kid?.last_name) },
         { label: 'Session', value: `${type?.name ?? 'Session'} · ${when(data.scheduled_start)}` },
-        { label: 'Policy', value: 'Staff override — the cancellation window is not applied.' },
+        { label: 'Session credit', value: request.cancelledBy === 'gym' ? 'Returned: the gym is cancelling.' : 'Member’s request: returned only before the cancellation cut-off.' },
         ...(request.reason ? [{ label: 'Reason', value: request.reason }] : []),
       ],
       confirmLabel: 'Cancel booking', endpoint: '/api/bookings/cancel',
-      body: { booking_id: data.id, reason: request.reason ?? 'Cancelled by staff via assistant' },
+      body: { booking_id: data.id, reason: request.reason ?? 'Cancelled by staff via assistant', cancelled_by: request.cancelledBy ?? 'member' },
       reviewHref: `/${ctx.role}/schedule`,
     };
   }

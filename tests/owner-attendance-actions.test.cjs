@@ -61,8 +61,10 @@ async function workspace(roster, live, coachId) {
     liveCheckIn: record('checkin', live.checkin),
     liveAssignCoach: record('assign', live.assign),
     liveNoShow: record('noshow', live.noshow),
+    liveUndoNoShow: record('undo_noshow', live.undoNoShow),
     liveCancelSpot: record('cancel', live.cancel),
     liveLeadOutcome: record('lead', live.lead),
+    liveBook: record('book', live.book),
   };
   const { OwnerWorkspace, useOwner } = load('src/owner/workspace.tsx', {
     './live': new Proxy(fakes, { get: (target, key) => target[key] ?? inert() }),
@@ -75,6 +77,7 @@ async function workspace(roster, live, coachId) {
     './cache': { readTodayCache: async () => null, writeTodayCache: async () => {} },
     './qa': { holdFreshOnLoad: () => false, publishQaBridge: () => {} },
     '@/hooks/useAuth': { useAuth: () => ({ user: { id: 'u' }, rawAppRole: 'owner', tenantId: 't' }) },
+    '@/utils/uuid': { uuidv4: () => 'id' },
     '@/utils/error': errors,
   });
   let owner;
@@ -146,8 +149,18 @@ test('Cancel says whether a credit came back', async () => {
     const phone = await workspace([person('kid')], { cancel: async () => ({ creditRestored, alreadyCancelled: false }) });
     const result = await phone.run((owner) => owner.cancelSpot('kid', true));
     assert.match(result.message, expected);
-    assert.deepEqual(phone.calls[0], ['cancel', 'kid']);
+    assert.deepEqual(phone.calls[0], ['cancel', 'kid', false]);
   }
+});
+
+test('who cancelled reaches the server: the gym is marked, and a whole session is always the gym', async () => {
+  const live = { cancel: async () => ({ creditRestored: true, alreadyCancelled: false }) };
+  const one = await workspace([person('kid')], live);
+  await one.run((owner) => owner.cancelSpot('kid', true, true));
+  assert.deepEqual(one.calls[0], ['cancel', 'kid', true]);
+  const all = await workspace([person('a'), person('b')], live, 'coach-1');
+  await all.run((owner) => owner.cancelSession('s', true));
+  assert.deepEqual(all.calls.filter((call) => call[0] === 'cancel'), [['cancel', 'a', true], ['cancel', 'b', true]]);
 });
 
 test('reloading Today leaves an in-progress sale alone', async () => {
@@ -188,4 +201,33 @@ test('a refused coach change keeps the coach and shows no code', async () => {
   const { nextId, result } = await phone.run((owner) => owner.assignCoach('s', 'coach-2'));
   assert.equal(nextId, null);
   assert.equal(result.message, 'The coach was not changed. Please try again.');
+});
+
+test('+ Book saves a search result that was not in the loaded members, then reloads', async () => {
+  const phone = await workspace([person('kid')], { book: async () => { throw new Error('Cannot book: membership payment is past due.'); } });
+  await phone.run((owner) => owner.bookMember('s', 'sibling', { id: 'sibling', kidId: 'sibling' }));
+  assert.equal(phone.calls.find((call) => call[0] === 'book')[1].kidId, 'sibling');
+  assert.ok(phone.names().includes('reload'));
+  assert.equal(phone.owner().notice, 'Cannot book: membership payment is past due.');
+});
+
+test('Undo no-show puts the athlete back to expected only after it saves', async () => {
+  const row = person('kid', { status: 'no-show' });
+  // The fake server saves the change, so the reload that follows agrees with it.
+  const phone = await workspace([row], { undoNoShow: async () => { row.status = 'expected'; } });
+  assert.equal((await phone.run((owner) => owner.undoNoShow('kid'))).ok, true);
+  assert.equal(phone.calls[0][0], 'undo_noshow');
+  assert.equal(phone.row('kid').status, 'expected');
+
+  const refused = await workspace([person('kid', { status: 'no-show' })], { undoNoShow: async () => { throw { message: 'slot_not_available' }; } });
+  const result = await refused.run((owner) => owner.undoNoShow('kid'));
+  assert.equal(result.message, 'That spot is no longer free, so the no-show stays.');
+  assert.equal(refused.row('kid').status, 'no-show');
+});
+
+test('Undo no-show is offered until the session day ends at the gym', () => {
+  const start = '2026-12-25T01:00:00Z'; // Dec 24, 7pm in Chicago
+  const at = (iso) => logic.isNoShowUndoAvailable(start, 'America/Chicago', Date.parse(iso));
+  assert.equal(at('2026-12-25T05:59:00Z'), true);
+  assert.equal(at('2026-12-25T06:00:00Z'), false);
 });

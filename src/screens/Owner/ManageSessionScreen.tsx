@@ -13,7 +13,7 @@ import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
 import { useAttendanceActions, useTodayRefresh } from './attendanceActions';
-import { Avatar, BackHeader, Notice, OwnerPage, Pill, Sheet, useOwnerFrame } from './chrome';
+import { Avatar, BackHeader, OwnerPage, Pill, Sheet, useOwnerFrame } from './chrome';
 
 export default function ManageSessionScreen() {
   const ownerBright = useOwnerPalette();
@@ -44,7 +44,7 @@ export default function ManageSessionScreen() {
   const closed = booked - expected;
   const cancellable = !!session && (owner.preview || expected > 0);
   const sms = !owner.preview
-    ? `Cancels ${expected} ${expected === 1 ? 'booking' : 'bookings'}. A session credit is returned only when cancelled 24 hours or more before the start.`
+    ? `Cancels ${expected} ${expected === 1 ? 'booking' : 'bookings'}. The gym is cancelling, so each used session credit is returned.`
     : refund
       ? `Sends an SMS to all ${booked} booked members and automatically returns session credits.`
       : `Cancels the session for ${booked} members. Credits stay on the visits they already used.`;
@@ -79,7 +79,6 @@ export default function ManageSessionScreen() {
           contentContainerStyle={styles.scroll}
           refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={ownerBright.gold} />}
         >
-          <Notice text={owner.notice} onDismiss={owner.clearNotice} />
           <Text style={styles.title}>{shown?.title ?? 'Session'}</Text>
           {shown ? (
             <Text style={styles.sub}>

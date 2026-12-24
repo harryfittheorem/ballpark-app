@@ -28,6 +28,12 @@ export function isUndoAvailable(attendedAt: string | null, nowMs: number, status
   return nowMs - at >= 0 && nowMs - at < UNDO_MS;
 }
 
+/** A no-show can be undone until the session’s day ends on the gym’s calendar. The database decides. */
+export function isNoShowUndoAvailable(startIso: string, timeZone: string | undefined, nowMs: number): boolean {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  return day.format(nowMs) <= day.format(new Date(startIso));
+}
+
 export function sessionPhase(startIso: string, endIso: string, nowMs: number, openAttendance: boolean): SessionPhase {
   const start = new Date(startIso).getTime();
   const end = new Date(endIso).getTime();

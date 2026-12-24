@@ -15,6 +15,7 @@ export type OwnerAction =
   | { type: 'promote'; waitlistId: string }
   | { type: 'save-credits'; memberId: string; credits: number | null }
   | { type: 'mark-no-show'; bookingId: string }
+  | { type: 'undo-no-show'; bookingId: string }
   | { type: 'mark-open-no-shows' }
   | { type: 'cancel-spot'; bookingId: string; refund: boolean }
   | { type: 'move-booking'; bookingId: string; toSessionId: string }
@@ -125,6 +126,13 @@ export function ownerReducer(state: OwnerState, action: OwnerAction): OwnerState
       if (!action.force && !isUndoAvailable(found.person.checkedInAt, action.nowMs, found.person.status)) return state;
       found.person.status = 'expected';
       found.person.checkedInAt = null;
+      return next;
+    }
+    case 'undo-no-show': {
+      const next = clone(state);
+      const found = findPerson(next, action.bookingId);
+      if (!found || found.person.status !== 'no-show') return state;
+      found.person.status = 'expected';
       return next;
     }
     case 'promote': {

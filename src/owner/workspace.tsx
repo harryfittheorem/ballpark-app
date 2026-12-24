@@ -35,6 +35,7 @@ import {
   loadLiveDay,
   liveMoveBooking,
   liveNoShow,
+  liveUndoNoShow,
   livePause,
   liveRetry,
   liveSaveCoachHours,
@@ -93,6 +94,7 @@ export interface OwnerApi {
   /** Attendance rows change only once the server has saved them. */
   checkIn: (bookingId: string, instructorId?: string) => Promise<AttendanceResult>;
   undoCheckIn: (bookingId: string) => Promise<AttendanceResult>;
+  undoNoShow: (bookingId: string) => Promise<AttendanceResult>;
   /** The action now saving, per booking. */
   savingBookings: Record<string, AttendanceVerb>;
   loadInstructors: (locationId: string) => Promise<{ id: string; name: string }[]>;
@@ -102,7 +104,8 @@ export interface OwnerApi {
   saveCredits: (memberId: string, credits: number | null) => void;
   markNoShow: (bookingId: string) => Promise<AttendanceResult>;
   markOpenNoShows: () => void;
-  cancelSpot: (bookingId: string, refund: boolean) => Promise<AttendanceResult>;
+  /** `byGym` returns the credit whatever the notice; otherwise the member cut-off applies. */
+  cancelSpot: (bookingId: string, refund: boolean, byGym?: boolean) => Promise<AttendanceResult>;
   /** Resolves to true once the move is saved live. */
   moveBooking: (bookingId: string, toSessionId: string) => Promise<boolean>;
   /** Resolves to the session's new id once saved live, otherwise null. */
@@ -111,7 +114,8 @@ export interface OwnerApi {
   cancelSession: (sessionId: string, refund: boolean) => Promise<AttendanceResult>;
   retryPayment: (attentionId: string, membershipId?: string) => void;
   pauseMember: (memberId: string) => void;
-  bookMember: (sessionId: string, memberId: string) => void;
+  /** Pass `picked` for a search result that may not be in the loaded members. */
+  bookMember: (sessionId: string, memberId: string, picked?: MemberProfile) => void;
   bookSlot: (input: { memberId: string; kidId?: string; memberName?: string; sessionTypeId: string; startIso: string; endIso: string; coachId: string | null; cageNumber?: string | null }) => Promise<string | null>;
   updateBookingSlot: (input: { bookingId: string; memberName?: string; sessionTypeId: string; startIso: string; endIso: string; coachId: string | null; cageNumber?: string | null }) => Promise<void>;
   refreshLive: () => Promise<void>;
@@ -565,6 +569,11 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
         dispatch({ type: 'check-in', bookingId, at });
         return { ok: true, message: `${person.name} is checked in.` };
       }),
+      undoNoShow: (bookingId) => attend(bookingId, 'undo_noshow', async ({ person }) => {
+        if (!preview) await liveUndoNoShow(bookingId);
+        dispatch({ type: 'undo-no-show', bookingId });
+        return { ok: true, message: `No-show undone for ${person.name}.` };
+      }),
       undoCheckIn: (bookingId) => attend(bookingId, 'undo', async ({ person }) => {
         const nowMs = state.nowIso ? new Date(state.nowIso).getTime() : Date.now();
         if (!preview) await liveUndo(bookingId);
@@ -642,14 +651,14 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           for (const id of ids) await liveNoShow(id);
         });
       },
-      cancelSpot: (bookingId, refund) => attend(bookingId, 'cancel', async ({ session, person }) => {
+      cancelSpot: (bookingId, refund, byGym = false) => attend(bookingId, 'cancel', async ({ session, person }) => {
         const kind = person.leadAppointmentId || person.personKind === 'lead' ? 'lead' : 'member';
         let creditRestored: boolean | null = kind === 'member' && refund && person.credits != null;
         if (!preview && person.leadAppointmentId) {
           await liveLeadOutcome(session.locationId, person.leadAppointmentId, 'cancelled');
           creditRestored = false;
         } else if (!preview) {
-          const result = await liveCancelSpot(bookingId);
+          const result = await liveCancelSpot(bookingId, byGym);
           if (result.alreadyCancelled) throw new Error('ALREADY_CANCELLED');
           creditRestored = result.creditRestored;
         }
@@ -727,7 +736,8 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
               if (person.leadAppointmentId) {
                 await liveLeadOutcome(session.locationId, person.leadAppointmentId, 'cancelled');
               } else {
-                const result = await liveCancelSpot(person.bookingId);
+                // A whole session is only ever cancelled by the gym.
+                const result = await liveCancelSpot(person.bookingId, true);
                 // Cancelled or marked elsewhere: nothing was saved here, so no text.
                 if (result.alreadyCancelled) continue;
                 members += 1;
@@ -794,20 +804,27 @@ export function OwnerWorkspace({ preview, children }: { preview: boolean; childr
           member?.membershipId ? () => livePause(member.membershipId!) : undefined,
         );
       },
-      bookMember: (sessionId, memberId) => {
+      bookMember: (sessionId, memberId, picked) => {
         const session = findSession(state, sessionId);
-        const member = findMember(state, memberId);
+        const member = picked ?? findMember(state, memberId);
         const bookingId = `book-${uuidv4()}`;
         void run(
           { type: 'book-member', sessionId, memberId, bookingId },
-          session && member ? async () => { await liveBook({
-            kidId: member.kidId,
-            locationId: session.locationId,
-            sessionTypeId: session.sessionTypeId,
-            startIso: session.startIso,
-            endIso: session.endIso,
-            coachId: session.coachId,
-          }); } : undefined,
+          session && member ? async () => {
+            try {
+              await liveBook({
+                kidId: member.kidId,
+                locationId: session.locationId,
+                sessionTypeId: session.sessionTypeId,
+                startIso: session.startIso,
+                endIso: session.endIso,
+                coachId: session.coachId,
+              });
+            } finally {
+              // Show what was saved: a rejected athlete must not stay on the list.
+              void refreshToday();
+            }
+          } : undefined,
         );
       },
       bookSlot: async (input) => {

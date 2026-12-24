@@ -19,6 +19,12 @@ const ATTENDANCE_MESSAGES: Record<string, string> = {
   use_instructor_correction: 'This booking is already checked in.',
   NOT_CHECKED_IN: 'This booking is not checked in.',
   UNDO_WINDOW_EXPIRED: 'A check-in can only be undone within 5 minutes. Use an instructor correction instead.',
+  NOT_NO_SHOW: 'This booking is no longer marked as a no-show.',
+  NO_SHOW_UNDO_EXPIRED: 'A no-show can only be undone on the day of the session.',
+  athlete_already_booked: 'This athlete has already been booked again for this time.',
+  slot_not_available: 'That spot is no longer free, so the no-show stays.',
+  resource_not_available: 'That spot is no longer free, so the no-show stays.',
+  capacity_policy_required: 'That spot is no longer free, so the no-show stays.',
 };
 
 async function callAttendance(bookingId: string, action: string, actualCoachId?: string, reason?: string): Promise<CheckInRpcResult> {
@@ -93,3 +99,4 @@ export const correctInstructorAction = ownerAction({ args: ['booking_id', 'coach
 });
 export const markNoShowAction = ownerAction({ args: ['booking_id'], soft: true }, async function markNoShowAction(bookingId: string) { return callAttendance(bookingId, 'noshow'); });
 export const undoCheckInAction = ownerAction({ args: ['booking_id'], soft: true }, async function undoCheckInAction(bookingId: string) { return callAttendance(bookingId, 'undo'); });
+export const undoNoShowAction = ownerAction({ args: ['booking_id'], soft: true }, async function undoNoShowAction(bookingId: string) { return callAttendance(bookingId, 'undo_noshow'); });

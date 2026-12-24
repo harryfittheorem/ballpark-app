@@ -265,6 +265,15 @@ export async function cancelBookingRpc(
   return data as CancelBookingResult;
 }
 
+/** Staff: the gym is the one cancelling, so the session credit is returned whatever the notice. */
+export async function cancelBookingByGymRpc(bookingId: string): Promise<CancelBookingResult> {
+  const { data, error } = await (
+    supabase as unknown as import('@supabase/supabase-js').SupabaseClient
+  ).rpc('cancel_booking_by_gym', { p_booking_id: bookingId });
+  if (error) throw error;
+  return data as CancelBookingResult;
+}
+
 /**
  * Compatibility helper for callers that need the resulting booking row.
  * Cancellation policy is enforced by the same RPC as the main booking UI.
@@ -507,6 +516,14 @@ export async function memberSelfCheckInRpc(bookingId: string): Promise<Booking> 
   ).rpc('member_self_check_in', { p_booking_id: bookingId });
   if (error) throw error;
   return data as Booking;
+}
+
+/** Puts a member’s no-show back to expected, until the end of the session’s day. */
+export async function undoNoShowRpc(bookingId: string): Promise<void> {
+  const { error } = await (
+    supabase as unknown as import('@supabase/supabase-js').SupabaseClient
+  ).rpc('record_booking_attendance', { p_booking_id: bookingId, p_action: 'undo_noshow' });
+  if (error) throw error;
 }
 
 /**

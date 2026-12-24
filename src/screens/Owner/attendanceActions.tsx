@@ -1,14 +1,15 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { getTenantConfig } from '@/api/tenantConfig';
 import type { AttendanceResult } from '@/owner/attendanceMessages';
 import { useOwner } from '@/owner/workspace';
 import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
 import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
-import { Pill, Sheet, useScrollClearance } from './chrome';
+import { Pill, Sheet } from './chrome';
 
 interface Target {
   bookingId: string;
@@ -40,18 +41,30 @@ export function useTodayRefresh(onFailed: () => void) {
 
 /**
  * Check in, No-show, Cancel and Undo with the questions they need. Render
- * `overlays` outside the scroll view so results are visible wherever staff are.
+ * `overlays` outside the scroll view, as the screen’s last block, so results and
+ * the workspace notice sit just above the ask bar wherever staff are scrolled.
+ * `noticeAction` is shown with the workspace notice.
  */
-export function useAttendanceActions() {
+export function useAttendanceActions(noticeAction?: ReactNode) {
   const owner = useOwner();
   const palette = useOwnerPalette();
   const styles = useMemo(() => makeStyles(palette), [palette]);
-  const clearance = useScrollClearance();
   const [feedback, setFeedback] = useState<{ text: string; ok: boolean } | null>(null);
   const [asking, setAsking] = useState<(Target & { reason: string }) | null>(null);
   const [instructors, setInstructors] = useState<Instructors>({ state: 'loading' });
   const [cancelling, setCancelling] = useState<{ bookingId: string; name: string; lead: boolean } | null>(null);
   const request = useRef(0);
+  // The business sets its own member cut-off; the database applies it.
+  const [cutoffHours, setCutoffHours] = useState<number | null>(null);
+  const askingToCancel = !!cancelling && !cancelling.lead;
+  useEffect(() => {
+    if (!askingToCancel || owner.preview) return undefined;
+    let active = true;
+    void getTenantConfig()
+      .then((config) => { if (active) setCutoffHours(config?.booking_cancel_window_hours ?? 24); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [askingToCancel, owner.preview]);
   // Re-renders so time-based buttons (Undo, lead start) stay current.
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -89,6 +102,14 @@ export function useAttendanceActions() {
     });
   };
 
+  const cancelSpot = (byGym: boolean) => {
+    if (!cancelling) return;
+    const { bookingId } = cancelling;
+    setCancelling(null);
+    setFeedback(null);
+    void owner.cancelSpot(bookingId, true, byGym).then(show);
+  };
+
   const overlays = (
     <>
       <Sheet testID="instructor-sheet" visible={!!asking} title="Who taught this lesson?" onClose={() => setAsking(null)}>
@@ -124,36 +145,53 @@ export function useAttendanceActions() {
         <Text style={styles.help}>
           {cancelling?.lead
             ? `${cancelling.name}’s appointment will be cancelled.`
-            : `${cancelling?.name ?? ''}’s booking will be cancelled. A session credit is returned only if the cancellation policy allows it.`}
+            : `Who is cancelling ${cancelling?.name ?? ''}’s booking? If the gym is, the session credit is returned. If the member asked, it is returned only ${cutoffHours === null ? 'before the cancellation cut-off' : `${cutoffHours} hours or more before the start`}.`}
         </Text>
         <View style={styles.confirm}>
-          <Pill
-            testID="cancel-confirm"
-            label="Cancel booking"
-            tone="danger"
-            onPress={() => {
-              if (!cancelling) return;
-              const { bookingId } = cancelling;
-              setCancelling(null);
-              setFeedback(null);
-              void owner.cancelSpot(bookingId, true).then(show);
-            }}
-          />
+          {cancelling?.lead ? (
+            <Pill testID="cancel-confirm" label="Cancel booking" tone="danger" onPress={() => cancelSpot(false)} />
+          ) : (
+            <>
+              <Pill testID="cancel-by-gym" label="Gym cancelled" tone="danger" onPress={() => cancelSpot(true)} />
+              <Pill testID="cancel-confirm" label="Member asked" tone="danger" onPress={() => cancelSpot(false)} />
+            </>
+          )}
           <Pill testID="cancel-keep" label="Keep booking" tone="quiet" onPress={() => setCancelling(null)} />
         </View>
       </Sheet>
 
-      {feedback ? (
-        <Pressable
-          testID="attendance-feedback"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="polite"
-          onPress={() => setFeedback(null)}
-          style={[styles.feedback, { bottom: clearance }, !feedback.ok && styles.feedbackFailed]}
-        >
-          <Text style={styles.feedbackText}>{feedback.text}</Text>
-          <Text style={styles.dismiss}>Dismiss</Text>
-        </Pressable>
+      {owner.notice || feedback ? (
+        <View testID="owner-messages" pointerEvents="box-none" style={styles.dock}>
+          {owner.notice ? (
+            <View style={styles.message}>
+              <Pressable
+                testID="owner-notice"
+                accessibilityRole="alert"
+                accessibilityLiveRegion="polite"
+                onPress={owner.clearNotice}
+                style={styles.messageRow}
+              >
+                <Text style={styles.feedbackText}>{owner.notice}</Text>
+                <Text style={styles.dismiss}>Dismiss</Text>
+              </Pressable>
+              {noticeAction}
+            </View>
+          ) : null}
+          {feedback ? (
+            <View style={[styles.message, !feedback.ok && styles.messageFailed]}>
+              <Pressable
+                testID="attendance-feedback"
+                accessibilityRole="alert"
+                accessibilityLiveRegion="polite"
+                onPress={() => setFeedback(null)}
+                style={styles.messageRow}
+              >
+                <Text style={styles.feedbackText}>{feedback.text}</Text>
+                <Text style={styles.dismiss}>Dismiss</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
       ) : null}
     </>
   );
@@ -172,6 +210,10 @@ export function useAttendanceActions() {
       setFeedback(null);
       void owner.undoCheckIn(bookingId).then(show);
     },
+    undoNoShow: (bookingId: string) => {
+      setFeedback(null);
+      void owner.undoNoShow(bookingId).then(show);
+    },
     refreshFailed: () => setFeedback({ text: 'Couldn’t refresh. This is the last saved list.', ok: false }),
   };
 }
@@ -182,25 +224,22 @@ function makeStyles(palette: OwnerPalette) {
     option: { minHeight: ownerHit.row, justifyContent: 'center' },
     optionText: { fontFamily: fontFamilies.interSemiBold, fontSize: 16, color: palette.ink },
     confirm: { gap: 8 },
-    feedback: {
-      position: 'absolute',
-      left: 16,
-      right: 16,
+    // Screens end at the top of the ask bar, so a small offset sits just above it.
+    dock: { position: 'absolute', left: 0, right: 0, bottom: 8, paddingHorizontal: 16, alignItems: 'center', gap: 8 },
+    message: {
+      width: '100%',
       maxWidth: 728,
-      alignSelf: 'center',
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
       backgroundColor: palette.champagne,
       borderRadius: 16,
-      padding: 14,
+      paddingHorizontal: 14,
       elevation: 6,
       shadowColor: palette.ink,
       shadowOpacity: 0.18,
       shadowRadius: 12,
       shadowOffset: { width: 0, height: 4 },
     },
-    feedbackFailed: { backgroundColor: palette.dangerBg },
+    messageFailed: { backgroundColor: palette.dangerBg },
+    messageRow: { minHeight: ownerHit.min, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
     feedbackText: { flex: 1, fontFamily: fontFamilies.interMedium, fontSize: 14, lineHeight: 19, color: palette.ink },
     dismiss: { fontFamily: fontFamilies.interSemiBold, fontSize: 13, color: palette.ink },
   });

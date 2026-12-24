@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import {
+  cancelBookingByGymRpc,
   cancelBookingRpc,
   checkInBookingRpc,
   getTodayStaffBookings,
@@ -8,6 +9,7 @@ import {
   listCoaches,
   markNoShowRpc,
   undoCheckInRpc,
+  undoNoShowRpc,
 } from '@/api/bookings';
 import { listAuthorizedStaffLocations } from '@/api/locations';
 import { pauseMembership } from '@/api/membership';
@@ -690,6 +692,10 @@ export async function liveUndo(bookingId: string): Promise<void> {
   await undoCheckInRpc(bookingId);
 }
 
+export async function liveUndoNoShow(bookingId: string): Promise<void> {
+  await undoNoShowRpc(bookingId);
+}
+
 export async function liveNoShow(bookingId: string): Promise<void> {
   await markNoShowRpc(bookingId);
 }
@@ -707,11 +713,13 @@ export async function liveLeadOutcome(
 }
 
 /**
- * Cancels with the staff override. The database returns the credit itself when
- * the cancellation policy allows, and reports whether it did.
+ * Cancels for staff. The database returns the credit when the gym is cancelling,
+ * or when a member asked before the cut-off, and reports whether it did.
  */
-export async function liveCancelSpot(bookingId: string): Promise<{ creditRestored: boolean | null; alreadyCancelled: boolean }> {
-  const result = await cancelBookingRpc(bookingId, 'Cancelled from the floor', true);
+export async function liveCancelSpot(bookingId: string, byGym: boolean): Promise<{ creditRestored: boolean | null; alreadyCancelled: boolean }> {
+  const result = byGym
+    ? await cancelBookingByGymRpc(bookingId)
+    : await cancelBookingRpc(bookingId, 'Member asked staff to cancel', true);
   if (!('ok' in result)) {
     if (result.code === 'ALREADY_CANCELLED') return { creditRestored: null, alreadyCancelled: true };
     throw new Error(result.code);

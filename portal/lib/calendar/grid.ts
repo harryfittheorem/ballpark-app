@@ -29,6 +29,8 @@ export interface GridEvent {
   conversationHref: string | null;
   contactHref: string | null;
   leadAppointmentId: string | null;
+  /** True for any lead booking, including ones with no appointment record. */
+  isLead?: boolean;
   bookingId: string | null;
   coachId?: string | null;
   actualCoachId?: string | null;
@@ -112,15 +114,23 @@ export function calendarHue(id: string): number {
   return CALENDAR_HUES[(hash >>> 0) % CALENDAR_HUES.length];
 }
 
-export function statusLabel(status: string): string {
+/** A completed lead appointment is a sales outcome (“Showed”); a member booking was checked in. */
+export function statusLabel(status: string, lead: boolean): string {
   switch (status.toLowerCase()) {
     case 'no_show': return 'No-show';
     case 'confirmed': return 'Confirmed';
     case 'pending': return 'Pending';
     case 'cancelled': return 'Cancelled';
-    case 'completed': return 'Showed';
+    case 'completed': return lead ? 'Showed' : 'Checked in';
     default: return status.replaceAll('_', ' ');
   }
+}
+
+/** A member’s no-show can be undone until the session’s day ends at the gym. The database decides. */
+export function canUndoNoShow(event: Pick<GridEvent, 'status' | 'startsAt' | 'bookingId' | 'leadAppointmentId' | 'isLead'>, nowMs: number, timeZone?: string): boolean {
+  if (event.status !== 'no_show' || !event.bookingId || event.leadAppointmentId || event.isLead) return false;
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  return day.format(nowMs) <= day.format(new Date(event.startsAt));
 }
 
 export function isCancelled(status: string): boolean {
@@ -283,6 +293,7 @@ export function bookingToEvent(booking: BookingSource): GridEvent {
     conversationHref: booking.conversationHref ?? null,
     contactHref: booking.contactHref ?? null,
     leadAppointmentId: booking.leadAppointmentId ?? null,
+    isLead: lead,
     bookingId: booking.id,
     coachId: booking.coachId ?? null,
     actualCoachId: booking.actualCoachId ?? null,
@@ -316,6 +327,7 @@ export function appointmentToEvent(appointment: AppointmentSource, roleBase: str
     conversationHref: contact.conversationHref,
     contactHref: contact.contactHref,
     leadAppointmentId: appointment.id,
+    isLead: true,
     bookingId: null,
   };
 }

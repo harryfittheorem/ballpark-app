@@ -3,11 +3,13 @@ const fs = require('node:fs'), path = require('node:path'), ts = require('typesc
 const sandbox = require('node:module').createRequire(path.resolve(__dirname, '../../artifacts/mockup-sandbox/package.json'));
 const React = sandbox('react'), {act, create} = sandbox('react-test-renderer');
 const attended = [];
+const restored = [];
 const checkIn = {
   fetchCheckInInstructors: async () => [{id:'coach', first_name:'Casey', last_name:'Lee'}],
   checkInBookingAction: async (...args) => { attended.push(args); return {ok:true}; },
   markNoShowAction: async () => ({ok:true}),
   undoCheckInAction: async () => ({ok:true}),
+  undoNoShowAction: async (...args) => { restored.push(args); return {ok:true}; },
 };
 function load(module, file) {
   const original = module.require.bind(module);
@@ -36,12 +38,12 @@ test('switching appointment identity or refreshed status resets detail actions',
   const render = value => React.createElement(AppointmentPanel,{...base,mode:'detail',event:value,calendars:[]});
   const actions = () => tree.root.findAllByType('button').map(node=>node.children.join(' '));
   await act(async()=>{tree=create(render(event));});
-  assert.equal(actions().includes('Showed'),false);
+  assert.equal(actions().includes('Check In'),false);
   await act(async()=>tree.update(render({...event,id:'second',title:'Second',status:'confirmed'})));
-  assert.equal(actions().includes('Showed'),true);
+  assert.equal(actions().includes('Check In'),true);
   assert.equal(actions().includes('Cancel'),true);
   await act(async()=>tree.update(render({...event,id:'second',title:'Second',status:'no_show'})));
-  assert.equal(actions().includes('Showed'),false);
+  assert.equal(actions().includes('Check In'),false);
   await act(async()=>tree.unmount());
 });
 test('lead creation discloses automatic assignment without a misleading staff selector', async () => {
@@ -67,29 +69,64 @@ const detail = async event => {
   const button = label => tree.root.findAllByType('button').find(node=>node.children.join('')===label);
   return {tree, button, text:()=>JSON.stringify(tree.toJSON())};
 };
-test('Showed waits for the 24 hour check-in window', async () => {
+test('Check In waits for the 24 hour check-in window', async () => {
   const far = await detail(member(48));
-  assert.equal(far.button('Showed'), undefined);
+  assert.equal(far.button('Check In'), undefined);
   assert.ok(far.button('No-show'));
   assert.match(far.text(), /Check-in opens/);
   const near = await detail(member(23));
-  assert.ok(near.button('Showed'));
+  assert.ok(near.button('Check In'));
   await act(async()=>{far.tree.unmount(); near.tree.unmount();});
 });
-test('a lead records Showed and No-show only from the start time', async () => {
+test('a lead records Check In and No-show only from the start time', async () => {
   const lead = await detail(member(2, {leadAppointmentId:'lead', bookingId:null, coachId:null}));
-  assert.equal(lead.button('Showed'), undefined);
+  assert.equal(lead.button('Check In'), undefined);
   assert.equal(lead.button('No-show'), undefined);
   assert.ok(lead.button('Cancel'));
   await act(async()=>lead.tree.unmount());
 });
 test('an unassigned youth lesson asks who taught it, then removes the outcome buttons', async () => {
   const panel = await detail(member(1, {coachId:null}));
-  assert.equal(panel.button('Showed').props.disabled, true);
+  assert.equal(panel.button('Check In').props.disabled, true);
   const select = panel.tree.root.findByProps({'aria-label':'Who taught this lesson?'});
   await act(async()=>select.props.onChange({target:{value:'coach'}}));
-  await act(async()=>panel.button('Showed').props.onClick());
+  await act(async()=>panel.button('Check In').props.onClick());
   assert.deepEqual(attended.at(-1), ['booking', 'coach']);
-  for (const label of ['Showed', 'No-show', 'Cancel']) assert.equal(panel.button(label), undefined);
+  for (const label of ['Check In', 'No-show', 'Cancel']) assert.equal(panel.button(label), undefined);
   await act(async()=>panel.tree.unmount());
+});
+test('a completed member booking reads Checked in while a lead keeps Showed', async () => {
+  const booked = await detail(member(-1, {status:'completed'}));
+  assert.match(booked.text(), /Checked in/);
+  for (const extra of [{leadAppointmentId:'lead', bookingId:null}, {isLead:true}]) {
+    const lead = await detail(member(-1, {status:'completed', ...extra}));
+    assert.match(lead.text(), /Showed/);
+    assert.doesNotMatch(lead.text(), /Checked in/);
+    await act(async()=>lead.tree.unmount());
+  }
+  await act(async()=>booked.tree.unmount());
+});
+test('a member no-show can be undone the same day, and a lead or an old one cannot', async () => {
+  const panel = await detail(member(1, {status:'no_show'}));
+  await act(async()=>panel.button('Undo no-show').props.onClick());
+  assert.deepEqual(restored.at(-1), ['booking']);
+  assert.ok(panel.button('Check In'));
+  const lead = await detail(member(1, {status:'no_show', leadAppointmentId:'lead'}));
+  assert.equal(lead.button('Undo no-show'), undefined);
+  const old = await detail(member(-72, {status:'no_show'}));
+  assert.equal(old.button('Undo no-show'), undefined);
+  await act(async()=>{panel.tree.unmount(); lead.tree.unmount(); old.tree.unmount();});
+});
+test('cancelling a member booking asks who cancelled, and the gym choice is sent', async () => {
+  const sent = [];
+  const realFetch = global.fetch;
+  global.fetch = async (url, init) => { sent.push([url, JSON.parse(init.body)]); return { ok: true, json: async () => ({ ok: true, credit_restored: true }) }; };
+  try {
+    const panel = await detail(member(1));
+    await act(async()=>panel.button('Cancel').props.onClick());
+    assert.equal(sent.length, 0);
+    await act(async()=>panel.button('Gym cancelled').props.onClick());
+    assert.deepEqual(sent, [['/api/bookings/cancel', { booking_id: 'booking', cancelled_by: 'gym' }]]);
+    await act(async()=>panel.tree.unmount());
+  } finally { global.fetch = realFetch; }
 });

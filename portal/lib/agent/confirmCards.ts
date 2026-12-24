@@ -393,7 +393,8 @@ export const CONFIRMABLE: Record<string, Builder> = {
     if (configError || planError) throw new Error('confirmation lookup failed: booking policy');
     const hours = Number((config as Row | null)?.booking_cancel_window_hours ?? 24), fee = Number((config as Row | null)?.booking_cancel_fee_cents ?? 0);
     const start = Date.parse(String(booking.scheduled_start));
-    const late = !(start > Date.now() && start - Date.now() >= hours * 3_600_000);
+    // The cut-off and fee are for members; a gym cancellation returns the credit.
+    const late = a.cancelledBy !== 'gym' && !(start > Date.now() && start - Date.now() >= hours * 3_600_000);
     const booked = Date.parse(String(booking.created_at));
     const lost = ((plans ?? []) as Row[]).some(plan => mayHavePaid(plan, booked) && (late || !creditReturns(plan, booked)));
     const feeApplies = late && fee > 0;

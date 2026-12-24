@@ -5,7 +5,7 @@ import { CheckCircle2, RotateCcw, Search, X } from 'lucide-react';
 import { AppointmentPanel, type BookableCalendar } from './AppointmentPanel';
 import { applyAppointmentOutcome } from './outcome';
 import {
-  displayStaff, inUpcomingList, isWithinCheckInUndoWindow, statusLabel, statusMatches,
+  canUndoNoShow, displayStaff, inUpcomingList, isWithinCheckInUndoWindow, statusLabel, statusMatches,
   type GridEvent, type StaffChoice, type UpcomingList,
 } from '@/lib/calendar/grid';
 import type { CalendarSnapshot } from '@/lib/crm/calendar-types';
@@ -18,11 +18,12 @@ const LISTS: { id: UpcomingList; label: string }[] = [
 ];
 
 export function UpcomingPanel({
-  locationId, list, status, events, calendars, staff, snapshot, onList, onSaved, onSnapshot,
+  locationId, list, status, timeZone, events, calendars, staff, snapshot, onList, onSaved, onSnapshot,
 }: {
   locationId: string;
   list: UpcomingList;
   status: string;
+  timeZone?: string;
   events: GridEvent[];
   calendars: BookableCalendar[];
   staff: StaffChoice[];
@@ -68,7 +69,7 @@ export function UpcomingPanel({
     })
     .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
 
-  async function outcome(event: GridEvent, next: 'completed' | 'no_show' | 'undo') {
+  async function outcome(event: GridEvent, next: 'completed' | 'no_show' | 'undo' | 'undo_no_show') {
     setBusy(event.id);
     setError('');
     setNotice('');
@@ -86,6 +87,8 @@ export function UpcomingPanel({
           ? `${event.title} checked in.`
           : next === 'undo'
             ? `Check-in undone for ${event.title}.`
+            : next === 'undo_no_show'
+              ? `No-show undone for ${event.title}.`
             : `${event.title} marked no-show.`,
       );
       onSaved();
@@ -150,9 +153,9 @@ export function UpcomingPanel({
                       {isCheckedIn ? (
                         <span className="cal-checked-badge">
                           <CheckCircle2 size={13} aria-hidden="true" />
-                          Checked In
+                          {statusLabel(event.status, !!(event.leadAppointmentId || event.isLead))}
                         </span>
-                      ) : statusLabel(event.status)}
+                      ) : statusLabel(event.status, !!(event.leadAppointmentId || event.isLead))}
                     </td>
                     <td>
                       <div className="cal-row-actions">
@@ -190,6 +193,17 @@ export function UpcomingPanel({
                               No-Show
                             </button>
                           </>
+                        )}
+                        {canUndoNoShow(event, nowMs, timeZone) && (
+                          <button
+                            type="button"
+                            className="ui-btn ui-btn--ghost ui-btn--sm"
+                            disabled={busy === event.id}
+                            onClick={() => void outcome(event, 'undo_no_show')}
+                          >
+                            <RotateCcw size={13} aria-hidden="true" />
+                            Undo no-show
+                          </button>
                         )}
                         {canUndo && (
                           <button

@@ -6,7 +6,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 
 import type { OwnerTodayStackParamList } from '@/navigation/types';
 import { creditDetail, formatClock } from '@/owner/format';
-import { activeRoster, awaitingStart, isUndoAvailable } from '@/owner/logic';
+import { activeRoster, awaitingStart, isNoShowUndoAvailable, isUndoAvailable } from '@/owner/logic';
 import { useOwner } from '@/owner/workspace';
 import type { RosterPerson } from '@/owner/types';
 import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
@@ -14,7 +14,8 @@ import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
 import { useAttendanceActions, useTodayRefresh } from './attendanceActions';
-import { Avatar, BackHeader, Notice, OwnerPage, Pill, Sheet, useOwnerFrame } from './chrome';
+import { BookContactSearchSheet } from './BookContactSearchSheet';
+import { Avatar, BackHeader, OwnerPage, Pill, Sheet, useOwnerFrame } from './chrome';
 
 export default function AttendanceScreen() {
   const ownerBright = useOwnerPalette();
@@ -71,7 +72,6 @@ export default function AttendanceScreen() {
           contentContainerStyle={styles.scroll}
           refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={ownerBright.gold} />}
         >
-          <Notice text={owner.notice} onDismiss={owner.clearNotice} />
           <Text style={styles.title}>{session?.title ?? 'Session'}</Text>
           <Text style={styles.sub}>
             {session ? `${formatClock(session.startIso, timezone)} · ${session.coachName} · ${activeRoster(session.roster).filter((row) => row.status === 'here').length} of ${activeRoster(session.roster).length} checked in` : 'This session is not on today’s board.'}
@@ -97,6 +97,9 @@ export default function AttendanceScreen() {
                 </Pressable>
                 {undo ? (
                   <Pill testID={`undo-${row.memberId}`} label="Undo" tone="quiet" loading={owner.savingBookings[row.bookingId] === 'undo'} disabled={rowSaving} onPress={() => attendance.undo(row.bookingId)} />
+                ) : null}
+                {row.status === 'no-show' && !row.leadAppointmentId && isNoShowUndoAvailable(session.startIso, timezone, owner.nowMs()) ? (
+                  <Pill testID={`undo-noshow-${row.memberId}`} label="Undo" tone="quiet" loading={owner.savingBookings[row.bookingId] === 'undo_noshow'} disabled={rowSaving} onPress={() => attendance.undoNoShow(row.bookingId)} />
                 ) : null}
                 {here ? (
                   <Text style={styles.here}>✓ Here</Text>
@@ -192,21 +195,19 @@ export default function AttendanceScreen() {
         ))}
       </Sheet>
 
-      <Sheet testID="book-sheet" visible={bookOpen} title="Add to this session" onClose={() => setBookOpen(false)}>
-        {owner.state.members.filter((member) => !session?.roster.some((row) => row.memberId === member.id && row.status !== 'cancelled')).map((member) => (
-          <Pressable
-            key={member.id}
-            testID={`book-${member.id}`}
-            style={styles.moveRow}
-            onPress={() => {
-              if (session) owner.bookMember(session.id, member.id);
-              setBookOpen(false);
-            }}
-          >
-            <Text style={styles.name}>{member.name}</Text>
-          </Pressable>
-        ))}
-      </Sheet>
+      <BookContactSearchSheet
+        testID="book-sheet"
+        title="Add to this session"
+        visible={bookOpen}
+        locationId={session?.locationId}
+        // By athlete: live roster rows carry the family id, which siblings share.
+        excludeKidIds={session ? activeRoster(session.roster).map((row) => row.kidId) : []}
+        onClose={() => setBookOpen(false)}
+        onSelect={(member) => {
+          if (session) owner.bookMember(session.id, member.id, member);
+          setBookOpen(false);
+        }}
+      />
     </OwnerPage>
   );
 }

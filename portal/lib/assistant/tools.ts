@@ -353,11 +353,15 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'propose_cancel_booking',
     title: 'Propose: cancel a booking',
-    description: 'Prepare a booking cancellation (staff override). Nothing is cancelled until the person confirms it. Needs a booking id from get_schedule.',
+    description: 'Prepare a booking cancellation (staff override). Nothing is cancelled until the person confirms it. Needs a booking id from get_schedule. Set cancelledBy to "gym" when the business is cancelling (coach sick, weather, facility closed), which returns the session credit; "member" when the family asked, which follows the cancellation cut-off. Ask if it is not clear.',
     kind: 'action',
-    inputSchema: obj({ bookingId: { type: 'string' }, reason: { type: 'string' } }, ['bookingId']),
+    inputSchema: obj({ bookingId: { type: 'string' }, cancelledBy: { type: 'string', enum: ['gym', 'member'] }, reason: { type: 'string' } }, ['bookingId']),
     allowed: roles('owner', 'admin'),
-    run: async (ctx, args) => proposeAction(ctx, { type: 'cancel_booking', bookingId: id(args, 'bookingId'), reason: str(args, 'reason', { max: 300 }) }),
+    run: async (ctx, args) => {
+      const cancelledBy = args.cancelledBy === undefined || args.cancelledBy === null ? 'member' : args.cancelledBy;
+      if (cancelledBy !== 'gym' && cancelledBy !== 'member') throw new ToolInputError('cancelledBy must be gym or member.');
+      return proposeAction(ctx, { type: 'cancel_booking', bookingId: id(args, 'bookingId'), reason: str(args, 'reason', { max: 300 }), cancelledBy });
+    },
   },
   {
     name: 'propose_member_email',

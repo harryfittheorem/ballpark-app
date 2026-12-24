@@ -353,14 +353,23 @@ async function liveSnapshot(ctx: CRMContext, loc: string, request: Request, writ
         .eq('booking_id', bookingId)
         .maybeSingle();
       if (apptErr) throw new Error(apptErr.message || 'Appointment lookup failed.');
-      const patch: Record<string, unknown> = { status: nextStatus };
-      if (!bookingRow.kid_id) patch.is_guest = true;
-      const { error: updateErr } = await service
-        .from('bookings')
-        .update(patch)
-        .eq('id', bookingId)
-        .eq('tenant_id', tenantId);
-      if (updateErr) throw new Error(updateErr.message || 'Appointment status update failed.');
+      if (command.kind === 'cancel_booking' && bookingRow.kid_id && !apptRow) {
+        // A member's booking holds a session credit, so it goes through the cancellation rules.
+        const byGym = command.cancelled_by === 'gym';
+        const { data: cancelled, error: cancelErr } = await ctx.client.rpc(byGym ? 'cancel_booking_by_gym' : 'cancel_booking',
+          { p_booking_id: bookingId, ...(byGym ? {} : { p_override: true }) });
+        const outcome = cancelled as { ok?: boolean; message?: string } | null;
+        if (cancelErr || !outcome?.ok) throw new Error(cancelErr?.message || outcome?.message || 'Cancellation was not confirmed.');
+      } else {
+        const patch: Record<string, unknown> = { status: nextStatus };
+        if (!bookingRow.kid_id) patch.is_guest = true;
+        const { error: updateErr } = await service
+          .from('bookings')
+          .update(patch)
+          .eq('id', bookingId)
+          .eq('tenant_id', tenantId);
+        if (updateErr) throw new Error(updateErr.message || 'Appointment status update failed.');
+      }
       const threadId = (apptRow?.thread_id as string | null) ?? (bookingRow.crm_prospect_id as string | null) ?? null;
       if (threadId) {
         const { data: threadRow } = await service

@@ -255,7 +255,7 @@ export function CalendarHub({
               <option value="all">All statuses</option>
               <option value="confirmed">Confirmed</option>
               <option value="pending">Pending</option>
-              <option value="showed">Showed</option>
+              <option value="showed">Checked in / Showed</option>
               <option value="cancelled">Cancelled</option>
               <option value="no_show">No-show</option>
             </HubSelect>
@@ -308,6 +308,7 @@ export function CalendarHub({
           staff={staff}
           snapshot={snapshot}
           status={params.get('status') || 'all'}
+          timeZone={timeZone}
           onList={next => update({ view: 'upcoming', list: next })}
           onSaved={() => setRevision(value => value + 1)}
           onSnapshot={setSnapshot}

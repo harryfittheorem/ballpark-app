@@ -358,12 +358,12 @@ test('live data: cancelled bookings leave no session, and Cancel session saves b
     tables: { bookings: [booking, ghost] },
     rpc: (name) => {
       if (name === 'get_staff_checkin_roster') return { body: [] };
-      if (name !== 'cancel_booking') return null;
+      if (name !== 'cancel_booking_by_gym') return null;
       booking.status = 'cancelled';
-      return { body: { ok: true, credit_restored: false } };
+      return { body: { ok: true, credit_restored: true } };
     },
   });
-  await page.route('**/rest/v1/rpc/cancel_booking', async (route) => { await held; await route.fallback(); });
+  await page.route('**/rest/v1/rpc/cancel_booking_by_gym', async (route) => { await held; await route.fallback(); });
 
   await page.goto('/');
   await expect(page.locator('[data-testid^="session-manage-"]')).toHaveCount(1);
@@ -379,7 +379,7 @@ test('live data: cancelled bookings leave no session, and Cancel session saves b
   release();
 
   await expect(page.getByTestId('session-gone')).toContainText('Session cancelled.');
-  await expect(page.getByTestId('attendance-feedback')).toContainText('No session credit was returned.');
+  await expect(page.getByTestId('attendance-feedback')).toContainText('The session credit was returned.');
   if (process.env.BOOK_SESSION_SHOTS_DIR) await page.screenshot({ path: `${process.env.BOOK_SESSION_SHOTS_DIR}/manage-cancelled.png` });
   await page.getByTestId('session-back').click();
   await expect(page.locator('[data-testid^="session-manage-"]')).toHaveCount(0);

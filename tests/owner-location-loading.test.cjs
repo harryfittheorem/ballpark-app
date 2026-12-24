@@ -109,10 +109,10 @@ test('Book Session shows a skeleton, an error or the empty message by load state
     './chrome': { Avatar: () => null, Sheet: host('Sheet') },
   });
   let retried = 0;
-  const render = async (memberLoad, members) => {
+  const render = async (memberLoad, members, props) => {
     owner = { preview: false, memberLoad, retryMembers: () => { retried += 1; }, state: { locationId: B, members } };
     let tree;
-    await act(async () => { tree = create(React.createElement(BookContactSearchSheet, { visible: true, onClose() {}, onSelect() {} })); });
+    await act(async () => { tree = create(React.createElement(BookContactSearchSheet, { visible: true, onClose() {}, onSelect() {}, ...props })); });
     return tree;
   };
   const has = (tree, testID) => tree.root.findAll((node) => typeof node.type === 'string' && node.props.testID === testID).length === 1;
@@ -130,4 +130,10 @@ test('Book Session shows a skeleton, an error or the empty message by load state
   assert.ok(has(tree, 'book-pick-empty'));
   tree = await render('ready', [member(B, 'Bo')]);
   assert.ok(has(tree, 'book-pick-Bo'));
+
+  // Who's Here leaves out the booked athlete but keeps a sibling on the same family.
+  const siblings = [member(B, 'Bo'), member(B, 'Sib')].map((row) => ({ ...row, familyId: 'family' }));
+  tree = await render('ready', siblings, { excludeKidIds: ['Bo'] });
+  assert.ok(!has(tree, 'book-pick-Bo'));
+  assert.ok(has(tree, 'book-pick-Sib'));
 });

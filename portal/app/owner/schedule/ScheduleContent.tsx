@@ -325,11 +325,14 @@ export function ScheduleContent({
     setErrorMsg(null);
   }, []);
 
-  const cancelBookingOverride = useCallback(async (bookingId: string) => {
+  const cancelBookingOverride = useCallback(async (bookingId: string, cancelledBy: 'gym' | 'member') => {
     const booking = bookings.find(b => b.id === bookingId);
+    const credit = cancelledBy === 'gym'
+      ? 'The gym is cancelling, so a used session credit is returned.'
+      : 'The member asked, so a used session credit is returned only before the cancellation cut-off.';
     if (!confirm(booking?.seriesId
-      ? 'Cancel only this occurrence? Other bookings in the series will not change. This uses the existing staff cancellation override.'
-      : 'Cancel this booking immediately? This bypasses the cancellation policy.')) return;
+      ? `Cancel only this occurrence? Other bookings in the series will not change. ${credit}`
+      : `Cancel this booking? ${credit}`)) return;
     setPopover(null);
     setCancelling(bookingId);
     setErrorMsg(null);
@@ -337,15 +340,15 @@ export function ScheduleContent({
       const res = await fetch('/api/bookings/cancel', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ booking_id: bookingId, reason: 'Staff override' }),
+        body: JSON.stringify({ booking_id: bookingId, cancelled_by: cancelledBy }),
       });
-      const resData = await res.json() as { ok?: boolean; error?: string };
+      const resData = await res.json() as { ok?: boolean; error?: string; credit_restored?: boolean };
       if (!res.ok || !resData.ok) {
         setErrorMsg(resData.error ?? `Cancel failed (${res.status})`);
         return;
       }
       setBookings(prev => prev.map(b => b.id === bookingId ? { ...b, status: 'cancelled' } : b));
-      setToast('Booking cancelled.');
+      setToast(resData.credit_restored ? 'Booking cancelled. 1 session credit returned.' : 'Booking cancelled. No session credit returned.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -744,12 +747,22 @@ export function ScheduleContent({
             <button
               type="button"
               disabled={cancelling === popover.bookingId}
-              onClick={() => void cancelBookingOverride(popover.bookingId)}
+              onClick={() => void cancelBookingOverride(popover.bookingId, 'gym')}
               onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = `${withAlpha(brand.danger, '18')}`; }}
               onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = 'transparent'; }}
               style={{ display: 'block', width: '100%', textAlign: 'left', padding: '7px 10px', border: 'none', borderRadius: 5, cursor: cancelling === popover.bookingId ? 'not-allowed' : 'pointer', fontSize: 12, fontWeight: 700, background: 'transparent', color: brand.danger, opacity: cancelling === popover.bookingId ? 0.6 : 1 }}
             >
-              {cancelling === popover.bookingId ? 'Cancelling…' : 'Cancel (Staff Override)'}
+              {cancelling === popover.bookingId ? 'Cancelling…' : 'Cancel: gym cancelled'}
+            </button>
+            <button
+              type="button"
+              disabled={cancelling === popover.bookingId}
+              onClick={() => void cancelBookingOverride(popover.bookingId, 'member')}
+              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = `${withAlpha(brand.danger, '18')}`; }}
+              onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = 'transparent'; }}
+              style={{ display: 'block', width: '100%', textAlign: 'left', padding: '7px 10px', border: 'none', borderRadius: 5, cursor: cancelling === popover.bookingId ? 'not-allowed' : 'pointer', fontSize: 12, fontWeight: 700, background: 'transparent', color: brand.danger, opacity: cancelling === popover.bookingId ? 0.6 : 1 }}
+            >
+              {cancelling === popover.bookingId ? 'Cancelling…' : 'Cancel: member asked'}
             </button>
           </div>
         </div>
