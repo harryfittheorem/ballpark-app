@@ -72,3 +72,4 @@
 - [Staff attendance and Manage Session](staff-attendance-rules.md) — expected behavior of check-in/no-show/cancel/assign; parent self check-in hidden on purpose.
 - [Server-streamed promises](server-streamed-promises.md) — wrap promise props in Promise.resolve before .then().catch(), or the page crashes.
 - [POS checkout completion](pos-checkout-completion.md) — one server completion path for every tender; stable sale key on retry; card links need the reconcile job, not just the webhook.
+- [Staff role source of truth](staff-role-source.md) — roles only from app_metadata; copy the installed hook, never an old migration.

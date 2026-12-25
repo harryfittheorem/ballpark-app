@@ -1,6 +1,6 @@
 # Database fix plan (24 December 2026)
 
-Nothing in this plan has been applied to the live database. Findings come from read-only checks.
+**25 December: step 0 (staff roles) is applied to the live database and verified. Steps 1 and 2 are not applied.**
 
 ## 0. Urgent: staff roles can be self-assigned
 
@@ -11,20 +11,16 @@ Nothing in this plan has been applied to the live database. Findings come from r
 
 So anyone with the app's public key could likely create an owner, admin or coach account. This was not exploited or tested.
 
-**Prepared (24 December, not applied, deployed or pushed)**
+**Applied 25 December** (published portal, both membership functions, 29 approved roles, `staff_roles.sql`). Live checks passed for self-signups, invited owner, admin and coach, parent signup and existing test sign-ins. Undo copies are in `.local/security-fix-backup-20261225`.
+
+**What changed**
 - Portal invite, add-coach, HQ role change and setup scripts also write the role to `app_metadata`, which only the server can write.
 - `pause-membership` and `resume-membership` no longer read a role from `user_metadata`.
 - Database change: `supabase/security-fix/staff_roles.sql`. Undo: `staff_roles_undo.sql` (the functions as installed today). Both are outside `supabase/migrations`, so automatic updates cannot run them.
 - Reviewed-list tool: `scripts/staff-role-backfill.mjs`.
 - Test on a throwaway database: `node --test tests/staff-role-security.test.cjs`. It does not cover real sign-in or invite emails.
 
-**Rollout, in this order (each step needs your approval)**
-1. Publish the portal and deploy the two membership functions. Current access rules keep working.
-2. `node scripts/staff-role-backfill.mjs list`, mark each account yes or no, then `apply` (dry run) and `apply --confirm`. Add `--deactivate-rejected-coaches` to switch off coaches marked no; otherwise their coach profile still grants access.
-3. Confirm a backup exists. Run `staff_roles.sql`. It refuses to run until a reviewed owner exists, but cannot tell whether every account was reviewed: an owner or admin left unmarked loses access.
-4. Check that one owner, admin, coach and parent can sign in, and invite one test coach. Sessions already issued keep their old role until the token refreshes.
-
-Do not invite or add staff between steps 2 and 3 with an unpublished portal or an old script.
+**Still to do:** the fix is not a file in `supabase/migrations`, so a new environment built only from migrations would have the hole. Add it there, without the backfill guard, before creating one.
 
 **Afterwards:** the Training team list and HQ team list still read editable metadata for display. They grant no access, but should be switched to `app_metadata`.
 
