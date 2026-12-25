@@ -114,7 +114,7 @@ import {
   normalizeAdvanceWindow,
   validateWaitStep,
 } from "@/lib/crm/wait-window";
-import { formatAppointmentWaitSummary } from "@/lib/crm/appointment-wait";
+import { APPOINTMENT_WAIT_PRESETS, formatAppointmentWaitSummary } from "@/lib/crm/appointment-wait";
 import { splitReplyKeywords } from "@/lib/crm/reply-match";
 import { withCanvasPoint } from "@/lib/crm/workflow-layout";
 import {
@@ -416,7 +416,7 @@ const ACTION_CATEGORIES: ActionCategory[] = [
 ];
 
 const kinds: { type: WorkflowStep["type"]; label: string; subtitle: string; category: ActionCategory }[] = [
-  { type: "wait", label: "Wait", subtitle: "Pause this workflow run for a set duration.", category: "Workflow & Flow" },
+  { type: "wait", label: "Wait", subtitle: "Pause for a set duration, or wait until before the appointment.", category: "Workflow & Flow" },
   { type: "branch", label: "Condition", subtitle: "Route contacts down yes, no, or unknown paths.", category: "Workflow & Flow" },
   { type: "reply_or_timeout", label: "Reply or timeout", subtitle: "Wait for a reply or branch when time expires.", category: "Workflow & Flow" },
   { type: "task", label: "Staff task", subtitle: "Create an internal follow-up task for staff.", category: "Contact" },
@@ -4613,22 +4613,60 @@ export default function CRMWorkflowExperience(p: Props) {
                               ...draftStep,
                               wait_mode: appointment ? "appointment" : "duration",
                               appointment_offset: draftStep.appointment_offset ?? 1,
-                              appointment_offset_unit: draftStep.appointment_offset_unit || "hours",
-                              appointment_offset_when: draftStep.appointment_offset_when || "before",
+                              appointment_offset_unit: draftStep.appointment_offset_unit || "days",
+                              appointment_offset_when: "before",
                               appointment_if_passed: draftStep.appointment_if_passed || "proceed",
                               minutes: draftStep.minutes && draftStep.minutes > 0 ? draftStep.minutes : 60,
+                              label: appointment
+                                ? (draftStep.label && draftStep.label !== "Wait" ? draftStep.label : "Wait until before appointment")
+                                : (draftStep.label === "Wait until before appointment" ? "Wait" : draftStep.label),
                             });
                             setDrawerError("");
                           }}
                         >
                           <option value="duration">A fixed delay</option>
-                          <option value="appointment">Event / Appointment Time</option>
+                          <option value="appointment">Wait until before appointment</option>
                         </select>
                       </label>
                     )}
 
                     {draftStep.type === "wait" && draftStep.wait_mode === "appointment" && (
                       <div style={{ display: "grid", gap: 10 }}>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                          {APPOINTMENT_WAIT_PRESETS.map(preset => {
+                            const selected =
+                              (draftStep.appointment_offset ?? 1) === preset.offset &&
+                              (draftStep.appointment_offset_unit || "days") === preset.unit &&
+                              (draftStep.appointment_offset_when || "before") === "before";
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                className={selected ? "cg-button primary" : "cg-button"}
+                                aria-pressed={selected}
+                                disabled={p.readOnly || p.busy}
+                                onClick={() => {
+                                  setDraftStep({
+                                    ...draftStep,
+                                    wait_mode: "appointment",
+                                    appointment_offset: preset.offset,
+                                    appointment_offset_unit: preset.unit,
+                                    appointment_offset_when: "before",
+                                    appointment_if_passed: draftStep.appointment_if_passed || "proceed",
+                                  });
+                                  setDrawerError("");
+                                }}
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p style={{ margin: 0, fontSize: 12, color: "var(--cg-muted)" }}>
+                          Wait until this offset before the appointment start, using the appointment calendar time zone
+                          {p.state.location.timezone ? ` (${p.state.location.timezone})` : ""}.
+                          If that time has already passed, the next action runs immediately.
+                        </p>
                         <div className="cg-wait-row">
                           <label style={{ flex: 1 }}>
                             Offset
@@ -4647,7 +4685,7 @@ export default function CRMWorkflowExperience(p: Props) {
                           </label>
                           <select
                             aria-label="Appointment offset unit"
-                            value={draftStep.appointment_offset_unit || "hours"}
+                            value={draftStep.appointment_offset_unit || "days"}
                             disabled={p.readOnly || p.busy}
                             onChange={e => setDraftStep({
                               ...draftStep,

@@ -72,6 +72,7 @@ test("appointment wait is an offset from the start and skips or proceeds when th
     when: "after",
     ifPassed: "proceed",
     now: new Date("2026-12-22T16:00:00.000Z"),
+    timezone: "UTC",
   });
   assert.equal(proceed.action, "proceed");
   assert.equal(wait.validateAppointmentWait({
@@ -81,6 +82,62 @@ test("appointment wait is an offset from the start and skips or proceeds when th
     appointment_offset_when: "before",
     appointment_if_passed: "proceed",
   }), null);
+});
+
+test("appointment wait presets and already-passed offsets continue immediately", () => {
+  assert.deepEqual(wait.APPOINTMENT_WAIT_PRESETS.map(item => item.label), [
+    "1 day before",
+    "6 hours before",
+    "2 hours before",
+  ]);
+  const starts = new Date("2026-12-20T18:00:00.000Z");
+  for (const preset of wait.APPOINTMENT_WAIT_PRESETS) {
+    const future = wait.appointmentWaitTarget({
+      startsAt: starts,
+      offset: preset.offset,
+      unit: preset.unit,
+      when: "before",
+      ifPassed: "proceed",
+      now: new Date("2026-12-18T12:00:00.000Z"),
+      timezone: "America/Chicago",
+    });
+    assert.equal(future.action, "wait");
+    const passed = wait.appointmentWaitTarget({
+      startsAt: starts,
+      offset: preset.offset,
+      unit: preset.unit,
+      when: "before",
+      ifPassed: "proceed",
+      now: new Date("2026-12-20T17:30:00.000Z"),
+      timezone: "America/Chicago",
+    });
+    assert.equal(passed.action, "proceed");
+  }
+});
+
+test("one day before keeps the appointment local clock time across DST", () => {
+  // 2026-03-08 10:00 America/Chicago is already CDT. One calendar day earlier is
+  // 2026-03-07 10:00 CST, which is 23 elapsed hours rather than 24.
+  const starts = new Date("2026-03-08T15:00:00.000Z");
+  const target = wait.appointmentWaitInstant({
+    startsAt: starts,
+    offset: 1,
+    unit: "days",
+    when: "before",
+    timezone: "America/Chicago",
+  });
+  assert.equal(target.toISOString(), "2026-03-07T16:00:00.000Z");
+  const elapsedHours = (starts.getTime() - target.getTime()) / 3_600_000;
+  assert.equal(elapsedHours, 23);
+
+  const sixHours = wait.appointmentWaitInstant({
+    startsAt: starts,
+    offset: 6,
+    unit: "hours",
+    when: "before",
+    timezone: "America/Chicago",
+  });
+  assert.equal(sixHours.toISOString(), "2026-03-08T09:00:00.000Z");
 });
 
 test("condition recipes keep downstream targets and build-your-own can restore the saved branches", () => {
@@ -168,6 +225,11 @@ test("migration files cover trigger fixes and voice schema without applying them
   assert.match(workflow, /crm_messaging_receive/);
   assert.match(workflow, /p_status IS DISTINCT FROM 'received'/);
   assert.match(workflow, /crm_workflow_appointment_wait_plan/);
+  const latestWait = fs.readFileSync(path.resolve(__dirname, "../../supabase/migrations/20270110000000_crm_appointment_wait_before.sql"), "utf8");
+  assert.match(latestWait, /crm_booking_emit_appointment_status_insert_trg/);
+  assert.match(latestWait, /wait_mode/);
+  assert.match(latestWait, /AT TIME ZONE v_tz/);
+  assert.match(latestWait, /Appointment cancelled/);
   assert.match(workflow, /crm_sales_opportunity_emit_stage_changed/);
   assert.match(workflow, /entry_appointment_status/);
   assert.match(voice, /crm_voice_snapshot/);
