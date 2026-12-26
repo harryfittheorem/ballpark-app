@@ -1,3 +1,4 @@
+import '@/app/glass-booking.css';
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import type { Metadata } from "next";

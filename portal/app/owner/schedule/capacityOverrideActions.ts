@@ -1,8 +1,9 @@
 'use server';
 
+import { ownerAction } from '@/lib/owner/scope';
 import { requireSchedulingLocation, schedulingActor } from '@/lib/scheduling';
 
-export async function fetchCapacityOverrides(locationId: string) {
+export const fetchCapacityOverrides = ownerAction({ args: ['location_id'] }, async function fetchCapacityOverrides(locationId: string) {
   const { client, tenantId } = await requireSchedulingLocation(locationId, true);
   const [overrides, history] = await Promise.all([
     client.from('scheduling_capacity_overrides')
@@ -16,7 +17,7 @@ export async function fetchCapacityOverrides(locationId: string) {
   ]);
   if (overrides.error || history.error) throw new Error('Capacity windows could not be loaded.');
   return { overrides: overrides.data ?? [], history: history.data ?? [] };
-}
+});
 
 type SaveInput = {
   locationId: string; category: 'lesson' | 'rental';
@@ -32,7 +33,7 @@ function errorMessage(message: string) {
   return 'The capacity change was not saved.';
 }
 
-export async function saveCapacityOverride(input: SaveInput): Promise<SaveResult> {
+export const saveCapacityOverride = ownerAction({ soft: true }, async function saveCapacityOverride(input: SaveInput): Promise<SaveResult> {
   try {
     const { client } = await requireSchedulingLocation(input.locationId);
     const start = Date.parse(input.start), end = Date.parse(input.end);
@@ -48,9 +49,9 @@ export async function saveCapacityOverride(input: SaveInput): Promise<SaveResult
     });
     return error ? { ok: false, error: errorMessage(error.message) } : { ok: true };
   } catch { return { ok: false, error: 'Not authorized, or the capacity change could not be saved.' }; }
-}
+});
 
-export async function removeCapacityOverride(id: string, reason: string): Promise<SaveResult> {
+export const removeCapacityOverride = ownerAction({ args: ['override_id'], soft: true }, async function removeCapacityOverride(id: string, reason: string): Promise<SaveResult> {
   try {
     const { client } = await schedulingActor();
     if (!reason.trim() || reason.length > 2000) return { ok: false, error: 'Enter a removal reason of up to 2,000 characters.' };
@@ -59,4 +60,4 @@ export async function removeCapacityOverride(id: string, reason: string): Promis
     });
     return error ? { ok: false, error: errorMessage(error.message) } : { ok: true };
   } catch { return { ok: false, error: 'Not authorized, or the override could not be removed.' }; }
-}
+});

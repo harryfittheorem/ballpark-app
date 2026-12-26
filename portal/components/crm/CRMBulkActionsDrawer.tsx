@@ -1,5 +1,6 @@
 "use client";
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -151,11 +152,11 @@ export default function CRMBulkActionsDrawer({
 
   useEffect(() => {
     if (!hasInFlight) return;
-    const timer = setInterval(() => {
+    const timer = visiblePoll(() => {
       if (selectedBatchId) void loadDetail(selectedBatchId);
       else void loadList();
     }, 5000);
-    return () => clearInterval(timer);
+    return () => timer();
   }, [hasInFlight, selectedBatchId, loadDetail, loadList]);
 
   async function controlBatch(batchId: string, action: "pause" | "resume" | "cancel") {

@@ -407,7 +407,7 @@ test("CSV export neutralizes formula injection and QR generator outputs valid SV
 });
 
 test("public embed framing headers and middleware bypass are configured", () => {
-  const nextConfig = fs.readFileSync(path.join(__dirname, "../next.config.ts"), "utf8");
+  const nextConfig = fs.readFileSync(path.join(__dirname, "../next.config.mjs"), "utf8");
   assert.match(nextConfig, /source:\s*['"]\/forms\/:path\*['"]/);
   assert.match(nextConfig, /frame-ancestors \*/);
 

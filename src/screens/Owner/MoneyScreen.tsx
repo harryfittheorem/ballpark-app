@@ -1,78 +1,481 @@
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Banknote, Check, CreditCard, Crown, Link2, Plus, Search, Shirt, Ticket, UserRound, Users } from 'lucide-react-native';
 
+import { SkeletonGrid, SkeletonList } from '@/components/ui/Skeleton';
 import type { OwnerMoneyStackParamList, OwnerTabParamList } from '@/navigation/types';
+import type { CatalogCategory, PayMethod } from '@/owner/types';
 import { money } from '@/owner/format';
-import { locationBook, pipelineTotal, sumWeekCents, weekBooks } from '@/owner/money';
-import { REVIEWS_NOT_CONNECTED } from '@/owner/reviewsCopy';
+import { customerChosen, locationBook, moneyExact, pipelineTotal, quoteCheckout, sumWeekCents, taxPercentLabel, weekBooks } from '@/owner/money';
 import { readOwnerShot } from '@/owner/qa';
+import { POS_EMPTY_CART, POS_NO_CUSTOMER, saleMember, unsellableReason } from '@/owner/posSale';
 import { useOwner } from '@/owner/workspace';
-import { ownerBright, ownerHit } from '@/theme/ownerBright';
+import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
-import { Card, Notice, OwnerPage, Pill, Sheet, TopBar, useOwnerFrame, useScrollClearance } from './chrome';
-import { PrimaryButton, QuietButton, SectionHead, Segmented } from './moneyUi';
+import { ThemeToggle } from '@/theme/ownerTheme';
+
+import { CardFields } from './CardFields';
+import { PosPaymentSheet } from './PosPaymentSheet';
+import { AccountButton, Avatar, Card, Notice, OwnerPage, Pill, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
+import { PrimaryButton, QuietButton, SectionHead, Segmented, SwitchToggle } from './moneyUi';
+import {
+  PosAthletes, PosCartLines, PosReceipt, PosSaleStatus, PosSplit,
+  useChooseCustomer, useEnrollmentHandoff, usePosScreen,
+} from './posUi';
 
 type MoneyView = 'today' | 'week';
 
+const FAMILY_ROWS = 5;
+const CATEGORY_ICON = { membership: Crown, pack: Ticket, retail: Shirt } as const;
+
+function StepTitle({ step, title, styles }: { step: string; title: string; styles: MoneyStyles }) {
+  return (
+    <View style={styles.stepHead}>
+      <Text style={styles.stepBadge}>{step}</Text>
+      <Text style={styles.stepTitle}>{title}</Text>
+    </View>
+  );
+}
+
+function PayTile({ testID, label, icon: Icon, color, disabled, onPress, styles }: {
+  testID: string;
+  label: string;
+  icon: typeof CreditCard;
+  color: string;
+  disabled: boolean;
+  onPress: () => void;
+  styles: MoneyStyles;
+}) {
+  return (
+    <Pressable testID={testID} accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.tile, pressed && styles.pressed]}>
+      <Icon color={color} size={22} strokeWidth={2} />
+      <Text style={styles.tileText}>{label}</Text>
+    </Pressable>
+  );
+}
+
 export default function MoneyScreen() {
+  const ownerBright = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(ownerBright), [ownerBright]);
   const owner = useOwner();
   const frame = useOwnerFrame();
   const clearance = useScrollClearance();
   const navigation = useNavigation<NativeStackNavigationProp<OwnerMoneyStackParamList, 'MoneyHome'>>();
   const shot = readOwnerShot();
   const [view, setView] = useState<MoneyView>(shot === 'weekly' ? 'week' : 'today');
-  const [scope, setScope] = useState<string | 'all'>(shot === 'weekly' ? 'all' : owner.state.locationId);
-  const [locationsOpen, setLocationsOpen] = useState(false);
+  const scope = owner.state.locationId;
+  const [reportsOpen, setReportsOpen] = useState(shot === 'weekly');
+  useFocusEffect(useCallback(() => {
+    if (shot !== 'weekly') setReportsOpen(false);
+  }, [shot]));
   const [boardOpen, setBoardOpen] = useState(false);
+  const [posQuery, setPosQuery] = useState('');
+  const [posCategory, setPosCategory] = useState<'all' | CatalogCategory>('all');
+  const [customerMode, setCustomerMode] = useState<'family' | 'walk-in'>('family');
+  const [familyQuery, setFamilyQuery] = useState('');
+  const [familyPickerOpen, setFamilyPickerOpen] = useState(true);
+  const [promoOpen, setPromoOpen] = useState(false);
+  const [promoCode, setPromoCode] = useState('');
+  const [cardOpen, setCardOpen] = useState(false);
+  // Take Payment shares the card intent, so only open it for a sale started here.
+  const [cardHere, setCardHere] = useState(false);
+  const [pan, setPan] = useState('');
+  const [exp, setExp] = useState('');
+  const [cvc, setCvc] = useState('');
   const [taskOpen, setTaskOpen] = useState(false);
-  const [replyOpen, setReplyOpen] = useState(false);
   const [taskTitle, setTaskTitle] = useState('');
-  const [reply, setReply] = useState('Thanks for coming in — see you at the cages.');
   const desk = owner.state.money;
+  const awaitingData = owner.loading && !owner.preview;
   const todayBook = locationBook(desk.books, owner.state.locationId);
   const weeks = weekBooks(desk.books, scope);
   const weekCents = sumWeekCents(weeks);
   const weekCompare = scope === 'all' && desk.source === 'preview'
     ? 12
     : (weeks.find((book) => book.comparePercent != null)?.comparePercent ?? null);
-  const scopeName = scope === 'all'
-    ? `All Locations (${owner.state.locations.length})`
-    : owner.state.locations.find((location) => location.id === scope)?.name ?? 'Location';
-  const locationName = view === 'week' ? scopeName : (owner.today?.locationName ?? 'Location');
+  const products = desk.catalog.filter((item) => {
+    if (posCategory !== 'all' && item.category !== posCategory) return false;
+    const needle = posQuery.trim().toLowerCase();
+    if (!needle) return true;
+    return `${item.name} ${item.detail}`.toLowerCase().includes(needle);
+  });
+  const checkout = desk.checkout;
+  const cart = checkout.cart;
+  const customerId = checkout.memberId;
+  const families = owner.state.members.filter((member) => member.locationId === owner.state.locationId);
+  const customer = saleMember(families, customerId);
+  const visibleFamilies = families.filter((member) => {
+    const needle = familyQuery.trim().toLowerCase();
+    if (!needle) return true;
+    return `${member.name} ${member.parentName} ${member.email ?? ''}`.toLowerCase().includes(needle);
+  });
+  const quote = quoteCheckout(desk, customer?.points ?? 0);
+  const canSavedCard = Boolean(customer?.cardLabel) && !checkout.splitOn;
+  const qtyFor = (id: string) => cart.find((row) => row.id === id)?.qty ?? 0;
+  const chooseCustomer = useChooseCustomer();
+  const openEnrollment = useEnrollmentHandoff(() => navigation.navigate('NewMember'));
+  usePosScreen();
+  const needsCustomer = checkout.error === POS_NO_CUSTOMER;
+  const scroller = useRef<ScrollView>(null);
+  const customerTop = useRef(0);
+  /** Missing customer first: the picker opens and comes into view with the reason. */
+  const requireSale = (): boolean => {
+    if (!customerChosen(customerId)) {
+      setCustomerMode('family');
+      setFamilyPickerOpen(true);
+      owner.patchCheckout({ error: POS_NO_CUSTOMER });
+      scroller.current?.scrollTo({ y: customerTop.current, animated: true });
+      return false;
+    }
+    if (!cart.length) {
+      owner.patchCheckout({ error: POS_EMPTY_CART });
+      return false;
+    }
+    return true;
+  };
+  const pay = (method: PayMethod) => {
+    if (!requireSale()) return;
+    owner.patchCheckout({ method, splitOn: false, error: null });
+    owner.chargeCheckout({ method });
+  };
+  const saleLocked = owner.posBusy || Boolean(owner.posPayment);
+  useEffect(() => {
+    if (!owner.posPayment && !owner.posBusy) setCardHere(false);
+  }, [owner.posPayment, owner.posBusy]);
+  // Done on the success pop-up also forgets who bought and any typed card.
+  useEffect(() => {
+    if (!owner.clearedSales) return;
+    setCustomerMode('family');
+    setFamilyQuery('');
+    setFamilyPickerOpen(true);
+    setPromoCode('');
+    setPan('');
+    setExp('');
+    setCvc('');
+    setCardOpen(false);
+  }, [owner.clearedSales]);
   const failed = todayBook?.failed ?? [];
   const openFailed = failed.filter((charge) => charge.state === 'open' || charge.state === 'failed');
   const ledger = [...(todayBook?.disputes ?? []), ...(todayBook?.refunds ?? [])];
+  useEffect(() => {
+    if (!cardOpen) return;
+    if (desk.checkout.status === 'paid' || desk.checkout.status === 'link-sent') setCardOpen(false);
+  }, [cardOpen, desk.checkout.status]);
 
   return (
     <OwnerPage testID="money-screen">
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scroller} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={frame.page}>
-          <TopBar
-            locationName={locationName}
-            onLocation={() => setLocationsOpen(true)}
-            trailing={(
-              <Pressable
-                testID="money-take-payment"
-                accessibilityRole="button"
-                accessibilityLabel="Take Payment"
-                onPress={() => navigation.navigate('TakePayment')}
-                style={styles.take}
-              >
-                <Text style={styles.takeText}>+ Take Payment</Text>
-              </Pressable>
-            )}
-          />
-          <Notice text={owner.notice} onDismiss={owner.clearNotice} />
+          {!reportsOpen ? (
+            <>
+              <View style={styles.posHead}>
+                <View style={styles.flex}>
+                  <Text style={styles.eyebrow}>FRONT DESK</Text>
+                  <Text testID="pos-title" style={styles.posTitle}>Front-Desk Quick Sale (POS)</Text>
+                </View>
+                <View style={styles.posActions}>
+                  <ThemeToggle />
+                  <AccountButton />
+                </View>
+              </View>
+              <Text style={styles.posHelp}>Ring up gear, drop-ins and other non-membership sales.</Text>
+              <Notice text={owner.notice} onDismiss={owner.clearNotice} />
+
+              {desk.checkout.receipt ? (
+                <View style={styles.success}>
+                  <View style={styles.successIcon}>
+                    <Check color={ownerBright.card} size={20} strokeWidth={3} />
+                  </View>
+                  <View style={styles.flex}>
+                    <Text style={styles.successTitle}>{desk.checkout.status === 'link-sent' ? 'Payment pending' : 'Sale complete'}</Text>
+                    <Text testID="pos-receipt" style={styles.successText}>{desk.checkout.receipt}</Text>
+                  </View>
+                </View>
+              ) : null}
+              <PosSaleStatus prefix="pos-" />
+
+              <View onLayout={(event) => { customerTop.current = event.nativeEvent.layout.y; }}>
+              <StepTitle step="1" title="Customer" styles={styles} />
+              <View style={styles.toggle}>
+                <Pressable
+                  testID="pos-family"
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: customerMode === 'family' }}
+                  onPress={() => {
+                    setCustomerMode('family');
+                    if (customerId === 'walk-in') owner.patchCheckout({ memberId: '', email: '' });
+                    setFamilyPickerOpen(customerId === 'walk-in' || !customerId);
+                  }}
+                  style={[styles.toggleItem, customerMode === 'family' && styles.toggleOn]}
+                >
+                  <Users color={customerMode === 'family' ? ownerBright.onInk : ownerBright.secondary} size={16} />
+                  <Text style={[styles.catText, customerMode === 'family' && styles.catTextOn]}>Existing Family</Text>
+                </Pressable>
+                <Pressable
+                  testID="pos-walk-in"
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: customerMode === 'walk-in' }}
+                  onPress={() => {
+                    setCustomerMode('walk-in');
+                    chooseCustomer('walk-in');
+                    setFamilyPickerOpen(false);
+                  }}
+                  style={[styles.toggleItem, customerMode === 'walk-in' && styles.toggleOn]}
+                >
+                  <UserRound color={customerMode === 'walk-in' ? ownerBright.onInk : ownerBright.secondary} size={16} />
+                  <Text style={[styles.catText, customerMode === 'walk-in' && styles.catTextOn]}>Walk-in Customer</Text>
+                </Pressable>
+              </View>
+              {needsCustomer ? <Text testID="pos-error" accessibilityRole="alert" style={styles.errorPad}>{checkout.error}</Text> : null}
+              {customerId === 'walk-in' ? (
+                <Text testID="pos-walk-in-note" style={styles.posHelp}>Walk-in has no saved card. Enter the card, send a card link or take cash.</Text>
+              ) : customer && !familyPickerOpen ? (
+                <View testID="pos-selected-family" style={styles.selectedChip}>
+                  <Avatar initials={customer.initials} gold />
+                  <View style={styles.flex}>
+                    <Text style={styles.name}>{customer.name}</Text>
+                    <Text style={styles.sub}>{customer.parentName} · {customer.cardLabel ?? 'No saved card'}</Text>
+                  </View>
+                  <Pressable testID="pos-change-family" accessibilityRole="button" onPress={() => setFamilyPickerOpen(true)} style={styles.changeHit}>
+                    <Text style={styles.openBoardText}>Change</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <View style={styles.panel}>
+                  <View style={styles.searchBar}>
+                    <Search color={ownerBright.muted} size={18} />
+                    <TextInput testID="pos-family-search" value={familyQuery} onChangeText={setFamilyQuery} placeholder="Search family or athlete name" placeholderTextColor={ownerBright.muted} autoCorrect={false} style={styles.searchInput} />
+                  </View>
+                  {awaitingData && !families.length ? <SkeletonList rows={3} tone={{ bone: ownerBright.hairline, surface: ownerBright.card }} /> : null}
+                  {visibleFamilies.slice(0, FAMILY_ROWS).map((member) => (
+                    <Pressable
+                      key={member.id}
+                      testID={`pos-member-${member.id}`}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        chooseCustomer(member.id, member.cardLabel);
+                        setCustomerMode('family');
+                        setFamilyPickerOpen(false);
+                      }}
+                      style={[styles.familyRow, customerId === member.id && styles.familyRowOn]}
+                    >
+                      <Avatar initials={member.initials} />
+                      <View style={styles.flex}>
+                        <Text style={styles.name}>{member.name}{customerId === member.id ? ' · selected' : ''}</Text>
+                        <Text style={styles.sub}>{member.cardLabel ?? 'No saved card'}</Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                  {visibleFamilies.length > FAMILY_ROWS ? (
+                    <Text style={styles.more}>Showing {FAMILY_ROWS} of {visibleFamilies.length}. Search to narrow the list.</Text>
+                  ) : null}
+                  {!awaitingData && !visibleFamilies.length ? <Text style={styles.more}>No family matches that name.</Text> : null}
+                </View>
+              )}
+
+              </View>
+
+              <StepTitle step="2" title="Products" styles={styles} />
+              <View style={[styles.searchBar, styles.productSearch]}>
+                <Search color={ownerBright.muted} size={18} />
+                <TextInput
+                  testID="pos-search"
+                  value={posQuery}
+                  onChangeText={setPosQuery}
+                  placeholder="Search items by name or SKU"
+                  placeholderTextColor={ownerBright.muted}
+                  autoCorrect={false}
+                  style={styles.searchInput}
+                />
+              </View>
+              <View style={styles.catRow}>
+                {([
+                  ['all', 'All'],
+                  ['membership', 'Memberships'],
+                  ['pack', 'Packs'],
+                  ['retail', 'Gear'],
+                ] as const).map(([id, label]) => (
+                  <Pressable key={id} testID={`pos-cat-${id}`} onPress={() => (id === 'membership' ? openEnrollment() : setPosCategory(id))} style={[styles.cat, posCategory === id && styles.catOn]}>
+                    <Text style={[styles.catText, posCategory === id && styles.catTextOn]}>{label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              {awaitingData && !desk.catalog.length ? (
+                <View style={{ paddingHorizontal: 16 }}>
+                  <SkeletonGrid tone={{ bone: ownerBright.hairline, surface: ownerBright.card }} />
+                </View>
+              ) : null}
+              <View testID="pos-products" style={styles.productGrid}>
+                {products.map((item) => {
+                  const qty = qtyFor(item.id);
+                  const Icon = CATEGORY_ICON[item.category];
+                  return (
+                    <Pressable
+                      key={item.id}
+                      testID={`pos-product-${item.id}`}
+                      accessibilityRole="button"
+                      onPress={() => (item.category === 'membership' ? openEnrollment(item.id) : owner.addPosItem(item.id))}
+                      style={({ pressed }) => [styles.product, qty > 0 && styles.productOn, pressed && styles.pressed]}
+                    >
+                      <View style={styles.productTop}>
+                        <View style={styles.productIcon}>
+                          <Icon color={ownerBright.ink} size={20} strokeWidth={2} />
+                        </View>
+                        {qty > 0 ? <Text testID={`pos-badge-${item.id}`} style={styles.qtyBadge}>×{qty}</Text> : null}
+                      </View>
+                      <Text style={styles.name} numberOfLines={2}>{item.name}</Text>
+                      <Text style={styles.sub} numberOfLines={1}>{unsellableReason(item) ? (item.isPack && !item.packSessions ? 'Needs setup on the web' : 'Out of stock') : item.detail}</Text>
+                      <View style={styles.productFoot}>
+                        <Text style={styles.productPrice}>{money(item.priceCents)}</Text>
+                        <View style={styles.addDot}>
+                          <Plus color={ownerBright.onInk} size={16} strokeWidth={2.6} />
+                        </View>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {!awaitingData && !products.length ? <Text style={styles.more}>No products match.</Text> : null}
+
+              <StepTitle step="3" title="Current Sale" styles={styles} />
+              <Card testID="pos-cart">
+                {cart.length === 0 ? <Text style={styles.empty}>Tap a product to start a sale.</Text> : null}
+                <PosCartLines prefix="pos-" />
+                <PosAthletes prefix="pos-" />
+                <Pressable testID="pos-promo" accessibilityRole="button" onPress={() => setPromoOpen(true)} style={styles.breakRow}>
+                  <Text style={styles.sub}>Promo</Text>
+                  <Text style={styles.promoValue}>{desk.checkout.promoCode ? `${desk.checkout.promoCode} (−${moneyExact(quote.promoCents)})` : 'Add code'}</Text>
+                </Pressable>
+                {desk.checkout.promoError ? <Text testID="pos-promo-error" style={styles.error}>{desk.checkout.promoError}</Text> : null}
+                {customer && owner.preview ? (
+                  <View style={styles.breakRow}>
+                    <Text style={styles.sub}>Redeem rewards ({customer.points} pts)</Text>
+                    <SwitchToggle testID="pos-rewards" label="Redeem rewards" on={checkout.redeemRewards} onPress={() => owner.patchCheckout({ redeemRewards: !checkout.redeemRewards })} />
+                  </View>
+                ) : null}
+                <View style={styles.breakRow}>
+                  <Text style={styles.sub}>Subtotal</Text>
+                  <Text testID="pos-subtotal" style={styles.breakValue}>{moneyExact(quote.priceCents)}</Text>
+                </View>
+                {quote.promoCents > 0 ? (
+                  <View style={styles.breakRow}>
+                    <Text style={styles.sub}>Promo discount</Text>
+                    <Text testID="pos-discount" style={styles.breakValue}>−{moneyExact(quote.promoCents)}</Text>
+                  </View>
+                ) : null}
+                {quote.rewardCents > 0 ? (
+                  <View style={styles.breakRow}>
+                    <Text style={styles.sub}>Rewards discount</Text>
+                    <Text testID="pos-rewards-discount" style={styles.breakValue}>−{moneyExact(quote.rewardCents)}</Text>
+                  </View>
+                ) : null}
+                <View style={styles.breakRow}>
+                  <Text style={styles.sub}>Tax ({taxPercentLabel(quote.taxRateBps)})</Text>
+                  <Text testID="pos-tax" style={styles.breakValue}>{moneyExact(quote.taxCents)}</Text>
+                </View>
+                <View style={styles.totalPanel}>
+                  <Text style={styles.totalLabel}>Total due today</Text>
+                  <Text testID="pos-total" style={styles.heroSmall}>{moneyExact(quote.totalCents)}</Text>
+                </View>
+                <Text testID="pos-timing" style={styles.timing}>
+                  Charged today: {moneyExact(quote.totalCents)}.
+                  {' '}No future charge is scheduled from this sale.
+                  {desk.billing.stripePayoutInterval ? ` Location payouts: ${desk.billing.stripePayoutInterval}.` : ''}
+                </Text>
+              </Card>
+
+              <Card testID="pos-options">
+                <PosReceipt prefix="pos-" />
+                <PosSplit prefix="pos-" />
+              </Card>
+
+              {checkout.error && !needsCustomer ? <Text testID="pos-charge-error" style={styles.errorPad}>{checkout.error}</Text> : null}
+              {owner.posBusy ? (
+                <View testID="pos-processing" style={styles.processing}>
+                  <ActivityIndicator color={ownerBright.ink} />
+                  <Text style={styles.catText}>Processing… please wait</Text>
+                </View>
+              ) : null}
+              {cardHere && owner.posPayment ? (
+                <PosPaymentSheet
+                  intent={owner.posPayment}
+                  onSuccess={owner.finishPosCardPayment}
+                  onCancel={owner.cancelPosCardPayment}
+                  onFailure={owner.failPosCardPayment}
+                />
+              ) : null}
+              <View style={[styles.payRow, saleLocked && styles.locked]} pointerEvents={saleLocked ? 'none' : 'auto'}>
+                {checkout.splitOn ? (
+                  <PrimaryButton
+                    testID="pos-charge-split"
+                    label={`Charge split · ${moneyExact(quote.totalCents)}`}
+                    disabled={saleLocked}
+                    onPress={() => {
+                      if (!requireSale()) return;
+                      owner.patchCheckout({ error: null });
+                      owner.chargeCheckout({ method: checkout.splitFirst ?? 'cash' });
+                    }}
+                  />
+                ) : null}
+                {canSavedCard ? (
+                  <PrimaryButton
+                    testID="pos-charge-saved"
+                    label={`Charge Saved Card · ${moneyExact(quote.totalCents)}`}
+                    disabled={saleLocked}
+                    onPress={() => pay('saved-card')}
+                  />
+                ) : null}
+                <View style={styles.tiles}>
+                  <PayTile
+                    testID="pos-charge"
+                    label="Enter Card"
+                    icon={CreditCard}
+                    styles={styles}
+                    color={ownerBright.ink}
+                    disabled={saleLocked}
+                    onPress={() => {
+                      if (!requireSale()) return;
+                      owner.patchCheckout({ method: 'card', splitOn: false, error: null });
+                      if (owner.preview) {
+                        setCardOpen(true);
+                        return;
+                      }
+                      // Real cards go through Stripe's own secure entry.
+                      setCardHere(true);
+                      owner.startPosCardPayment();
+                    }}
+                  />
+                  <PayTile
+                    testID="pos-send-link"
+                    label="Send card link"
+                    icon={Link2}
+                    styles={styles}
+                    color={ownerBright.ink}
+                    disabled={saleLocked}
+                    onPress={() => pay('link')}
+                  />
+                  <PayTile
+                    testID="pos-cash"
+                    label="Take cash"
+                    icon={Banknote}
+                    styles={styles}
+                    color={ownerBright.ink}
+                    disabled={saleLocked}
+                    onPress={() => pay('cash')}
+                  />
+                </View>
+              </View>
+            </>
+          ) : null}
+          {reportsOpen ? <Notice text={owner.notice} onDismiss={owner.clearNotice} /> : null}
+          {reportsOpen ? (
+            <>
           <Segmented
             value={view}
-            onChange={(id) => {
-              const next = id === 'week' ? 'week' : 'today';
-              setView(next);
-              if (next === 'week') setScope('all');
-            }}
+            onChange={(id) => setView(id === 'week' ? 'week' : 'today')}
             options={[
               { id: 'today', label: 'Today', testID: 'money-view-today' },
               { id: 'week', label: 'Weekly Report', testID: 'money-view-week' },
@@ -232,67 +635,25 @@ export default function MoneyScreen() {
                           navigation.getParent()?.navigate('Messages' as keyof OwnerTabParamList, { threadId: task.threadId });
                           return;
                         }
-                        navigation.navigate('TakePayment', { memberId: task.memberId });
+                        if (task.memberId) {
+                          owner.patchCheckout({ category: 'pack', error: null });
+                          navigation.navigate('TakePayment', { memberId: task.memberId });
+                        }
                       }}
                     />
                   </View>
                 ))}
               </Card>
 
-              <Card testID="reviews-card">
-                <View style={styles.heroTop}>
-                  <Text style={styles.sectionInline}>Google Reviews</Text>
-                  <Text testID="reviews-average" style={styles.avg}>
-                    {desk.reviews.average == null ? 'Not connected' : `${desk.reviews.average}★ avg`}
-                  </Text>
-                </View>
-                <View style={styles.reviewMeta}>
-                  <Text style={styles.sub}>{desk.reviews.readyCount} happy sessions ready</Text>
-                  <Text style={styles.sub}>{desk.reviews.unrepliedCount} new reviews to answer</Text>
-                </View>
-                {!desk.reviews.connected ? <Text testID="reviews-gap" style={styles.gap}>{REVIEWS_NOT_CONNECTED}</Text> : null}
-                {desk.reviews.requestsSent ? <Text testID="reviews-sent" style={styles.good}>Review requests ready.</Text> : null}
-                {desk.reviews.replied ? <Text testID="reviews-replied" style={styles.good}>Replies saved.</Text> : null}
-                <View style={styles.actionRow}>
-                  <View style={styles.actionGrow}>
-                    <PrimaryButton
-                      testID="reviews-send"
-                      label={`Send ${desk.reviews.readyCount} ★`}
-                      onPress={() => owner.sendReviewRequests()}
-                    />
-                  </View>
-                  <View style={styles.actionGrow}>
-                    <QuietButton testID="reviews-reply" label={`Reply (${desk.reviews.unrepliedCount} new)`} onPress={() => setReplyOpen(true)} />
-                  </View>
-                </View>
-              </Card>
             </>
           )}
           <View testID="money-scroll-clearance" style={{ height: clearance }} />
+            </>
+          ) : (
+            <View testID="money-scroll-clearance" style={{ height: clearance }} />
+          )}
         </View>
       </ScrollView>
-
-      <Sheet testID="money-locations" visible={locationsOpen} title="Location" onClose={() => setLocationsOpen(false)}>
-        {view === 'week' ? (
-          <Pressable testID="location-option-all" style={styles.sheetRow} onPress={() => { setScope('all'); setLocationsOpen(false); }}>
-            <Text style={styles.name}>All Locations ({owner.state.locations.length})</Text>
-          </Pressable>
-        ) : null}
-        {owner.state.locations.map((location) => (
-          <Pressable
-            key={location.id}
-            testID={`location-option-${location.id}`}
-            style={styles.sheetRow}
-            onPress={() => {
-              if (view === 'week') setScope(location.id);
-              else owner.setLocation(location.id);
-              setLocationsOpen(false);
-            }}
-          >
-            <Text style={styles.name}>{location.name}</Text>
-          </Pressable>
-        ))}
-      </Sheet>
 
       <Sheet testID="pipeline-sheet" visible={boardOpen} title="Sales pipeline" onClose={() => setBoardOpen(false)}>
         {desk.pipeline.map((stage) => (
@@ -321,15 +682,43 @@ export default function MoneyScreen() {
         />
       </Sheet>
 
-      <Sheet testID="reply-sheet" visible={replyOpen} title="Reply to reviews" onClose={() => setReplyOpen(false)}>
-        <Text style={styles.sub}>{desk.reviews.unrepliedCount} new reviews</Text>
-        <TextInput testID="reply-body" value={reply} onChangeText={setReply} multiline style={[styles.input, styles.replyInput]} />
+      <Sheet testID="pos-promo-sheet" visible={promoOpen} title="Promo code" onClose={() => setPromoOpen(false)}>
+        <TextInput testID="pos-promo-code" value={promoCode} onChangeText={setPromoCode} autoCapitalize="characters" placeholder="WINTER20" placeholderTextColor={ownerBright.muted} style={styles.input} />
         <PrimaryButton
-          testID="reply-send"
-          label="Save replies"
+          testID="pos-promo-apply"
+          label="Apply"
           onPress={() => {
-            owner.replyReviews();
-            setReplyOpen(false);
+            owner.applyPromo(promoCode);
+            setPromoOpen(false);
+          }}
+        />
+      </Sheet>
+
+      <Sheet testID="pos-card-sheet" visible={cardOpen} title="Enter card" onClose={() => setCardOpen(false)}>
+        <Text style={styles.sub}>This charges every item in the current sale. Stripe test cards only. 4242 4242 4242 4242 succeeds. A real card number is refused, and nothing is charged.</Text>
+        {quote.lines.map((line) => (
+          <Text key={line.item.id} style={styles.sheetLine}>{line.item.name} ×{line.qty} · {moneyExact(line.lineCents)}</Text>
+        ))}
+        <Text testID="pos-card-total" style={styles.name}>Total due today · {moneyExact(quote.totalCents)}</Text>
+        <CardFields
+          pan={pan}
+          exp={exp}
+          cvc={cvc}
+          onPan={setPan}
+          onExp={setExp}
+          onCvc={setCvc}
+          panTestID="pos-card-pan"
+          expTestID="pos-card-exp"
+          cvcTestID="pos-card-cvc"
+        />
+        {desk.checkout.error ? <Text testID="pos-card-error" style={styles.error}>{desk.checkout.error}</Text> : null}
+        <PrimaryButton
+          testID="pos-card-submit"
+          label={`Charge test card · ${moneyExact(quote.totalCents)}`}
+          onPress={() => {
+            if (!requireSale()) return;
+            owner.patchCheckout({ method: 'card', splitOn: false, error: null });
+            owner.chargeCheckout({ method: 'card', pan, exp, cvc });
           }}
         />
       </Sheet>
@@ -337,8 +726,89 @@ export default function MoneyScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+type MoneyStyles = ReturnType<typeof makeStyles>;
+
+function makeStyles(ownerBright: OwnerPalette) {
+  return StyleSheet.create({
+  posHead: { paddingHorizontal: 20, paddingTop: 8, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  posActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  eyebrow: { fontFamily: fontFamilies.interBold, fontSize: 11, letterSpacing: 1.4, color: ownerBright.gold },
+  posTitle: { fontFamily: fontFamilies.interBold, fontSize: 24, lineHeight: 30, color: ownerBright.ink },
+  posHelp: { paddingHorizontal: 20, marginTop: 4, marginBottom: 8, fontFamily: fontFamilies.interRegular, fontSize: 14, color: ownerBright.secondary },
+  stepHead: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, marginTop: 16, marginBottom: 10 },
+  stepBadge: { width: 26, height: 26, borderRadius: 13, overflow: 'hidden', textAlign: 'center', lineHeight: 26, backgroundColor: ownerBright.gold, color: ownerBright.card, fontFamily: fontFamilies.interBold, fontSize: 13 },
+  stepTitle: { fontFamily: fontFamilies.interBold, fontSize: 19, color: ownerBright.ink },
+  toggle: { flexDirection: 'row', marginHorizontal: 16, marginBottom: 10, padding: 4, borderRadius: 18, backgroundColor: ownerBright.quiet },
+  toggleItem: { flex: 1, flexDirection: 'row', gap: 6, minHeight: ownerHit.min, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  toggleOn: { backgroundColor: ownerBright.ink },
+  panel: { marginHorizontal: 16, padding: 8, gap: 4, borderRadius: 22, backgroundColor: ownerBright.card },
+  searchBar: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: ownerHit.row, paddingHorizontal: 14, borderRadius: 16, backgroundColor: ownerBright.quiet },
+  searchInput: { flex: 1, minHeight: ownerHit.min, fontFamily: fontFamilies.interMedium, fontSize: 15, color: ownerBright.ink },
+  productSearch: { marginHorizontal: 16, marginBottom: 10, backgroundColor: ownerBright.card },
+  familyRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, paddingHorizontal: 8, borderRadius: 14 },
+  familyRowOn: { backgroundColor: ownerBright.champagne },
+  more: { paddingHorizontal: 20, paddingVertical: 8, fontFamily: fontFamilies.interRegular, fontSize: 13, color: ownerBright.muted },
+  catRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, marginBottom: 10 },
+  cat: { minHeight: 36, paddingHorizontal: 14, borderRadius: 999, backgroundColor: ownerBright.card, alignItems: 'center', justifyContent: 'center' },
+  catOn: { backgroundColor: ownerBright.ink },
+  catText: { fontFamily: fontFamilies.interSemiBold, color: ownerBright.ink, fontSize: 13 },
+  catTextOn: { color: ownerBright.onInk },
+  productGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12, paddingHorizontal: 16 },
+  product: {
+    width: '48.2%',
+    backgroundColor: ownerBright.card,
+    borderRadius: 22,
+    padding: 14,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    shadowColor: '#000',
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
+  },
+  productOn: { borderColor: ownerBright.gold, backgroundColor: ownerBright.champagne },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
+  productTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  productIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: ownerBright.quiet, alignItems: 'center', justifyContent: 'center' },
+  qtyBadge: { fontFamily: fontFamilies.interBold, fontSize: 13, color: ownerBright.card, backgroundColor: ownerBright.gold, overflow: 'hidden', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 },
+  productFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: 10 },
+  productPrice: { fontFamily: fontFamilies.interBold, fontSize: 19, color: ownerBright.ink },
+  addDot: { width: 28, height: 28, borderRadius: 14, backgroundColor: ownerBright.ink, alignItems: 'center', justifyContent: 'center' },
+  success: { flexDirection: 'row', gap: 12, marginHorizontal: 16, marginTop: 8, padding: 14, borderRadius: 20, backgroundColor: ownerBright.successBg },
+  successIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: ownerBright.success, alignItems: 'center', justifyContent: 'center' },
+  successTitle: { fontFamily: fontFamilies.interBold, fontSize: 16, color: ownerBright.success },
+  successText: { marginTop: 2, fontFamily: fontFamilies.interMedium, fontSize: 13, lineHeight: 18, color: ownerBright.ink },
+  selectedChip: { marginHorizontal: 16, backgroundColor: ownerBright.card, borderRadius: 20, borderWidth: 1.5, borderColor: ownerBright.gold, paddingHorizontal: 14, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  changeHit: { minHeight: ownerHit.min, justifyContent: 'center', paddingHorizontal: 8 },
+  // A summary, not a control: no fill, so it never reads as a button.
+  totalPanel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 8, paddingVertical: 12, borderTopWidth: 2, borderTopColor: ownerBright.ink },
+  totalLabel: { fontFamily: fontFamilies.interSemiBold, fontSize: 14, color: ownerBright.ink },
+  heroSmall: { fontFamily: fontFamilies.interBold, fontSize: 30, letterSpacing: -0.6, color: ownerBright.ink },
+  timing: { fontFamily: fontFamilies.interRegular, fontSize: 12, lineHeight: 17, color: ownerBright.muted, marginTop: 8, marginBottom: 8 },
+  processing: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: 12 },
+  payRow: { paddingHorizontal: 16, gap: 10, marginTop: 8 },
+  locked: { opacity: 0.5 },
+  tiles: { flexDirection: 'row', gap: 10 },
+  tile: { flex: 1, minHeight: 78, gap: 6, borderRadius: 20, borderWidth: 1, borderColor: ownerBright.hairline, backgroundColor: ownerBright.card, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  tileText: { fontFamily: fontFamilies.interSemiBold, fontSize: 13, textAlign: 'center', color: ownerBright.ink },
+  input: { minHeight: ownerHit.row, borderRadius: 16, borderWidth: 1, borderColor: ownerBright.hairline, backgroundColor: ownerBright.card, paddingHorizontal: 16, fontFamily: fontFamilies.interMedium, fontSize: 16, color: ownerBright.ink, marginBottom: 12 },
   scroll: { paddingBottom: 8 },
+  breakRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 6 },
+  breakValue: { fontFamily: fontFamilies.interSemiBold, fontSize: 15, color: ownerBright.ink },
+  promoValue: { fontFamily: fontFamilies.interBold, fontSize: 13, color: ownerBright.success },
+  fieldLabel: { fontFamily: fontFamilies.interSemiBold, fontSize: 12, color: ownerBright.secondary, marginBottom: 4 },
+  cardPair: { flexDirection: 'row', gap: 8 },
+  sheetInput: {
+    minHeight: ownerHit.row,
+    borderRadius: 14,
+    backgroundColor: ownerBright.canvas,
+    paddingHorizontal: 12,
+    fontFamily: fontFamilies.interMedium,
+    fontSize: 16,
+    color: ownerBright.ink,
+    marginBottom: 12,
+  },
   take: {
     minHeight: ownerHit.min,
     paddingHorizontal: 16,
@@ -365,21 +835,23 @@ const styles = StyleSheet.create({
   name: { fontFamily: fontFamilies.interBold, fontSize: 16, color: ownerBright.ink },
   sub: { fontFamily: fontFamilies.interRegular, fontSize: 13, color: ownerBright.secondary, marginTop: 2 },
   amountDanger: { fontFamily: fontFamilies.interBold, fontSize: 18, color: ownerBright.danger },
-  error: { fontFamily: fontFamilies.interMedium, color: ownerBright.danger, marginTop: 6 },
-  good: { fontFamily: fontFamilies.interMedium, color: ownerBright.success, marginTop: 6 },
+  error: { fontFamily: fontFamilies.interMedium, fontSize: 13, color: ownerBright.danger, marginTop: 6 },
+  errorPad: { fontFamily: fontFamilies.interMedium, fontSize: 13, color: ownerBright.danger, marginTop: 6, paddingHorizontal: 20 },
+  good: { fontFamily: fontFamilies.interMedium, fontSize: 13, color: ownerBright.success, marginTop: 6 },
+  goodPad: { fontFamily: fontFamilies.interMedium, fontSize: 13, color: ownerBright.success, marginTop: 6, paddingHorizontal: 20 },
   actionRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
   actionGrow: { flex: 1 },
-  empty: { fontFamily: fontFamilies.interRegular, color: ownerBright.secondary, paddingVertical: 14 },
+  empty: { fontFamily: fontFamilies.interRegular, fontSize: 14, color: ownerBright.secondary, paddingVertical: 14 },
   ledger: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, borderTopWidth: 1, borderTopColor: ownerBright.hairline },
   warnText: { color: ownerBright.warning },
   refundAmount: { fontFamily: fontFamilies.interBold, fontSize: 16, color: ownerBright.ink },
-  range: { fontFamily: fontFamilies.interMedium, color: ownerBright.muted, marginBottom: 8 },
+  range: { fontFamily: fontFamilies.interMedium, fontSize: 13, color: ownerBright.muted, marginBottom: 8 },
   locGrid: { flexDirection: 'row', gap: 10, paddingBottom: 12 },
   locCell: { flex: 1, backgroundColor: ownerBright.canvas, borderRadius: 16, padding: 12 },
   locAmount: { fontFamily: fontFamilies.interBold, fontSize: 22, color: ownerBright.ink, marginTop: 4 },
   attend: { fontFamily: fontFamilies.interMedium, fontSize: 12, color: ownerBright.success, marginTop: 4 },
   sectionAction: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, marginTop: 8 },
-  sectionTitle: { fontFamily: fontFamilies.interBold, fontSize: 20, color: ownerBright.ink, flex: 1 },
+  sectionTitle: { fontFamily: fontFamilies.interBold, fontSize: 20, color: ownerBright.ink, flex: 1, paddingHorizontal: 20, marginTop: 8, marginBottom: 8 },
   linkHit: { minHeight: ownerHit.min, justifyContent: 'center', paddingLeft: 12 },
   openBoardText: { fontFamily: fontFamilies.interSemiBold, fontSize: 14, color: ownerBright.gold },
   stages: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginBottom: 12 },
@@ -391,22 +863,8 @@ const styles = StyleSheet.create({
   task: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderTopWidth: 1, borderTopColor: ownerBright.hairline },
   box: { width: 28, height: 28, borderRadius: 8, borderWidth: 1.5, borderColor: ownerBright.hairline, alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: ownerBright.ink, borderColor: ownerBright.ink },
-  boxMark: { color: ownerBright.onInk, fontFamily: fontFamilies.interBold },
+  boxMark: { color: ownerBright.onInk, fontFamily: fontFamilies.interBold, fontSize: 14 },
   doneText: { textDecorationLine: 'line-through', color: ownerBright.muted },
-  sectionInline: { fontFamily: fontFamilies.interBold, fontSize: 18, color: ownerBright.ink },
-  avg: { fontFamily: fontFamilies.interSemiBold, color: ownerBright.warning },
-  reviewMeta: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginTop: 8 },
-  sheetRow: { minHeight: ownerHit.row, justifyContent: 'center' },
   sheetLine: { fontFamily: fontFamilies.interSemiBold, fontSize: 16, color: ownerBright.ink, paddingVertical: 6 },
-  input: {
-    minHeight: ownerHit.row,
-    borderRadius: 14,
-    backgroundColor: ownerBright.canvas,
-    paddingHorizontal: 12,
-    fontFamily: fontFamilies.interMedium,
-    fontSize: 16,
-    color: ownerBright.ink,
-    marginBottom: 12,
-  },
-  replyInput: { minHeight: 88, paddingTop: 12 },
 });
+}

@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 import {
   accountForLocation,
@@ -35,7 +36,7 @@ function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE });
 }
 
-export async function GET(request: Request) {
+async function onGET(request: Request) {
   const url = new URL(request.url);
   let locations: AuthorizedLocation[];
   let location: AuthorizedLocation | null;
@@ -331,3 +332,5 @@ function connectedResponse(input: {
       : null,
   };
 }
+
+export const GET = ownerRoute(onGET);

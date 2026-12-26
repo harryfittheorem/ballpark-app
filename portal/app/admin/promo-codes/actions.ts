@@ -1,5 +1,6 @@
 "use server";
 
+import { ownerAction } from '@/lib/owner/scope';
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -63,7 +64,7 @@ async function requireAdmin() {
   return { supabase, tenantId };
 }
 
-export async function createPromoCode(formData: FormData) {
+export const createPromoCode = ownerAction({ tenantWide: true, redirectTo: '/admin/promo-codes' }, async function createPromoCode(formData: FormData) {
   const { supabase, tenantId } = await requireAdmin();
 
   const stripeKey = process.env.STRIPE_SECRET_KEY;
@@ -193,9 +194,9 @@ export async function createPromoCode(formData: FormData) {
 
   revalidatePath("/admin/promo-codes");
   redirect("/admin/promo-codes?ok=created");
-}
+});
 
-export async function togglePromoCode(formData: FormData) {
+export const togglePromoCode = ownerAction({ tenantWide: true, redirectTo: '/admin/promo-codes' }, async function togglePromoCode(formData: FormData) {
   const { supabase, tenantId } = await requireAdmin();
 
   const id = formData.get("id") as string | null;
@@ -242,4 +243,4 @@ export async function togglePromoCode(formData: FormData) {
 
   revalidatePath("/admin/promo-codes");
   redirect("/admin/promo-codes?ok=updated");
-}
+});

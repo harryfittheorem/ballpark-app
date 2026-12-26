@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from 'next/dynamic';
 import { Loader, Skeleton } from "@/components/ui/Loader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { peekCachedSuite, setCachedSuite, takeSharedSuite } from "./suitePrefetch";
@@ -8,9 +9,9 @@ import type { CRMState } from "@/lib/crm/types";
 import "./suite.css";
 import CRMBulkTags from "./CRMBulkTags";
 import CRMTestMailbox from "./CRMTestMailbox";
-import CRMConfigurablePipeline from "./CRMConfigurablePipeline";
-import CRMWorkflowExperience from "./CRMWorkflowExperience";
-import CRMContactsExperience from "./CRMContactsExperience";
+const CRMConfigurablePipeline = dynamic(() => import("./CRMConfigurablePipeline"), { loading: () => <p role="status">Loading workspace…</p> });
+const CRMWorkflowExperience = dynamic(() => import("./CRMWorkflowExperience"), { loading: () => <p role="status">Loading workspace…</p> });
+const CRMContactsExperience = dynamic(() => import("./CRMContactsExperience"), { loading: () => <p role="status">Loading workspace…</p> });
 import { CRMContactCalling } from "./CRMContactCalling";
 import CRMCustomFields from "./CRMCustomFields";
 import CRMCustomMerge from "./CRMCustomMerge";
@@ -147,6 +148,8 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
       if (draftsRef.current.date_to) query.set("date_to", draftsRef.current.date_to);
       if (draftsRef.current.report_source) query.set("source", draftsRef.current.report_source);
     }
+    // Only the Workflows and Recovery views read run history.
+    if (view !== "journeys" && view !== "recovery") query.set("part", "no-runs");
     return `/api/crm/suite?${query.toString()}`;
   }, [locationId, preview, view]);
 
@@ -174,7 +177,7 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
         response = result;
         payload = (result.payload ?? {}) as ApiPayload;
       } else {
-        const live = await fetch(url, { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
+        const live = await fetch(url, { signal: AbortSignal.timeout(8000), credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
         response = live;
         payload = await live.json() as ApiPayload;
       }
@@ -209,7 +212,8 @@ export default function CRMSuitePanel({ view, locationId, actorId, grantedLocati
     const timer = window.setTimeout(() => setStagePreview(null), remaining);
     return () => window.clearTimeout(timer);
   }, [stagePreview]);
-  useEffect(() => { void reload(); }, [reload]);
+  // Pipeline renders its own data and never reads the suite.
+  useEffect(() => { if (experience !== "pipeline") void reload(); }, [reload, experience]);
 
   const send = async (kind: string, fields: Record<string, unknown> = {}) => {
     setBusy(true); setNotice(""); setError("");

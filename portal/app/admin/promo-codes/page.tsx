@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 /**
  * /admin/promo-codes — Promo code management (Task #241).
  *
@@ -54,7 +55,7 @@ function fmtRedemptions(row: PromoRow): string {
   return `${used} / ${row.max_redemptions} redemptions`;
 }
 
-export default async function PromoCodesPage({
+async function PromoCodesPage({
   searchParams,
 }: {
   searchParams?: Promise<{ ok?: string; error?: string }>;
@@ -231,3 +232,5 @@ export default async function PromoCodesPage({
     </StaffPage>
   );
 }
+
+export default ownerPage(PromoCodesPage);

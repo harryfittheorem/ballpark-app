@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
@@ -26,7 +27,7 @@ type ReviewsDb = {
  * Secrets and CRM_REVIEWS_* flags are not read or changed. A missing Google
  * Business Profile connection stays disconnected, and nothing is posted.
  */
-export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup, db?: ReviewsDb) {
+async function onGET(req: Request, _ctx?: unknown, lookup?: UserLookup, db?: ReviewsDb) {
   const auth = await requireOwnerAdmin(req, lookup);
   if (!auth.ok) return NextResponse.json({ error: auth.error, connected: false, sent: false }, { status: auth.status });
   const locationId = new URL(req.url).searchParams.get('locationId') ?? '';
@@ -39,7 +40,7 @@ export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup, db?
   return NextResponse.json({ ...disconnectedReviews(), readyCount: ready.length });
 }
 
-export async function POST(
+async function onPOST(
   req: Request,
   _ctx?: unknown,
   lookup?: UserLookup,
@@ -203,3 +204,6 @@ async function locationInTenant(db: ReviewsDb | undefined, locationId: string, t
   const { data, error } = await service.from('locations').select('id').eq('id', locationId).eq('tenant_id', tenantId).maybeSingle();
   return !error && !!data;
 }
+
+export const GET = ownerRoute(onGET);
+export const POST = ownerRoute(onPOST);

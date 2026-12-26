@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { z } from 'zod';
 import { canEdit, EDIT_DENIED, hasLocation, json, listBots, pgCode, staffContext } from '@/lib/crm/ai-bots/manager';
 import { defaultBotSettings } from '@/lib/crm/ai-bots/settings';
@@ -20,7 +21,7 @@ const createSchema = z.object({
   description: z.string().trim().max(500, 'Keep the description under 500 characters').optional(),
 }).strict();
 
-export async function GET(request: Request) {
+async function onGET(request: Request) {
   const ctx = await staffContext(request);
   if (ctx instanceof Response) return ctx;
   const locationId = uuid.safeParse(new URL(request.url).searchParams.get('location_id'));
@@ -50,7 +51,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function onPOST(request: Request) {
   const ctx = await staffContext(request);
   if (ctx instanceof Response) return ctx;
   if (!canEdit(ctx)) return json({ error: EDIT_DENIED }, 403);
@@ -67,3 +68,6 @@ export async function POST(request: Request) {
   }
   return json({ bot_id: data.bot_id, version_id: data.version_id }, 201);
 }
+
+export const GET = ownerRoute(onGET, { crm: true });
+export const POST = ownerRoute(onPOST, { crm: true });

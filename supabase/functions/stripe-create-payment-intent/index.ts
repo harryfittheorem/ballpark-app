@@ -45,6 +45,11 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import {
+  buildStatementDescriptorSuffix,
+  calculateOneOffApplicationFeeCents,
+  loadTenantProcessingFeeConfig,
+} from '../_shared/processing-fees.ts';
 
 const STRIPE_API_VERSION = '2024-06-20';
 
@@ -235,17 +240,19 @@ Deno.serve(async (req) => {
   // If the location has not completed onboarding, reject the request clearly.
   const locationId = family.primary_location_id;
   let stripeAccountId: string | null = null;
+  let locationName: string | null = null;
 
   if (locationId) {
     const { data: location } = await supabase
       .from('locations')
-      .select('stripe_account_id, stripe_onboarding_status')
+      .select('name, stripe_account_id, stripe_onboarding_status')
       .eq('id', locationId)
       .single();
 
-    const loc = location as { stripe_account_id?: string | null; stripe_onboarding_status?: string | null } | null;
+    const loc = location as { name?: string | null; stripe_account_id?: string | null; stripe_onboarding_status?: string | null } | null;
     if (loc?.stripe_onboarding_status === 'connected' && loc?.stripe_account_id) {
       stripeAccountId = loc.stripe_account_id;
+      locationName = loc.name ?? null;
     }
   }
 
@@ -258,16 +265,11 @@ Deno.serve(async (req) => {
     }, 422);
   }
 
-  // ── Load tenant royalty config ────────────────────────────────────────────
-  const { data: tenant } = await supabase
-    .from('tenants')
-    .select('royalty_config')
-    .eq('id', kid.tenant_id)
-    .single();
-
-  const royaltyRate = (tenant?.royalty_config as { rate?: number } | null)?.rate ?? 0.025;
+  // ── Load tenant Option A blended processing fee config ───────────────────
+  const feeConfig = await loadTenantProcessingFeeConfig(supabase, kid.tenant_id);
   const amountCents = product.dollar_price_cents;
-  const applicationFeeCents = Math.round(amountCents * royaltyRate);
+  const applicationFeeCents = calculateOneOffApplicationFeeCents(amountCents, feeConfig);
+  const statementSuffix = buildStatementDescriptorSuffix(locationName);
 
   // ── Create or retrieve Stripe Customer on the PLATFORM account ───────────
   // Customers live on the platform account (no Stripe-Account header) and are
@@ -277,7 +279,7 @@ Deno.serve(async (req) => {
   if (!customerId) {
     try {
       const customer = await stripePost('customers', stripeSecretKey, {
-        description: `Ballpark family ${family.id}`,
+        description: `Clubhouse family ${family.id}`,
         metadata: {
           family_id: family.id,
           tenant_id: kid.tenant_id,
@@ -355,6 +357,7 @@ Deno.serve(async (req) => {
       application_fee_amount: applicationFeeCents,
       on_behalf_of: stripeAccountId,
       transfer_data: { destination: stripeAccountId },
+      ...(statementSuffix ? { statement_descriptor_suffix: statementSuffix } : {}),
       metadata: {
         product_id: productId,
         kid_id: kidId,

@@ -6,7 +6,6 @@ import { usePathname } from 'next/navigation';
 import { Menu, Search, X } from 'lucide-react';
 import { GlassNavigation, type GlassItem, type GlassSector } from './GlassNavigation';
 import { useNavigationSearch, usePortalNavigate } from './useNavigationSearch';
-import { readRecentPages, recordRecentPage } from './commandSearch';
 import { RouteProgress, startRouteProgress } from '@/components/glass/RouteProgress';
 
 export interface Crumb { label: string; href?: string }
@@ -59,7 +58,8 @@ export function GlassShellFrame({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
-  const [recentHrefs, setRecentHrefs] = useState<string[]>([]);
+  // The palette loads recents only after the live identity and location scope resolve.
+  const recentHrefs:string[]=[];
   const arrivalRef = useRef<HTMLDivElement>(null);
   const mobileTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileDialogRef = useRef<HTMLDivElement>(null);
@@ -68,7 +68,7 @@ export function GlassShellFrame({
   // Remember the compact/expanded choice across visits (read after mount to keep hydration stable).
   useEffect(() => {
     try { setCollapsed(window.localStorage.getItem(COLLAPSE_KEY) === '1'); } catch { /* storage unavailable */ }
-    setRecentHrefs(readRecentPages(scope));
+
   }, [scope]);
   const toggleCollapsed = () => setCollapsed(value => {
     const next = !value;
@@ -145,11 +145,6 @@ export function GlassShellFrame({
     void element.offsetWidth;
     element.classList.add('is-arriving');
   }, [pathname]);
-
-  const actualItem = sectors.flatMap(sector => sector.items).find(item => isItemActive(item));
-  useEffect(() => {
-    if (actualItem) setRecentHrefs(recordRecentPage(scope, actualItem.href));
-  }, [scope, actualItem?.href]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const matchesPending = (item: GlassItem) => !!pending && item.href === pending.href && (!pending.label || pending.label === item.label);
   const pendingVisible = !!pending && sectors.some(sector => sector.items.some(matchesPending));
@@ -229,7 +224,7 @@ export function GlassShellFrame({
                 const last = index === breadcrumbs.length - 1;
                 return (
                   <li key={`${crumb.label}-${index}`}>
-                    {last && index > 0 ? <b>{crumb.label}</b> : crumb.href ? <Link href={crumb.href}>{crumb.label}</Link> : <span>{crumb.label}</span>}
+                    {last && index > 0 ? <b>{crumb.label}</b> : crumb.href ? <Link prefetch={false} href={crumb.href}>{crumb.label}</Link> : <span>{crumb.label}</span>}
                   </li>
                 );
               })}

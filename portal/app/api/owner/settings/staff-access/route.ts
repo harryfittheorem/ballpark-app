@@ -1,10 +1,11 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 
 const VALID_KEYS = ['schedule', 'checkin', 'families', 'redemptions', 'playbook'];
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   try {
     const { tenantId } = await requireOwnerContext();
     const body = await req.json() as { instructor?: string[]; staff?: string[] };
@@ -29,3 +30,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Unknown error' }, { status: 500 });
   }
 }
+
+export const POST = ownerRoute(onPOST, { tenantWide: true });

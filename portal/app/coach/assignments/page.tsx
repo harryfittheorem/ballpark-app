@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import Link from "next/link";
 import { getRequestAuth } from "@/lib/supabase/requestAuth";
 import { Card } from "@/components/ui/Card";
@@ -64,7 +65,7 @@ const STATUS_TONE: Record<Status, BadgeTone> = {
   reviewed: "success",
 };
 
-export default async function CoachAssignmentsPage() {
+async function CoachAssignmentsPage() {
   // Shared with the layout for this request: one verified getUser() call.
   const { client: supabase, user } = await getRequestAuth();
 
@@ -165,3 +166,5 @@ export default async function CoachAssignmentsPage() {
     </StaffPage>
   );
 }
+
+export default ownerPage(CoachAssignmentsPage);

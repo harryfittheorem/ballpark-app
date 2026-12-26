@@ -1,5 +1,6 @@
 "use client";
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, CalendarDays, CheckCheck, ChevronDown, Clock3, Copy, Mail, MessageCircle, MoreHorizontal, Plus, RefreshCw, Search, Send, ShieldCheck, Star, Tag, UserRound, X } from "lucide-react";
 import type { CRMCommand, CRMState, CRMThread } from "@/lib/crm/types";
@@ -24,7 +25,7 @@ type Message = { id: string; thread_id: string; purpose: string; body: string; s
 type Pilot = { configured: boolean; active: boolean; paused: boolean; operator_id: string; approved_numbers?: string[] };
 type Props = {
   state: CRMState; actorId: string; selectedId: string; canManage: boolean; preview: boolean; busy: boolean;
-  active?: boolean; navigationTarget?: { threadId: string; token: number };
+  botsEnabled?: boolean; active?: boolean; navigationTarget?: { threadId: string; token: number };
   grantedLocations?: { id: string; name: string }[];
   smsDraft: string; noteDraft: string; onDraft: (kind: "sms" | "note", text: string) => void;
   onSelect: (id: string) => void; onCommand: (kind: string, options?: Partial<CRMCommand>) => Promise<boolean>;
@@ -230,7 +231,7 @@ export default function CRMInboxExperience(props: Props) {
     if (props.active === false) return;
     const messagesUrl = `/api/crm/messages?${query}`;
     const pilotUrl = `/api/crm/pilot?${query}`;
-    const suiteUrl = `/api/crm/suite?${query}`;
+    const suiteUrl = `/api/crm/suite?${query}&part=no-runs`;
     const cachedMessages = peekCrmCache<{ messages: Message[]; contactEntities: Record<string, string> }>(messagesUrl);
     if (cachedMessages) {
       setMessages(cachedMessages.messages);
@@ -267,8 +268,8 @@ export default function CRMInboxExperience(props: Props) {
       void reloadStatus();
       void onRefresh();
     };
-    const timer = setInterval(tick, 25000);
-    return () => clearInterval(timer);
+    const timer = visiblePoll(tick, 25000);
+    return () => timer();
   }, [props.active, reloadStatus, onRefresh]);
   useEffect(() => {
     if (props.navigationTarget?.token) setMobile(props.navigationTarget.threadId ? "thread" : "list");
@@ -509,7 +510,7 @@ export default function CRMInboxExperience(props: Props) {
     if (!thread || pending) return;
     setPending(true);
     try {
-      const response = await fetch(`/api/crm/suite?${query}`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+      const response = await fetch(`/api/crm/suite?${query}&part=no-runs`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ command: { kind, key: crypto.randomUUID(), ...(kind === "tag_apply" ? { tag_id: id, entity_type: "adult", entity_id: thread.id, reason: "Staff contact tag update" } : { id, reason: "Staff contact tag removal" }) } }) });
       const parsed = await readJsonResponse<{ suite?: SuiteSnapshot; error?: string }>(response, "Tag update failed");
       if (!parsed.ok || !parsed.data.suite) throw new Error(parsed.error || "Tag update failed");
@@ -712,7 +713,7 @@ export default function CRMInboxExperience(props: Props) {
                 <span>{thread.hold === "STOP" ? "Messaging blocked for this contact" : "Unchecked — SMS & email allowed"}</span>
               </div>
             </label>
-            {!preview && thread.contact_kind !== "staff_test" ? (
+            {!preview && props.botsEnabled && props.active !== false && thread.contact_kind !== "staff_test" ? (
               <AiBotContactControl threadId={thread.id} dnd={thread.hold === "STOP"} timezone={location.timezone} disabled={disabled} />
             ) : null}
           </div>

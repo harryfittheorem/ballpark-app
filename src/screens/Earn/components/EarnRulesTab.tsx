@@ -1,5 +1,6 @@
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 
+import { SkeletonList } from '@/components/ui/Skeleton';
 import type { PointsLedgerEntry } from '@/api/earn';
 import { usePointsLedger } from '@/hooks/usePointsLedger';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
@@ -55,7 +56,7 @@ export default function EarnRulesTab({ kidId }: { kidId: string | null }) {
           {!kidId ? (
             <Text style={styles.empty}>Add a kid to start earning points.</Text>
           ) : isPending ? (
-            <ActivityIndicator color={colors.gold} style={{ marginVertical: spacing['3xl'] }} />
+            <SkeletonList rows={4} avatar={false} trailing />
           ) : isError ? (
             <Text style={styles.empty}>Could not load history.</Text>
           ) : (data ?? []).length === 0 ? (

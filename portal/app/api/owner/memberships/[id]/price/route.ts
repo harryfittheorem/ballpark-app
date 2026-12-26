@@ -1,3 +1,5 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/owner/memberships/[id]/price
  *
@@ -20,7 +22,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
-import { agreement, billingSafetyEnabled } from '@/lib/stripe/billingSafety';
+import { agreementIfSchemaReady, billingSafetyEnabled } from '@/lib/stripe/billingSafety';
 import { AGENT_CEILING_HEADER, ceilingDenial } from '@/lib/agent/ceiling';
 
 export const runtime = 'nodejs';
@@ -44,13 +46,13 @@ async function stripeRequest(
   method: 'GET' | 'POST',
   path: string,
   secretKey: string,
-  connectedAccountId: string,
+  connectedAccountId: string | null,
   params?: Record<string, string | number>,
 ): Promise<Record<string, unknown>> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${secretKey}`,
     'Stripe-Version': STRIPE_API_VERSION,
-    'Stripe-Account': connectedAccountId,
+    ...(connectedAccountId ? { 'Stripe-Account': connectedAccountId } : {}),
   };
   if (method === 'POST') {
     headers['Content-Type'] = 'application/x-www-form-urlencoded';
@@ -80,21 +82,24 @@ type StripeSubItem = {
   };
 };
 
-export async function POST(
+async function onPOST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id: membershipId } = await params;
   if (!membershipId) return clientErr(400, 'Missing membership id');
 
-  const userClient = await createClient();
-  const { data: { session } } = await userClient.auth.getSession();
+  const phone = req.headers.get('authorization') != null
+    ? await (await import('@/lib/phoneStaff')).phoneStaff(req)
+    : null;
+  const userClient = phone?.client ?? await createClient();
+  const session = phone ? phone.session : (await userClient.auth.getSession()).data.session;
   if (!session) return clientErr(401, 'Unauthorized');
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'admin') return clientErr(403, 'Forbidden');
+  if (role !== 'owner' && role !== 'admin' && !agentTarget(session?.user?.id)) return clientErr(403, 'Forbidden');
 
-  const tenantId = readTenantId(session) ?? process.env.PORTAL_TENANT_ID ?? '';
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session) ?? process.env.PORTAL_TENANT_ID ?? '';
   if (!tenantId) return clientErr(403, 'No tenant in token — re-authenticate');
 
   const body = await req.json().catch(() => ({})) as {
@@ -157,10 +162,15 @@ export async function POST(
       .single();
 
     let connectedAccountId = (location?.stripe_account_id as string | null) ?? null;
+    let safetyBound = false;
 
     if (billingSafetyEnabled()) {
       try {
-        connectedAccountId = (await agreement(supabase, membershipId, tenantId)).stripe_account_id;
+        const bound = await agreementIfSchemaReady(supabase, membershipId, tenantId);
+        if (bound) {
+          connectedAccountId = bound.stripe_account_id;
+          safetyBound = true;
+        }
       } catch {
         return clientErr(
           409,
@@ -174,12 +184,26 @@ export async function POST(
     }
 
     try {
-      const sub = await stripeRequest(
-        'GET',
-        `subscriptions/${encodeURIComponent(mem.stripe_subscription_id as string)}`,
-        stripeKey,
-        connectedAccountId,
-      );
+      let chargeAccount: string | null = safetyBound ? connectedAccountId : null;
+      let sub: Record<string, unknown>;
+      try {
+        sub = await stripeRequest(
+          'GET',
+          `subscriptions/${encodeURIComponent(mem.stripe_subscription_id as string)}`,
+          stripeKey,
+          chargeAccount,
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (safetyBound || !connectedAccountId || !/no such subscription/i.test(message)) throw error;
+        chargeAccount = connectedAccountId;
+        sub = await stripeRequest(
+          'GET',
+          `subscriptions/${encodeURIComponent(mem.stripe_subscription_id as string)}`,
+          stripeKey,
+          chargeAccount,
+        );
+      }
 
       const items = ((sub.items as { data?: StripeSubItem[] } | undefined)?.data ?? []);
       const firstItem = items[0];
@@ -201,7 +225,7 @@ export async function POST(
         'POST',
         `subscriptions/${encodeURIComponent(mem.stripe_subscription_id as string)}`,
         stripeKey,
-        connectedAccountId,
+        chargeAccount,
         {
           'items[0][id]': firstItem.id,
           'items[0][price_data][currency]': currency,
@@ -273,3 +297,5 @@ export async function POST(
     stripe_updated: stripeUpdated,
   });
 }
+
+export const POST = ownerRoute(onPOST, { ids: { id: 'membership' } });

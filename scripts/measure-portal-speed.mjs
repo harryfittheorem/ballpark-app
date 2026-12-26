@@ -10,7 +10,7 @@
  *   node scripts/measure-portal-speed.mjs [baseUrl] [runs] > result.json
  *
  * For each page it records, as medians over `runs` warm requests:
- *   ttfb  — time until the first byte arrives (first visible paint / loading screen)
+ *   ttfb  — time until the first byte arrives (not a paint or readiness measurement)
  *   total — time until the whole streamed response has arrived
  * for both a full page load and a client-side navigation (RSC) request.
  */
@@ -23,7 +23,7 @@ const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const anon = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!url || !anon || !service) throw Error('Development Supabase environment is required');
-if (!/^http:\/\/(localhost|127\.0\.0\.1)/.test(base)) throw Error('Only measure a local portal server');
+if (![3,4,5].includes(runs) || !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base)) throw Error('Only measure a local portal server');
 const ref = new URL(url).hostname.split('.')[0];
 const options = { auth: { persistSession: false, autoRefreshToken: false }, realtime: { transport: WebSocket } };
 const admin = createClient(url, service, options);
@@ -61,7 +61,7 @@ async function timed(path, cookie, rsc) {
     if (done) break;
     bytes += value.length;
   }
-  return { status: response.status, ttfb: ttfb ?? performance.now() - start, total: performance.now() - start, bytes };
+  return { status: response.status, serverTiming: response.headers.get('server-timing'), ttfb: ttfb ?? performance.now() - start, total: performance.now() - start, bytes };
 }
 
 const median = values => { const s = [...values].sort((a, b) => a - b); return Math.round(s[Math.floor(s.length / 2)]); };
@@ -69,10 +69,10 @@ const median = values => { const s = [...values].sort((a, b) => a - b); return M
 async function measure(path, cookie) {
   const result = { path };
   for (const [label, rsc] of [['page', false], ['navigation', true]]) {
-    await timed(path, cookie, rsc); // warm-up (compiles nothing in production; primes connections)
+    const first=await timed(path, cookie, rsc); // warm-up (compiles nothing in production; primes connections)
     const samples = [];
     for (let i = 0; i < runs; i++) samples.push(await timed(path, cookie, rsc));
-    result[label] = { status: samples[0].status, ttfb: median(samples.map(s => s.ttfb)), total: median(samples.map(s => s.total)), kb: Math.round(samples[0].bytes / 1024) };
+    result[label] = { first, samples, status: samples[0].status, ttfb: median(samples.map(s => s.ttfb)), total: median(samples.map(s => s.total)), kb: Math.round(samples[0].bytes / 1024) };
   }
   return result;
 }
@@ -82,12 +82,12 @@ try {
   const owner = await session(OWNER); issued.push(owner);
   const coach = await session(COACH); issued.push(coach);
   const ownerCookie = cookieHeader(owner), coachCookie = cookieHeader(coach);
-  const tenantId = owner.user.app_metadata?.tenant_id ?? JSON.parse(Buffer.from(owner.access_token.split('.')[1], 'base64url').toString()).tenant_id;
-  const { data: member } = await admin.from('memberships').select('kid_id').eq('tenant_id', tenantId).eq('status', 'active').order('started_at', { ascending: false }).limit(1).maybeSingle();
   const pages = [
-    ['owner dashboard', '/owner', ownerCookie],
+    ['owner dashboard', '/owner/dashboard', ownerCookie],
     ['members', '/owner/members', ownerCookie],
-    ['member detail', member ? `/owner/players/${member.kid_id}` : null, ownerCookie],
+    ['owner agents', '/owner/agents', ownerCookie],
+    ['owner redirect only', '/hq/agents', ownerCookie],
+    ['payments', '/owner/payments', ownerCookie],
     ['schedule', '/owner/schedule', ownerCookie],
     ['crm', '/owner/crm', ownerCookie],
     ['crm data (/api/crm)', '/api/crm', ownerCookie],

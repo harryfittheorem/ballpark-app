@@ -240,7 +240,7 @@ type LocationFields = {
   phone: string; email: string; timezone: string;
 };
 
-function LocationSettingsPanel() {
+function LocationSettingsPanel({ locationIds }: { locationIds: string[] | null }) {
   const [loc, setLoc] = useState<LocationFields | null>(null);
   const [locationId, setLocationId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -251,9 +251,11 @@ function LocationSettingsPanel() {
     const supabase = createClient();
     (async () => {
       try {
-        const { data } = await (supabase as unknown as import('@supabase/supabase-js').SupabaseClient)
+        let query = (supabase as unknown as import('@supabase/supabase-js').SupabaseClient)
           .from('locations')
-          .select('id, name, address, city, state, zip, phone, email, timezone')
+          .select('id, name, address, city, state, zip, phone, email, timezone');
+        if (locationIds) query = query.in('id', locationIds);
+        const { data } = await query
           .order('name', { ascending: true })
           .limit(1)
           .maybeSingle();
@@ -265,7 +267,7 @@ function LocationSettingsPanel() {
       } catch { /* silent */ }
       finally { setLoading(false); }
     })();
-  }, []);
+  }, [locationIds]);
 
   const field = (key: keyof LocationFields) => ({
     value: loc?.[key] ?? '',
@@ -371,7 +373,7 @@ type StaffInviteRow = {
   location_id: string | null; status: string; invited_at: string;
 };
 
-function StaffInvitePanel() {
+function StaffInvitePanel({ locationIds }: { locationIds: string[] | null }) {
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [role, setRole] = useState<'staff' | 'instructor'>('staff');
@@ -384,13 +386,19 @@ function StaffInvitePanel() {
   const loadData = useCallback(async () => {
     const supabase = createClient();
     const sb = supabase as unknown as import('@supabase/supabase-js').SupabaseClient;
+    let locs = sb.from('locations').select('id, name');
+    let sent = sb.from('staff_invites').select('id, email, name, role, location_id, status, invited_at');
+    if (locationIds) {
+      locs = locs.in('id', locationIds);
+      sent = sent.in('location_id', locationIds);
+    }
     const [locsRes, invitesRes] = await Promise.all([
-      sb.from('locations').select('id, name').order('name', { ascending: true }),
-      sb.from('staff_invites').select('id, email, name, role, location_id, status, invited_at').order('invited_at', { ascending: false }).limit(50),
+      locs.order('name', { ascending: true }),
+      sent.order('invited_at', { ascending: false }).limit(50),
     ]);
     if (locsRes.data) setLocations(locsRes.data as LocationOption[]);
     if (invitesRes.data) setInvites(invitesRes.data as StaffInviteRow[]);
-  }, []);
+  }, [locationIds]);
 
   useEffect(() => { void loadData(); }, [loadData]);
 
@@ -642,7 +650,21 @@ function FieldGroup({
   );
 }
 
-export function SettingsContent() {
+/** Settings every location shares: readable, but only an owner of all locations can change them. */
+function SharedSettings({ locked, children }: { locked: boolean; children: React.ReactNode }) {
+  if (!locked) return <>{children}</>;
+  return (
+    <fieldset disabled style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+      <p role="note" style={{ fontSize: 13, color: brand.textMuted, margin: '24px 0 0' }}>
+        These settings apply to every location. Only an owner with access to all locations can change them.
+      </p>
+      {children}
+    </fieldset>
+  );
+}
+
+/** `locationIds` is null for an owner of every location. */
+export function SettingsContent({ locationIds = null }: { locationIds?: string[] | null }) {
   const [policy, setPolicy] = useState<CancellationPolicy>(DEFAULTS);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -744,6 +766,7 @@ export function SettingsContent() {
             </div>
           </div>
         </OCard>
+        <SharedSettings locked={locationIds !== null}>
         <OCard style={{ marginTop: 24 }}>
           <div style={{ padding: '4px 4px 8px' }}>
             <div
@@ -834,8 +857,9 @@ export function SettingsContent() {
 
         <StaffAccessPanel />
         <NotificationSettingsPanel />
-        <LocationSettingsPanel />
-        <StaffInvitePanel />
+        </SharedSettings>
+        <LocationSettingsPanel locationIds={locationIds} />
+        <StaffInvitePanel locationIds={locationIds} />
 
         <OCard style={{ marginTop: 24 }}>
           <div style={{ padding: '4px 4px 8px' }}>

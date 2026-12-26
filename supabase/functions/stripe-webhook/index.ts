@@ -44,9 +44,16 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
+import {
+  buildEmailSender,
+  renderEmailLayout,
+  resolveEmailBranding,
+  sendResendEmail as sendBrandedEmail,
+  type EmailBranding,
+} from '../_shared/email.ts';
 import { billingWebhook, handleAdjustmentWebhook, isAdjustmentWebhookEvent, missingBillingSafetyTable, recordKnownAdjustments } from '../_shared/billing-reconciliation.ts';
 import { provider } from '../_shared/billing-safety.ts';
+import { invoicePaymentEventId } from '../_shared/invoice-payment-id.ts';
 
 const REPLAY_TOLERANCE_SECONDS = 300;
 
@@ -195,11 +202,9 @@ async function sendDunningEmail(opts: {
   parentName: string;
   planName: string;
   amountCents: number;
-  businessName?: string | null;
-  replyToEmail?: string | null;
+  branding: EmailBranding;
 }) {
   const amountStr = `$${(opts.amountCents / 100).toFixed(2)}`;
-  // Deep link opens the Payment Method screen directly in the Ballpark app
   const appDeepLink = 'ballpark://me/payment-method';
 
   const plainText = [
@@ -208,56 +213,43 @@ async function sendDunningEmail(opts: {
     `We were unable to process your ${opts.planName} membership payment of ${amountStr}.`,
     '',
     'Please update your payment method to keep your membership active:',
-    `Open the Ballpark app → Me → Payment Method`,
+    `Open the mobile app → Me → Payment Method`,
     '',
     `Or tap this link on your phone: ${appDeepLink}`,
     '',
     'Stripe will automatically retry the charge once your card is updated.',
     'If payment is not resolved within 7 days, your membership may be paused.',
     '',
-    'Questions? Reply to this email or contact your facility directly.',
+    `Questions? Reply to this email or contact ${opts.branding.businessName} directly.`,
   ].join('\n');
 
-  const sender = buildEmailSender({ businessName: opts.businessName, replyToEmail: opts.replyToEmail });
-  const html = `
-      <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1a1a1a;">
-        <div style="background: #1a1a1a; padding: 24px; border-radius: 8px 8px 0 0;">
-          <h1 style="color: #d4a843; font-size: 22px; margin: 0; font-weight: 700; letter-spacing: 1px;">
-            BALLPARK SPORTS
-          </h1>
-        </div>
-        <div style="padding: 32px; background: #fff; border: 1px solid #e5e5e5; border-top: none; border-radius: 0 0 8px 8px;">
-          <h2 style="font-size: 18px; margin-bottom: 12px; color: #c0392b;">
-            Payment failed — action needed
-          </h2>
-          <p>Hi ${opts.parentName},</p>
-          <p>We were unable to process your <strong>${opts.planName}</strong> membership payment of
-          <strong>${amountStr}</strong>.</p>
-          <p style="margin: 20px 0;">
-            <strong>Fix it in 30 seconds:</strong> Tap the button below to open the Ballpark app
-            and update your payment card in <strong>Me → Payment Method</strong>.
-          </p>
-          <div style="text-align: center; margin: 24px 0;">
-            <a href="${appDeepLink}"
-               style="display: inline-block; background: #d4a843; color: #1a1a1a;
-                      font-weight: 700; font-size: 15px; padding: 14px 28px;
-                      border-radius: 8px; text-decoration: none; letter-spacing: 0.5px;">
-              Update Payment Method →
-            </a>
-          </div>
-          <p style="color: #666; font-size: 13px;">
-            If the button above doesn't open the app, open Ballpark and go to
-            <strong>Me → Payment Method</strong> to add a new card. Stripe will automatically
-            retry the charge. If payment is not resolved within 7 days, your membership
-            may be paused.
-          </p>
-          <hr style="border: none; border-top: 1px solid #e5e5e5; margin: 24px 0;" />
-          <p style="color: #888; font-size: 12px;">
-            Questions? Reply to this email or contact your facility directly.
-          </p>
-        </div>
-      </div>
-    `;
+  const sender = buildEmailSender({
+    businessName: opts.branding.businessName,
+    replyToEmail: opts.branding.replyToEmail,
+  });
+  const html = renderEmailLayout({
+    theme: opts.branding.theme,
+    businessName: opts.branding.businessName,
+    logoUrl: opts.branding.logoUrl,
+    locationName: opts.branding.locationName,
+    eyebrow: 'Payment Failed',
+    heading: 'Action needed — update your payment method',
+    paragraphs: [
+      `Hi ${opts.parentName},`,
+      `We were unable to process your ${opts.planName} membership payment of ${amountStr}.`,
+      'Fix it in 30 seconds: tap the button below to open the mobile app and update your card in Me → Payment Method.',
+    ],
+    details: [
+      { label: 'Plan', value: opts.planName },
+      { label: 'Amount Due', value: amountStr, emphasize: true, tone: 'danger' },
+    ],
+    cta: { label: 'Update Payment Method →', url: appDeepLink },
+    callout: {
+      text: 'Stripe will automatically retry the charge once your card is updated. If payment is not resolved within 7 days, your membership may be paused.',
+      tone: 'warning',
+    },
+    footerNote: `Questions? Reply to this email or contact ${opts.branding.businessName} directly.`,
+  });
 
   const result = await sendBrandedEmail({
     to: opts.toEmail,
@@ -277,19 +269,11 @@ async function resolveSender(
   supabase: ReturnType<typeof createClient>,
   tenantId: string | null | undefined,
   locationId: string | null | undefined,
-): Promise<{ businessName: string | null; replyToEmail: string | null }> {
-  const [tenantRes, locationRes] = await Promise.all([
-    tenantId
-      ? supabase.from('tenants').select('name').eq('id', tenantId).maybeSingle()
-      : Promise.resolve({ data: null }),
-    locationId
-      ? supabase.from('locations').select('email').eq('id', locationId).maybeSingle()
-      : Promise.resolve({ data: null }),
-  ]);
-  return {
-    businessName: (tenantRes.data as { name: string } | null)?.name ?? null,
-    replyToEmail: (locationRes.data as { email: string | null } | null)?.email ?? null,
-  };
+): Promise<EmailBranding> {
+  return resolveEmailBranding(supabase, {
+    tenantId: tenantId ?? null,
+    locationId: locationId ?? null,
+  });
 }
 
 // ─── Escalation email (failure #2) via Resend ────────────────────────────────
@@ -299,8 +283,7 @@ async function sendEscalationEmail(opts: {
   parentName: string;
   planName: string;
   amountCents: number;
-  businessName?: string | null;
-  replyToEmail?: string | null;
+  branding: EmailBranding;
 }) {
   const amountStr = `$${(opts.amountCents / 100).toFixed(2)}`;
   const appDeepLink = 'ballpark://me/payment-method';
@@ -311,50 +294,40 @@ async function sendEscalationEmail(opts: {
     `This is your second failed payment for your ${opts.planName} membership (${amountStr}).`,
     '',
     'Please update your payment method within 7 days or your membership will be paused.',
-    `Open the Ballpark app → Me → Payment Method`,
+    `Open the mobile app → Me → Payment Method`,
     '',
     `Or tap this link on your phone: ${appDeepLink}`,
     '',
-    'Questions? Reply to this email or contact your facility directly.',
+    `Questions? Reply to this email or contact ${opts.branding.businessName} directly.`,
   ].join('\n');
 
-  const sender = buildEmailSender({ businessName: opts.businessName, replyToEmail: opts.replyToEmail });
-  const html = `
-      <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1a1a1a;">
-        <div style="background: #1a1a1a; padding: 24px; border-radius: 8px 8px 0 0;">
-          <h1 style="color: #d4a843; font-size: 22px; margin: 0; font-weight: 700; letter-spacing: 1px;">
-            BALLPARK SPORTS
-          </h1>
-        </div>
-        <div style="padding: 32px; background: #fff; border: 1px solid #e5e5e5; border-top: none; border-radius: 0 0 8px 8px;">
-          <h2 style="font-size: 18px; margin-bottom: 12px; color: #c0392b;">
-            Second failed payment — action needed
-          </h2>
-          <p>Hi ${opts.parentName},</p>
-          <p>This is your <strong>second failed payment</strong> for your <strong>${opts.planName}</strong>
-          membership (<strong>${amountStr}</strong>).</p>
-          <p style="background: #fff3cd; border: 1px solid #ffc107; border-radius: 6px; padding: 12px 16px; margin: 16px 0;">
-            ⚠️ Please update your payment method within <strong>7 days</strong> or your membership will be <strong>paused</strong>.
-          </p>
-          <div style="text-align: center; margin: 24px 0;">
-            <a href="${appDeepLink}"
-               style="display: inline-block; background: #d4a843; color: #1a1a1a;
-                      font-weight: 700; font-size: 15px; padding: 14px 28px;
-                      border-radius: 8px; text-decoration: none; letter-spacing: 0.5px;">
-              Update Payment Method →
-            </a>
-          </div>
-          <p style="color: #666; font-size: 13px;">
-            If the button above doesn't open the app, go to <strong>Me → Payment Method</strong>.
-            Stripe will automatically retry once your card is updated.
-          </p>
-          <hr style="border: none; border-top: 1px solid #e5e5e5; margin: 24px 0;" />
-          <p style="color: #888; font-size: 12px;">
-            Questions? Reply to this email or contact your facility directly.
-          </p>
-        </div>
-      </div>
-    `;
+  const sender = buildEmailSender({
+    businessName: opts.branding.businessName,
+    replyToEmail: opts.branding.replyToEmail,
+  });
+  const html = renderEmailLayout({
+    theme: opts.branding.theme,
+    businessName: opts.branding.businessName,
+    logoUrl: opts.branding.logoUrl,
+    locationName: opts.branding.locationName,
+    eyebrow: 'Second Failed Payment',
+    heading: 'Update your card within 7 days',
+    paragraphs: [
+      `Hi ${opts.parentName},`,
+      `This is your second failed payment for your ${opts.planName} membership (${amountStr}).`,
+    ],
+    details: [
+      { label: 'Plan', value: opts.planName },
+      { label: 'Amount Due', value: amountStr, emphasize: true, tone: 'danger' },
+    ],
+    callout: {
+      title: 'Pause Warning',
+      text: 'Please update your payment method within 7 days or your membership will be paused.',
+      tone: 'warning',
+    },
+    cta: { label: 'Update Payment Method →', url: appDeepLink },
+    footerNote: `Questions? Reply to this email or contact ${opts.branding.businessName} directly.`,
+  });
 
   const result = await sendBrandedEmail({
     to: opts.toEmail,
@@ -377,8 +350,7 @@ async function sendFinalNoticeEmail(opts: {
   parentName: string;
   planName: string;
   amountCents: number;
-  businessName?: string | null;
-  replyToEmail?: string | null;
+  branding: EmailBranding;
 }) {
   const amountStr = `$${(opts.amountCents / 100).toFixed(2)}`;
   const appDeepLink = 'ballpark://me/payment-method';
@@ -389,51 +361,41 @@ async function sendFinalNoticeEmail(opts: {
     `This is your third failed payment for your ${opts.planName} membership (${amountStr}).`,
     '',
     'Your membership will be paused in 24 hours if payment is not resolved.',
-    `Update now: Open the Ballpark app → Me → Payment Method`,
+    `Update now: Open the mobile app → Me → Payment Method`,
     '',
     `Or tap this link on your phone: ${appDeepLink}`,
     '',
-    'Questions? Reply to this email or contact your facility directly.',
+    `Questions? Reply to this email or contact ${opts.branding.businessName} directly.`,
   ].join('\n');
 
-  const sender = buildEmailSender({ businessName: opts.businessName, replyToEmail: opts.replyToEmail });
-  const html = `
-      <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1a1a1a;">
-        <div style="background: #1a1a1a; padding: 24px; border-radius: 8px 8px 0 0;">
-          <h1 style="color: #d4a843; font-size: 22px; margin: 0; font-weight: 700; letter-spacing: 1px;">
-            BALLPARK SPORTS
-          </h1>
-        </div>
-        <div style="padding: 32px; background: #fff; border: 1px solid #e5e5e5; border-top: none; border-radius: 0 0 8px 8px;">
-          <h2 style="font-size: 18px; margin-bottom: 12px; color: #c0392b;">
-            Final notice — membership pausing in 24 hours
-          </h2>
-          <p>Hi ${opts.parentName},</p>
-          <p>This is your <strong>third failed payment</strong> for your <strong>${opts.planName}</strong>
-          membership (<strong>${amountStr}</strong>).</p>
-          <p style="background: #fde8e8; border: 1px solid #e74c3c; border-radius: 6px; padding: 12px 16px; margin: 16px 0; color: #c0392b; font-weight: 600;">
-            🚨 Your membership will be <strong>paused in 24 hours</strong> if payment is not resolved.
-          </p>
-          <p>Update your payment method now to keep your access uninterrupted:</p>
-          <div style="text-align: center; margin: 24px 0;">
-            <a href="${appDeepLink}"
-               style="display: inline-block; background: #c0392b; color: #fff;
-                      font-weight: 700; font-size: 15px; padding: 14px 28px;
-                      border-radius: 8px; text-decoration: none; letter-spacing: 0.5px;">
-              Update Payment Now →
-            </a>
-          </div>
-          <p style="color: #666; font-size: 13px;">
-            Once your card is updated, Stripe will retry automatically. If your membership is paused,
-            it will reactivate as soon as payment succeeds.
-          </p>
-          <hr style="border: none; border-top: 1px solid #e5e5e5; margin: 24px 0;" />
-          <p style="color: #888; font-size: 12px;">
-            Questions? Reply to this email or contact your facility directly.
-          </p>
-        </div>
-      </div>
-    `;
+  const sender = buildEmailSender({
+    businessName: opts.branding.businessName,
+    replyToEmail: opts.branding.replyToEmail,
+  });
+  const html = renderEmailLayout({
+    theme: opts.branding.theme,
+    businessName: opts.branding.businessName,
+    logoUrl: opts.branding.logoUrl,
+    locationName: opts.branding.locationName,
+    eyebrow: 'Final Notice',
+    heading: 'Membership pausing in 24 hours',
+    paragraphs: [
+      `Hi ${opts.parentName},`,
+      `This is your third failed payment for your ${opts.planName} membership (${amountStr}).`,
+      'Update your payment method now to keep your access uninterrupted. Once your card is updated, Stripe will retry automatically.',
+    ],
+    details: [
+      { label: 'Plan', value: opts.planName },
+      { label: 'Amount Due', value: amountStr, emphasize: true, tone: 'danger' },
+    ],
+    callout: {
+      title: 'Immediate Action Required',
+      text: 'Your membership will be paused in 24 hours if payment is not resolved. If paused, it will reactivate as soon as payment succeeds.',
+      tone: 'danger',
+    },
+    cta: { label: 'Update Payment Now →', url: appDeepLink },
+    footerNote: `Questions? Reply to this email or contact ${opts.branding.businessName} directly.`,
+  });
 
   const result = await sendBrandedEmail({
     to: opts.toEmail,
@@ -455,41 +417,36 @@ async function sendReactivationEmail(opts: {
   toEmail: string;
   parentName: string;
   planName: string;
-  businessName?: string | null;
-  replyToEmail?: string | null;
+  branding: EmailBranding;
 }) {
-  const sender = buildEmailSender({ businessName: opts.businessName, replyToEmail: opts.replyToEmail });
-  const html = `
-    <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #1a1a1a;">
-      <div style="background: #1a1a1a; padding: 24px; border-radius: 8px 8px 0 0;">
-        <h1 style="color: #d4a843; font-size: 22px; margin: 0; font-weight: 700; letter-spacing: 1px;">
-          BALLPARK SPORTS
-        </h1>
-      </div>
-      <div style="padding: 32px; background: #fff; border: 1px solid #e5e5e5; border-top: none; border-radius: 0 0 8px 8px;">
-        <h2 style="font-size: 18px; margin-bottom: 12px; color: #27ae60;">
-          ✓ Membership reactivated
-        </h2>
-        <p>Hi ${opts.parentName},</p>
-        <p>Great news — your <strong>${opts.planName}</strong> membership has been
-        <strong style="color: #27ae60;">reactivated</strong>. Payment was received successfully
-        and your membership is now active.</p>
-        <p style="color: #666; font-size: 13px;">
-          Your regular billing cycle resumes on your next billing date. Welcome back!
-        </p>
-        <hr style="border: none; border-top: 1px solid #e5e5e5; margin: 24px 0;" />
-        <p style="color: #888; font-size: 12px;">
-          Questions? Reply to this email or contact your facility directly.
-        </p>
-      </div>
-    </div>
-  `;
+  const sender = buildEmailSender({
+    businessName: opts.branding.businessName,
+    replyToEmail: opts.branding.replyToEmail,
+  });
+  const html = renderEmailLayout({
+    theme: opts.branding.theme,
+    businessName: opts.branding.businessName,
+    logoUrl: opts.branding.logoUrl,
+    locationName: opts.branding.locationName,
+    eyebrow: 'Membership Reactivated',
+    heading: `Your ${opts.planName} is active again`,
+    paragraphs: [
+      `Hi ${opts.parentName},`,
+      `Great news — your ${opts.planName} membership has been reactivated. Payment was received successfully and your membership is now active.`,
+      'Your regular billing cycle resumes on your next billing date. Welcome back!',
+    ],
+    details: [
+      { label: 'Plan', value: opts.planName },
+      { label: 'Status', value: 'Active', emphasize: true, tone: 'success' },
+    ],
+    footerNote: `Questions? Reply to this email or contact ${opts.branding.businessName} directly.`,
+  });
 
   const result = await sendBrandedEmail({
     to: opts.toEmail,
     subject: `Your ${opts.planName} has been reactivated`,
     html,
-    text: `Your ${opts.planName} membership has been reactivated. Payment was received successfully.`,
+    text: `Hi ${opts.parentName}, your ${opts.planName} membership has been reactivated. Payment was received successfully.`,
     ...sender,
   });
   if (!result.ok) {
@@ -563,6 +520,31 @@ Deno.serve(async (req) => {
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
   const supabase = createClient(supabaseUrl, serviceKey);
 
+  // Front-desk POS payments, including paid card links, are recorded by the
+  // same database function the portal uses, so a repeat changes nothing. The
+  // portal's reconcile job sends the receipt.
+  const posObject = event.data.object as { id: string; amount?: number; amount_received?: number; metadata?: Record<string, string> };
+  if (event.type === 'payment_intent.succeeded' && posObject.metadata?.pos_payment_id) {
+    const { data: part, error: partError } = await supabase
+      .from('pos_order_payments')
+      .select('id, tenant_id, pos_order_id, amount_cents')
+      .eq('id', posObject.metadata.pos_payment_id)
+      .maybeSingle();
+    if (partError) return json({ error: { code: 'db_error', message: partError.message } }, 500);
+    if (
+      !part
+      || part.pos_order_id !== posObject.metadata.pos_order_id
+      || part.tenant_id !== posObject.metadata.tenant_id
+      || part.amount_cents !== (posObject.amount_received ?? posObject.amount)
+    ) {
+      console.warn(`[stripe-webhook] POS payment does not match an order part, ignoring pi=${posObject.id}`);
+      return json({ ok: true, ignored: true });
+    }
+    const { error: recordError } = await supabase.rpc('pos_record_payment', { p_payment_id: part.id, p_intent: posObject.id });
+    if (recordError) return json({ error: { code: 'db_error', message: recordError.message } }, 500);
+    return json({ ok: true });
+  }
+
   // Refund and dispute recording is the only path Harry approved (17 Dec 2026).
   // Other events keep today's handlers. With the flag off, these four events
   // fall through and are acknowledged without a ledger write. A refund is
@@ -588,11 +570,19 @@ Deno.serve(async (req) => {
       if (!handled) {
         return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
       }
+      if (event.type.startsWith('charge.dispute.')) {
+        await syncLocationDisputeAlert(supabase, event).catch((e) => {
+          console.warn('[stripe-webhook] dispute alert sync skipped:', e instanceof Error ? e.message : e);
+        });
+      }
       return json({ ok: true });
     } catch (error) {
       console.error('[stripe-webhook] adjustment was not recorded:', error instanceof Error ? error.message : 'unknown');
-      // Retry delivery; never acknowledge an unpersisted adjustment.
-      return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
+      // billing-safety.sql is not on the shared database. Keep today's refund
+      // and dispute recorder instead of failing closed on the missing schema.
+      if (!missingBillingSafetyTable(error)) {
+        return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
+      }
     }
   }
 
@@ -611,12 +601,20 @@ Deno.serve(async (req) => {
         return json({ error: { code: 'billing_reconciliation_required', message: 'Billing event was not safely reconciled' } }, 503);
       }
     }
-  } else if (isAdjustmentWebhookEvent(event.type)) {
-    // Always record Stripe refunds and chargebacks even while the rest of Billing Safety is off.
+  }
+  if (isAdjustmentWebhookEvent(event.type)) {
+    // Record Stripe refunds and chargebacks when Billing Safety is off, or when
+    // the approval-gated billing safety tables are not on this database.
     try {
       const key = Deno.env.get('STRIPE_SECRET_KEY');
       if (!key) throw new Error('Billing provider not configured');
       await handleAdjustmentWebhook(supabase, provider(key), event);
+      // Best-effort: update location dispute alert state for Owner Payments & HQ banners.
+      if (event.type.startsWith('charge.dispute.')) {
+        await syncLocationDisputeAlert(supabase, event).catch((e) => {
+          console.warn('[stripe-webhook] dispute alert sync skipped:', e instanceof Error ? e.message : e);
+        });
+      }
       return json({ ok: true });
     } catch (err) {
       console.error(`[stripe-webhook] adjustment recording failed (${event.type}):`, err instanceof Error ? err.message : err);
@@ -640,7 +638,11 @@ Deno.serve(async (req) => {
         payouts?: { schedule?: { interval?: string; monthly_anchor?: number; weekly_anchor?: string } };
       };
       email?: string;
-      requirements?: { disabled_reason?: string | null };
+      requirements?: {
+        disabled_reason?: string | null;
+        past_due?: string[];
+        currently_due?: string[];
+      };
     };
 
     const status = deriveOnboardingStatus(account);
@@ -659,9 +661,10 @@ Deno.serve(async (req) => {
       else payoutInterval = schedule.interval;
     }
 
+    const nowIso = new Date().toISOString();
     const updates: Record<string, string | null> = {
       stripe_onboarding_status: status,
-      updated_at: new Date().toISOString(),
+      updated_at: nowIso,
     };
     if (accountName) updates.stripe_account_name = accountName;
     if (payoutInterval) updates.stripe_payout_interval = payoutInterval;
@@ -676,7 +679,126 @@ Deno.serve(async (req) => {
       return json({ error: { code: 'db_error', message: dbErr.message } }, 500);
     }
 
+    // Best-effort sync of action_required alert banner state on locations
+    const hasPastDue = (account.requirements?.past_due?.length ?? 0) > 0;
+    const disabledReason = account.requirements?.disabled_reason ?? null;
+    if (status === 'restricted' || disabledReason || hasPastDue) {
+      const msg = disabledReason
+        ? `Account verification required (${disabledReason.replace(/_/g, ' ')}). Resolve directly in Clubhouse Payments.`
+        : 'Stripe requires updated verification details to keep payouts active.';
+      await supabase
+        .from('locations')
+        .update({
+          stripe_payout_alert_status: 'action_required',
+          stripe_payout_alert_message: msg,
+          stripe_payout_alert_at: nowIso,
+        })
+        .eq('stripe_account_id', account.id);
+    } else if (status === 'connected') {
+      await supabase
+        .from('locations')
+        .update({
+          stripe_payout_alert_status: 'none',
+          stripe_payout_alert_message: null,
+          stripe_payout_alert_at: null,
+        })
+        .eq('stripe_account_id', account.id)
+        .eq('stripe_payout_alert_status', 'action_required');
+    }
+
+    // Best-effort sync for HQ franchisor royalty receiving account (Task #924)
+    const franchisorStatus =
+      account.payouts_enabled &&
+      (account.capabilities?.transfers === 'active' || account.capabilities?.card_payments === 'active')
+        ? 'connected'
+        : account.requirements?.disabled_reason
+          ? 'restricted'
+          : 'pending';
+    await supabase
+      .from('hq_royalty_config')
+      .update({
+        franchisor_account_status: franchisorStatus,
+        ...(accountName ? { franchisor_account_name: accountName } : {}),
+        updated_at: nowIso,
+      })
+      .eq('franchisor_stripe_account_id', account.id);
+
     console.log(`[stripe-webhook] account.updated → ${account.id} status=${status}`);
+    return json({ ok: true });
+  }
+
+  // ── payout.paid / payout.failed ───────────────────────────────────────────
+  if (event.type === 'payout.paid' || event.type === 'payout.failed') {
+    const payout = event.data.object as {
+      id: string;
+      amount?: number;
+      currency?: string;
+      status?: string;
+      arrival_date?: number;
+      created?: number;
+      failure_code?: string | null;
+      failure_message?: string | null;
+      metadata?: Record<string, string>;
+    };
+    const accountId = (event.account as string | undefined) ?? payout.metadata?.stripe_account_id ?? null;
+    if (!accountId) {
+      console.log(`[stripe-webhook] ${event.type} without connected account id (platform payout), ignoring`);
+      return json({ ok: true, ignored: true, reason: 'Platform payout without connected account' });
+    }
+
+    const nowIso = new Date().toISOString();
+    const amountCents = typeof payout.amount === 'number' ? payout.amount : null;
+    const payoutAtIso =
+      typeof payout.arrival_date === 'number'
+        ? new Date(payout.arrival_date * 1000).toISOString()
+        : typeof payout.created === 'number'
+          ? new Date(payout.created * 1000).toISOString()
+          : nowIso;
+
+    if (event.type === 'payout.paid') {
+      await supabase
+        .from('locations')
+        .update({
+          stripe_last_payout_status: 'paid',
+          stripe_last_payout_amount_cents: amountCents,
+          stripe_last_payout_at: payoutAtIso,
+          updated_at: nowIso,
+        })
+        .eq('stripe_account_id', accountId);
+
+      // Clear any previous payout_failed alert once a payout succeeds
+      await supabase
+        .from('locations')
+        .update({
+          stripe_payout_alert_status: 'none',
+          stripe_payout_alert_message: null,
+          stripe_payout_alert_at: null,
+        })
+        .eq('stripe_account_id', accountId)
+        .eq('stripe_payout_alert_status', 'payout_failed');
+
+      console.log(`[stripe-webhook] payout.paid → ${accountId} amount=${amountCents}`);
+      return json({ ok: true });
+    }
+
+    const dollars = amountCents !== null ? `$${(amountCents / 100).toFixed(2)}` : 'recent';
+    const detail = payout.failure_message || payout.failure_code?.replace(/_/g, ' ') || 'Check bank account details in Clubhouse Payments';
+    const alertMsg = `Payout (${dollars}) failed: ${detail}. Update your bank details in Clubhouse Payments.`;
+
+    await supabase
+      .from('locations')
+      .update({
+        stripe_last_payout_status: 'failed',
+        stripe_last_payout_amount_cents: amountCents,
+        stripe_last_payout_at: nowIso,
+        stripe_payout_alert_status: 'payout_failed',
+        stripe_payout_alert_message: alertMsg,
+        stripe_payout_alert_at: nowIso,
+        updated_at: nowIso,
+      })
+      .eq('stripe_account_id', accountId);
+
+    console.log(`[stripe-webhook] payout.failed → ${accountId} amount=${amountCents} reason=${detail}`);
     return json({ ok: true });
   }
 
@@ -688,9 +810,16 @@ Deno.serve(async (req) => {
       currency: string;
       amount_received?: number;
       metadata?: Record<string, string>;
+      charges?: { data?: Array<{ receipt_url?: string | null }> };
     };
 
     const amountCents = pi.amount_received ?? pi.amount;
+
+    // HQ Monthly Franchisor Royalty ACH settlement (Task #924)
+    if (pi.metadata?.type === 'franchisor_royalty_ach') {
+      const handled = await handleRoyaltyPaymentIntentEvent(supabase, 'succeeded', pi);
+      return json({ ok: true, royalty: handled });
+    }
 
     // Camp checkout fulfillment fallback (idempotent with /api/mobile/camps/confirm)
     if (pi.metadata?.type === 'camp_purchase') {
@@ -803,6 +932,11 @@ Deno.serve(async (req) => {
     }
 
     if (!order) {
+      // Fallback: check if this PaymentIntent belongs to a monthly royalty statement
+      const royaltyHandled = await handleRoyaltyPaymentIntentEvent(supabase, 'succeeded', pi);
+      if (royaltyHandled.matched) {
+        return json({ ok: true, royalty: royaltyHandled });
+      }
       console.log(`[stripe-webhook] payment_intent.succeeded: no order for pi=${pi.id}, ignoring`);
       return json({ ok: true, ignored: true, reason: 'No order found for this PaymentIntent' });
     }
@@ -849,12 +983,19 @@ Deno.serve(async (req) => {
   if (event.type === 'payment_intent.payment_failed') {
     const pi = event.data.object as {
       id: string;
+      amount?: number;
+      metadata?: Record<string, string>;
       last_payment_error?: {
         code?: string;
         message?: string;
         decline_code?: string;
       };
     };
+
+    if (pi.metadata?.type === 'franchisor_royalty_ach') {
+      const handled = await handleRoyaltyPaymentIntentEvent(supabase, 'failed', pi);
+      return json({ ok: true, royalty: handled });
+    }
 
     const failureReason =
       pi.last_payment_error?.message ??
@@ -873,6 +1014,10 @@ Deno.serve(async (req) => {
     }
 
     if (!order) {
+      const royaltyHandled = await handleRoyaltyPaymentIntentEvent(supabase, 'failed', pi);
+      if (royaltyHandled.matched) {
+        return json({ ok: true, royalty: royaltyHandled });
+      }
       console.log(`[stripe-webhook] payment_intent.payment_failed: no order for pi=${pi.id}, ignoring`);
       return json({ ok: true, ignored: true, reason: 'No order found for this PaymentIntent' });
     }
@@ -918,7 +1063,16 @@ Deno.serve(async (req) => {
 
   // ── payment_intent.canceled ───────────────────────────────────────────────
   if (event.type === 'payment_intent.canceled') {
-    const pi = event.data.object as { id: string };
+    const pi = event.data.object as {
+      id: string;
+      amount?: number;
+      metadata?: Record<string, string>;
+    };
+
+    if (pi.metadata?.type === 'franchisor_royalty_ach') {
+      const handled = await handleRoyaltyPaymentIntentEvent(supabase, 'canceled', pi);
+      return json({ ok: true, royalty: handled });
+    }
 
     const { data: order, error: findErr } = await supabase
       .from('orders')
@@ -932,6 +1086,10 @@ Deno.serve(async (req) => {
     }
 
     if (!order) {
+      const royaltyHandled = await handleRoyaltyPaymentIntentEvent(supabase, 'canceled', pi);
+      if (royaltyHandled.matched) {
+        return json({ ok: true, royalty: royaltyHandled });
+      }
       console.log(`[stripe-webhook] payment_intent.canceled: no order for pi=${pi.id}, ignoring`);
       return json({ ok: true, ignored: true, reason: 'No order found for this PaymentIntent' });
     }
@@ -1142,6 +1300,8 @@ Deno.serve(async (req) => {
       const { error: insertErr } = await supabase
         .from('payment_events')
         .insert({
+          // Mobile enrollment records the same first invoice under this key.
+          id: await invoicePaymentEventId(invoice.id),
           tenant_id: mem.tenant_id,
           family_id: mem.family_id,
           membership_id: mem.id,
@@ -1154,7 +1314,13 @@ Deno.serve(async (req) => {
           created_at: new Date().toISOString(),
         });
 
-      if (insertErr) {
+      if (insertErr?.code === '23505') {
+        // Already recorded concurrently; add only the event's account identity.
+        if (eventAccount) {
+          await supabase.from('payment_events').update({ stripe_account_id: eventAccount })
+            .eq('id', await invoicePaymentEventId(invoice.id));
+        }
+      } else if (insertErr) {
         console.error('[stripe-webhook] invoice.payment_succeeded insert error:', insertErr.message);
         return json({ error: { code: 'db_error', message: insertErr.message } }, 500);
       }
@@ -1199,16 +1365,12 @@ Deno.serve(async (req) => {
       try {
         const stripeKey = Deno.env.get('STRIPE_SECRET_KEY');
         if (stripeKey) {
-          const famSucc2 = mem.families as unknown as { primary_location_id: string };
-          const { data: locSucc2 } = await supabase
-            .from('locations')
-            .select('stripe_account_id')
-            .eq('id', famSucc2.primary_location_id)
-            .maybeSingle();
+          // Scope by eventAccount: undefined for platform Destination Charge
+          // subscriptions, or the connected account id for legacy subscriptions.
           await stripeRemovePause(
             mem.stripe_subscription_id as string,
             stripeKey,
-            Deno.env.get('BILLING_SAFETY_ENABLED') === 'true' ? eventAccount! : (locSucc2?.stripe_account_id as string | null) ?? undefined,
+            eventAccount ?? undefined,
           );
           console.log(`[stripe-webhook] invoice.payment_succeeded: removed Stripe pause for membership=${mem.id}`);
         }
@@ -1261,18 +1423,13 @@ Deno.serve(async (req) => {
 
       if (pendingChange) {
         const stripeKey = Deno.env.get('STRIPE_SECRET_KEY');
-        const famRevert = mem.families as unknown as { primary_location_id: string };
-        const { data: locRevert } = await supabase
-          .from('locations')
-          .select('stripe_account_id')
-          .eq('id', famRevert.primary_location_id)
-          .maybeSingle();
-
         // stripe_subscription_id is now on mem directly (no second fetch needed)
         const subId = mem.stripe_subscription_id as string | null;
 
-        const revertAccount = Deno.env.get('BILLING_SAFETY_ENABLED') === 'true' ? eventAccount : locRevert?.stripe_account_id;
-        if (stripeKey && revertAccount && subId) {
+        // Scope by eventAccount: undefined for platform Destination Charge
+        // subscriptions, or the connected account id for legacy subscriptions.
+        const revertAccount = eventAccount ?? undefined;
+        if (stripeKey && subId) {
           const oldDay = pendingChange.old_anchor_day as number;
           const now = new Date();
           const revertDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), oldDay));
@@ -1296,7 +1453,7 @@ Deno.serve(async (req) => {
                 Authorization: `Bearer ${stripeKey}`,
                 'Content-Type': 'application/x-www-form-urlencoded',
                 'Stripe-Version': '2024-06-20',
-                'Stripe-Account': revertAccount as string,
+                ...(revertAccount ? { 'Stripe-Account': revertAccount } : {}),
               },
               body: enc('trial_end', revertTs),
             },
@@ -1341,14 +1498,13 @@ Deno.serve(async (req) => {
       const reactPromises: Promise<unknown>[] = [];
       if (famReact?.parent_email) {
         const memLocationId = (mem as unknown as { families?: { primary_location_id?: string } }).families?.primary_location_id;
-        const sender = await resolveSender(supabase, mem.tenant_id as string | undefined, memLocationId);
+        const branding = await resolveSender(supabase, mem.tenant_id as string | undefined, memLocationId);
         reactPromises.push(
           sendReactivationEmail({
             toEmail: famReact.parent_email,
             parentName: famReact.parent_first_name ?? 'there',
             planName: (mem as unknown as { plan_name: string }).plan_name,
-            businessName: sender.businessName,
-            replyToEmail: sender.replyToEmail,
+            branding,
           }).catch(err => console.error('[stripe-webhook] sendReactivationEmail error:', err)),
         );
       }
@@ -1509,7 +1665,7 @@ Deno.serve(async (req) => {
 
       // Fan-out: push + email — best-effort via Promise.allSettled, never fail the webhook
       const failLocationId = (mem.families as unknown as { primary_location_id?: string } | undefined)?.primary_location_id;
-      const failSender = await resolveSender(supabase, mem.tenant_id as string | undefined, failLocationId);
+      const failBranding = await resolveSender(supabase, mem.tenant_id as string | undefined, failLocationId);
 
       const { data: family } = await supabase
         .from('families')
@@ -1547,8 +1703,7 @@ Deno.serve(async (req) => {
           parentName: family.parent_first_name ?? 'there',
           planName: mem.plan_name,
           amountCents: invoice.amount_due,
-          businessName: failSender.businessName,
-          replyToEmail: failSender.replyToEmail,
+          branding: failBranding,
         };
         if (newCount === 1) {
           fanOutPromises.push(
@@ -1674,7 +1829,345 @@ Deno.serve(async (req) => {
     return json({ ok: true });
   }
 
+  // ── setup_intent.succeeded / setup_intent.setup_failed (Royalty ACH) ─────
+  if (event.type === 'setup_intent.succeeded' || event.type === 'setup_intent.setup_failed') {
+    const si = event.data.object as {
+      id: string;
+      status?: string;
+      customer?: string;
+      payment_method?: string | { id?: string };
+      mandate?: string | { id?: string };
+      metadata?: Record<string, string>;
+    };
+    if (si.metadata?.purpose === 'franchisor_royalty_ach') {
+      const pmId = typeof si.payment_method === 'string' ? si.payment_method : (si.payment_method?.id ?? null);
+      const mandateId = typeof si.mandate === 'string' ? si.mandate : (si.mandate?.id ?? null);
+      const nowIso = new Date().toISOString();
+      const nextStatus = event.type === 'setup_intent.succeeded' ? 'active' : 'failed';
+      await supabase
+        .from('location_royalty_payment_methods')
+        .update({
+          ...(pmId ? { stripe_payment_method_id: pmId } : {}),
+          ...(mandateId ? { stripe_mandate_id: mandateId } : {}),
+          mandate_status: nextStatus,
+          ...(nextStatus === 'active' ? { authorized_at: nowIso } : {}),
+          updated_at: nowIso,
+        })
+        .eq('stripe_setup_intent_id', si.id);
+      console.log(`[stripe-webhook] ${event.type} → royalty ACH setup_intent=${si.id} status=${nextStatus}`);
+      return json({ ok: true });
+    }
+  }
+
   // ── All other events — acknowledge so Stripe stops retrying ───────────────
   console.log(`[stripe-webhook] ignored event type=${event.type}`);
   return json({ ok: true, ignored: true, reason: `Unhandled event type: ${event.type}` });
 });
+
+async function syncLocationDisputeAlert(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: { from: (table: string) => any },
+  event: { type: string; account?: string; data: { object: Record<string, unknown> } },
+): Promise<void> {
+  const dispute = event.data.object as {
+    id?: string;
+    amount?: number;
+    status?: string;
+    reason?: string;
+    metadata?: Record<string, string>;
+  };
+
+  let accountId: string | null = (event.account as string | undefined) ?? null;
+  if (!accountId && dispute.id) {
+    const { data: adj } = await supabase
+      .from('billing_adjustments')
+      .select('stripe_account_id')
+      .eq('stripe_object_id', dispute.id)
+      .eq('kind', 'dispute')
+      .maybeSingle();
+    accountId = (adj as { stripe_account_id?: string | null } | null)?.stripe_account_id ?? null;
+  }
+  if (!accountId) return;
+
+  // Count currently open disputes for this location's Stripe account
+  const openStates = ['needs_response', 'warning_needs_response', 'under_review', 'warning_under_review'];
+  const { count } = await supabase
+    .from('billing_adjustments')
+    .select('id', { count: 'exact', head: true })
+    .eq('stripe_account_id', accountId)
+    .eq('kind', 'dispute')
+    .in('state', openStates);
+
+  const openCount = typeof count === 'number'
+    ? count
+    : (event.type === 'charge.dispute.closed' ? 0 : 1);
+
+  const nowIso = new Date().toISOString();
+  if (openCount > 0) {
+    const amountDollars = typeof dispute.amount === 'number' ? ` ($${(dispute.amount / 100).toFixed(2)})` : '';
+    const reasonText = dispute.reason ? ` — ${dispute.reason.replace(/_/g, ' ')}` : '';
+    await supabase
+      .from('locations')
+      .update({
+        stripe_open_dispute_count: openCount,
+        stripe_payout_alert_status: 'dispute_open',
+        stripe_payout_alert_message: `${openCount} open card dispute${openCount === 1 ? '' : 's'}${amountDollars}${reasonText}. Review in Clubhouse Payments.`,
+        stripe_payout_alert_at: nowIso,
+        updated_at: nowIso,
+      })
+      .eq('stripe_account_id', accountId);
+  } else {
+    await supabase
+      .from('locations')
+      .update({
+        stripe_open_dispute_count: 0,
+        updated_at: nowIso,
+      })
+      .eq('stripe_account_id', accountId);
+
+    await supabase
+      .from('locations')
+      .update({
+        stripe_payout_alert_status: 'none',
+        stripe_payout_alert_message: null,
+        stripe_payout_alert_at: null,
+      })
+      .eq('stripe_account_id', accountId)
+      .eq('stripe_payout_alert_status', 'dispute_open');
+  }
+}
+
+// ─── HQ Monthly Franchisor Royalty ACH Reconciliation (Task #924) ────────────
+
+async function handleRoyaltyPaymentIntentEvent(
+  supabase: ReturnType<typeof createClient>,
+  outcome: 'succeeded' | 'failed' | 'canceled',
+  pi: {
+    id: string;
+    amount?: number;
+    amount_received?: number;
+    metadata?: Record<string, string>;
+    charges?: { data?: Array<{ receipt_url?: string | null }> };
+    last_payment_error?: { code?: string; message?: string; decline_code?: string };
+  },
+): Promise<{ matched: boolean; statementId?: string; status?: string }> {
+  const statementIdMeta = pi.metadata?.statement_id ?? null;
+
+  let query = supabase
+    .from('royalty_statements')
+    .select('id, tenant_id, location_id, billing_month, total_due_cents, status, stripe_payment_intent_id, receipt_url');
+
+  if (statementIdMeta) {
+    query = query.eq('id', statementIdMeta);
+  } else {
+    query = query.eq('stripe_payment_intent_id', pi.id);
+  }
+
+  const { data: stmt, error: findErr } = await query.maybeSingle();
+  if (findErr || !stmt) {
+    return { matched: false };
+  }
+
+  const nowIso = new Date().toISOString();
+  const receiptUrl = pi.charges?.data?.[0]?.receipt_url ?? stmt.receipt_url ?? null;
+
+  if (outcome === 'succeeded') {
+    if (stmt.status === 'paid') {
+      return { matched: true, statementId: stmt.id, status: 'paid' };
+    }
+
+    await Promise.all([
+      supabase
+        .from('royalty_statements')
+        .update({
+          status: 'paid',
+          stripe_payment_intent_id: pi.id,
+          paid_at: nowIso,
+          failure_reason: null,
+          receipt_url: receiptUrl,
+          updated_at: nowIso,
+        })
+        .eq('id', stmt.id),
+      supabase
+        .from('royalty_collection_attempts')
+        .update({
+          status: 'paid',
+          settled_at: nowIso,
+          failure_code: null,
+          failure_reason: null,
+          updated_at: nowIso,
+        })
+        .eq('statement_id', stmt.id)
+        .eq('stripe_payment_intent_id', pi.id),
+    ]);
+
+    await sendRoyaltyStatusEmail(supabase, {
+      statementId: stmt.id,
+      tenantId: stmt.tenant_id,
+      locationId: stmt.location_id,
+      billingMonth: stmt.billing_month,
+      amountCents: Number(stmt.total_due_cents ?? pi.amount_received ?? pi.amount ?? 0),
+      outcome: 'paid',
+      receiptUrl,
+    }).catch((err) => {
+      console.error('[stripe-webhook] royalty paid email failed:', err instanceof Error ? err.message : err);
+    });
+
+    console.log(`[stripe-webhook] royalty ACH succeeded → statement=${stmt.id} pi=${pi.id}`);
+    return { matched: true, statementId: stmt.id, status: 'paid' };
+  }
+
+  const failureCode =
+    outcome === 'canceled'
+      ? 'canceled'
+      : (pi.last_payment_error?.decline_code ?? pi.last_payment_error?.code ?? 'ach_failed');
+  const failureReason =
+    outcome === 'canceled'
+      ? 'ACH royalty payment was canceled.'
+      : (pi.last_payment_error?.message ?? 'ACH bank debit failed. Please verify the authorized bank account.');
+
+  // Never downgrade an already-paid statement
+  if (stmt.status === 'paid') {
+    return { matched: true, statementId: stmt.id, status: 'paid' };
+  }
+
+  await Promise.all([
+    supabase
+      .from('royalty_statements')
+      .update({
+        status: 'failed',
+        failed_at: nowIso,
+        failure_reason: failureReason,
+        updated_at: nowIso,
+      })
+      .eq('id', stmt.id),
+    supabase
+      .from('royalty_collection_attempts')
+      .update({
+        status: outcome === 'canceled' ? 'canceled' : 'failed',
+        failure_code: failureCode,
+        failure_reason: failureReason,
+        updated_at: nowIso,
+      })
+      .eq('statement_id', stmt.id)
+      .eq('stripe_payment_intent_id', pi.id),
+  ]);
+
+  await sendRoyaltyStatusEmail(supabase, {
+    statementId: stmt.id,
+    tenantId: stmt.tenant_id,
+    locationId: stmt.location_id,
+    billingMonth: stmt.billing_month,
+    amountCents: Number(stmt.total_due_cents ?? pi.amount ?? 0),
+    outcome: 'failed',
+    failureReason,
+  }).catch((err) => {
+    console.error('[stripe-webhook] royalty failure email failed:', err instanceof Error ? err.message : err);
+  });
+
+  console.log(`[stripe-webhook] royalty ACH ${outcome} → statement=${stmt.id} pi=${pi.id} reason="${failureReason}"`);
+  return { matched: true, statementId: stmt.id, status: 'failed' };
+}
+
+async function sendRoyaltyStatusEmail(
+  supabase: ReturnType<typeof createClient>,
+  opts: {
+    statementId: string;
+    tenantId: string;
+    locationId: string;
+    billingMonth: string;
+    amountCents: number;
+    outcome: 'paid' | 'failed';
+    failureReason?: string | null;
+    receiptUrl?: string | null;
+  },
+): Promise<void> {
+  const [locRes, mandateRes, hqCfgRes, superAdminsRes, branding] = await Promise.all([
+    supabase.from('locations').select('name, email').eq('id', opts.locationId).maybeSingle(),
+    supabase
+      .from('location_royalty_payment_methods')
+      .select('authorized_email, bank_name, bank_last4')
+      .eq('location_id', opts.locationId)
+      .maybeSingle(),
+    supabase
+      .from('hq_royalty_config')
+      .select('notification_email')
+      .limit(1)
+      .maybeSingle(),
+    supabase.from('super_admins').select('email').limit(5),
+    resolveSender(supabase, opts.tenantId, opts.locationId),
+  ]);
+
+  const locationName = (locRes.data as { name?: string } | null)?.name ?? 'Franchise Location';
+  const ownerEmail =
+    (locRes.data as { email?: string | null } | null)?.email ??
+    (mandateRes.data as { authorized_email?: string | null } | null)?.authorized_email ??
+    null;
+  const hqEmail =
+    (hqCfgRes.data as { notification_email?: string | null } | null)?.notification_email ??
+    ((superAdminsRes.data ?? [])[0] as { email?: string } | undefined)?.email ??
+    null;
+
+  const recipients = [...new Set([ownerEmail, hqEmail].filter((e): e is string => Boolean(e && e.trim())))];
+  if (recipients.length === 0) return;
+
+  const amountStr = `$${(opts.amountCents / 100).toFixed(2)}`;
+  const bankInfo = mandateRes.data as { bank_name?: string | null; bank_last4?: string | null } | null;
+  const bankLabel = bankInfo?.bank_last4
+    ? `${bankInfo.bank_name ?? 'Bank'} ••••${bankInfo.bank_last4}`
+    : 'ACH Bank Account';
+
+  const isPaid = opts.outcome === 'paid';
+  const subject = isPaid
+    ? `Royalty Payment Confirmed — ${locationName} (${opts.billingMonth})`
+    : `Action Required: Royalty ACH Failed — ${locationName} (${opts.billingMonth})`;
+
+  const sender = buildEmailSender({
+    businessName: 'Infinite Hitting HQ',
+    replyToEmail: hqEmail ?? branding.replyToEmail,
+  });
+
+  const html = renderEmailLayout({
+    theme: branding.theme,
+    businessName: 'Infinite Hitting HQ',
+    logoUrl: branding.logoUrl,
+    locationName,
+    eyebrow: isPaid ? 'Royalty Receipt' : 'Royalty Collection Failed',
+    heading: isPaid
+      ? `Monthly royalty payment settled (${opts.billingMonth})`
+      : `Monthly royalty ACH debit failed (${opts.billingMonth})`,
+    paragraphs: isPaid
+      ? [
+          `The monthly franchisor royalty ACH payment for ${locationName} (${opts.billingMonth}) has settled successfully.`,
+          'You can view the full statement breakdown at any time in the Clubhouse portal.',
+        ]
+      : [
+          `The monthly franchisor royalty ACH debit for ${locationName} (${opts.billingMonth}) could not be completed.`,
+          'Please verify the authorized bank account and available funds so HQ can retry collection.',
+        ],
+    details: [
+      { label: 'Location', value: locationName },
+      { label: 'Billing Month', value: opts.billingMonth },
+      { label: 'Payment Method', value: bankLabel },
+      {
+        label: isPaid ? 'Amount Paid' : 'Amount Due',
+        value: amountStr,
+        emphasize: true,
+        tone: isPaid ? 'success' : 'danger',
+      },
+      ...(!isPaid && opts.failureReason
+        ? [{ label: 'Failure Reason', value: opts.failureReason, tone: 'danger' as const }]
+        : []),
+    ],
+    ...(opts.receiptUrl ? { cta: { label: 'View Stripe Receipt →', url: opts.receiptUrl } } : {}),
+    footerNote: 'Infinite Hitting HQ · Monthly Franchisor Royalty Billing',
+  });
+
+  const text = isPaid
+    ? `Monthly franchisor royalty payment settled for ${locationName} (${opts.billingMonth}): ${amountStr} via ${bankLabel}.`
+    : `Monthly franchisor royalty ACH failed for ${locationName} (${opts.billingMonth}): ${amountStr}. Reason: ${opts.failureReason ?? 'ACH debit failed'}.`;
+
+  for (const to of recipients) {
+    await sendBrandedEmail({ to, subject, html, text, ...sender });
+  }
+}

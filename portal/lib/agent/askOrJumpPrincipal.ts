@@ -27,7 +27,8 @@ const db = (): SupabaseClient => createServiceClient() as unknown as SupabaseCli
 
 async function loadInternalClient(): Promise<string> {
   const client = db();
-  const { data: found } = await client.from('agent_clients').select('id').eq('software_id', ASK_OR_JUMP_SOFTWARE_ID).order('created_at', { ascending: true }).limit(1).maybeSingle();
+  const { data: found,error:lookupError } = await client.from('agent_clients').select('id').eq('software_id', ASK_OR_JUMP_SOFTWARE_ID).order('created_at', { ascending: true }).limit(1).maybeSingle();
+  if(lookupError)throw new Error('Could not verify assistant access');
   if (found?.id) return found.id as string;
   const { data: created, error } = await client.from('agent_clients')
     .insert({ client_name: ASK_OR_JUMP_LABEL, redirect_uris: [], software_id: ASK_OR_JUMP_SOFTWARE_ID }).select('id').single();
@@ -41,7 +42,7 @@ function toActive(row: GrantRow): ActiveGrant {
   return {
     id: row.id, clientId: row.client_id, clientName: ASK_OR_JUMP_LABEL, userId: row.user_id, tenantId: row.tenant_id, label: row.label,
     capabilityGroups: row.capability_groups ? row.capability_groups.filter(isCapabilityGroup) : null,
-    locationIds: row.location_ids, limits: parseLimits(row.limits), stopped: Boolean(row.stopped_at), expiresAt: row.expires_at,
+    readOnly:row.read_only,locationIds: row.location_ids, limits: parseLimits(row.limits), stopped: Boolean(row.stopped_at), expiresAt: row.expires_at,
   };
 }
 
@@ -52,21 +53,22 @@ export async function askOrJumpGrant(userId: string, tenantId: string | null): P
   const find = async () => {
     let query = client.from('agent_grants').select('*').eq('client_id', cid).eq('user_id', userId);
     query = tenantId ? query.eq('tenant_id', tenantId) : query.is('tenant_id', null);
-    const { data } = await query.order('created_at', { ascending: true }).limit(1).maybeSingle();
+    const { data,error } = await query.order('created_at', { ascending: true }).limit(1).maybeSingle();
+    if(error)throw new Error('Could not verify assistant access');
     return data as GrantRow | null;
   };
   let row = await find();
   if (!row) {
     const { error } = await client.from('agent_grants').insert({
       client_id: cid, user_id: userId, tenant_id: tenantId, label: ASK_OR_JUMP_LABEL,
-      capability_groups: null, limits: {}, expires_at: new Date(Date.now() + LIFETIME_MS).toISOString(),
+      capability_groups: null, location_ids:null, limits: {}, expires_at: new Date(Date.now() + LIFETIME_MS).toISOString(),
     });
     if (error) throw new Error('Could not set up the Ask or jump principal');
     row = await find();
     if (!row) throw new Error('Could not set up the Ask or jump principal');
   }
   // Revoked stays revoked (writes are refused by the ledger). Otherwise keep it alive while it is used.
-  if (!row.revoked_at && new Date(row.expires_at).getTime() - Date.now() < RENEW_BEFORE_MS) {
+  if (!row.revoked_at && row.expires_at !== null && new Date(row.expires_at).getTime() - Date.now() < RENEW_BEFORE_MS) {
     const expires = new Date(Date.now() + LIFETIME_MS).toISOString();
     await client.from('agent_grants').update({ expires_at: expires }).eq('id', row.id).is('revoked_at', null);
     row = { ...row, expires_at: expires };

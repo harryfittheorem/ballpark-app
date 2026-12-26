@@ -1,7 +1,9 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireStaffPosAuth } from '@/lib/pos/staffAuth';
 import { normalizeProductCategory } from '@/lib/pos/calculations';
+import { resolvePackSettings } from '@/lib/pos/packSettings';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,6 +23,8 @@ export type CatalogProductRow = {
   inventory_count: number | null;
   is_active: boolean;
   sort_order: number;
+  pack_session_type_id: string | null;
+  pack_sessions: number | null;
 };
 
 /**
@@ -28,7 +32,7 @@ export type CatalogProductRow = {
  * Lists all products (retail, points rewards, or dual) for the caller's tenant.
  * Accessible to owner and admin roles.
  */
-export async function GET(req: NextRequest) {
+async function onGET(req: NextRequest) {
   const auth = await requireStaffPosAuth();
   if (!auth.ok) return auth.response;
 
@@ -40,7 +44,7 @@ export async function GET(req: NextRequest) {
   let query = supabase
     .from('products')
     .select(
-      'id, tenant_id, name, description, sku, category, image_url, points_cost, dollar_price_cents, is_redeemable, is_purchasable, inventory_count, is_active, sort_order',
+      'id, tenant_id, name, description, sku, category, image_url, points_cost, dollar_price_cents, is_redeemable, is_purchasable, inventory_count, is_active, sort_order, pack_session_type_id, pack_sessions',
     )
     .eq('tenant_id', auth.tenantId)
     .order('sort_order', { ascending: true })
@@ -61,7 +65,7 @@ export async function GET(req: NextRequest) {
  * POST /api/owner/products
  * Creates a sellable retail item, points reward, or dual product.
  */
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const auth = await requireStaffPosAuth();
   if (!auth.ok) return auth.response;
 
@@ -77,6 +81,8 @@ export async function POST(req: NextRequest) {
     is_purchasable?: boolean;
     inventory_count?: number | null;
     is_active?: boolean;
+    pack_session_type_id?: string | null;
+    pack_sessions?: number | null;
   };
   try {
     body = (await req.json()) as typeof body;
@@ -134,9 +140,12 @@ export async function POST(req: NextRequest) {
   const isActive = body.is_active !== false;
 
   const supabase = createServiceClient();
+  const pack = await resolvePackSettings(supabase, auth.tenantId, category, body);
+  if ('error' in pack) return NextResponse.json({ error: pack.error }, { status: 422 });
   const { data, error } = await supabase
     .from('products')
     .insert({
+      ...pack,
       tenant_id: auth.tenantId,
       name,
       description,
@@ -151,7 +160,7 @@ export async function POST(req: NextRequest) {
       is_active: isActive,
     })
     .select(
-      'id, tenant_id, name, description, sku, category, image_url, points_cost, dollar_price_cents, is_redeemable, is_purchasable, inventory_count, is_active, sort_order',
+      'id, tenant_id, name, description, sku, category, image_url, points_cost, dollar_price_cents, is_redeemable, is_purchasable, inventory_count, is_active, sort_order, pack_session_type_id, pack_sessions',
     )
     .single();
 
@@ -161,3 +170,6 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ product: data }, { status: 201 });
 }
+
+export const GET = ownerRoute(onGET, { tenantWide: 'write' });
+export const POST = ownerRoute(onPOST, { tenantWide: 'write' });

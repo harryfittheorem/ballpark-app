@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { jsonError, noStore, requireOwnerVideoApi, requireScopedPlayer } from '@/lib/playerVideos/access';
 import { createPlayerVideoUpload } from '@/lib/playerVideos/mux';
 import { listDemoClips, listPlayerVideos } from '@/lib/playerVideos/queries';
@@ -6,7 +7,7 @@ import { parseCreateVideoBody, PlayerVideoError } from '@/lib/playerVideos/valid
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function onGET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const auth = await requireOwnerVideoApi();
     if (!auth.ok) return auth.response;
@@ -21,7 +22,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   }
 }
 
-export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function onPOST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const auth = await requireOwnerVideoApi();
     if (!auth.ok) return auth.response;
@@ -88,3 +89,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     return jsonError(err);
   }
 }
+
+export const GET = ownerRoute(onGET, { ids: { id: 'kid' } });
+export const POST = ownerRoute(onPOST, { ids: { id: 'kid' } });

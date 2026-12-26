@@ -564,3 +564,423 @@ mtime_ms = 1797029819323
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/066fb533-7103-48c4-9927-d928eaf069a2/7f23fe92-34bd-4e4b-95d9-e634f9815dd0"
 storage_version_token = "1797029843107700"
 content_type = "image/jpeg"
+
+[[outputs]]
+id = "mt5-b43Z7bjOFR89d5oZl"
+uri = "file://attached_assets/testing_screenshot/wk3ae1.jpg"
+type = "image"
+title = "Scenario 1: HQ Settings — Blended Processing Fees (#923)"
+description = "Option A blended processing rates (3.49% + $0.30 one-off, 3.50% recurring, 6.00% royalty) verified with edit, save, reload persistence, and restore."
+logical_id = "dbb0efc8-3b9c-42a8-954c-f54e0b44aeff"
+content_hash = "sha256:37de11507bd0a4b5f3324463b143b1d6bc58c2711868ee4573a2b8273ef7d28a"
+size = 104414
+mtime_ms = 1797791687529
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/dbb0efc8-3b9c-42a8-954c-f54e0b44aeff/ff3b91ff-7595-4333-8f60-e03ea09f191d"
+storage_version_token = "1797791849785163"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "j4EZcBkUoA4HTu6gZRCqA"
+uri = "file://attached_assets/testing_screenshot/qw7y8i.jpg"
+type = "image"
+title = "Scenario 2a: HQ Locations — Connect Status & Payout Alerts (#923)"
+description = "HQ Locations table showing Clubhouse Payments connection statuses and payout/verification alert banner."
+logical_id = "7082ea21-24ea-4d63-84d4-31229dd7d3d5"
+content_hash = "sha256:28a0107bf009e52ede366515518c2757145b0f35d7348b0f2e458e05a4e0974b"
+size = 131858
+mtime_ms = 1797791687537
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/7082ea21-24ea-4d63-84d4-31229dd7d3d5/381d27e7-24be-459a-8e96-1cb312f0aeef"
+storage_version_token = "1797791850387656"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "YxW9JF7b4_anb9x8w5z4M"
+uri = "file://attached_assets/testing_screenshot/egdqv3.jpg"
+type = "image"
+title = "Scenario 2b: HQ New Location — One-Step Launch Modal (#923)"
+description = "One-step location creation modal with Option A blended rates, pre-created Stripe connected account toggle, and optional owner invite fields."
+logical_id = "18cc52c0-5132-469d-b27e-b50d6a879957"
+content_hash = "sha256:f31571e5e17997901c167f9e1dd41d463f86c6235b3f93308512679ff4929f46"
+size = 71544
+mtime_ms = 1797791687537
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/18cc52c0-5132-469d-b27e-b50d6a879957/abb2010b-3742-42d3-a060-7dc0e587737e"
+storage_version_token = "1797791850957906"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "aVUnQ_kJ4FVsmVbFSkxMo"
+uri = "file://attached_assets/testing_screenshot/b2ep83.jpg"
+type = "image"
+title = "Scenario 3: HQ Revenue — Payout Alerts & Royalty Link (#923/#924)"
+description = "HQ Revenue KPIs, payout/dispute monitoring banner, per-location revenue breakdown, and Monthly Royalties navigation."
+logical_id = "26fa99c7-88db-48a4-a425-12c2f0898451"
+content_hash = "sha256:b5e3de295f9439f4fd35c8fd5137e6f9fb187d5cbf571dc3972739b70fd223ca"
+size = 128564
+mtime_ms = 1797791687538
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/26fa99c7-88db-48a4-a425-12c2f0898451/aa8c3233-d68f-4d34-8461-38ed53b9ecc8"
+storage_version_token = "1797791851503761"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "C_6_mbFmFRXrxsy5XRUvS"
+uri = "file://attached_assets/testing_screenshot/57l6r9.jpg"
+type = "image"
+title = "Scenario 4a: HQ Monthly Royalties — Closed Month 2026-11 (#924)"
+description = "Default closed billing month (2026-11) showing KPIs ($647.00 net eligible, $38.82 due at 6%), franchisor receiving account banner, and location statements."
+logical_id = "bd3fca9a-0246-4b86-b9e4-c136f7bb497b"
+content_hash = "sha256:b6a289a8ad838715d33a5d870ac2a5e4d24b5fda3b3b307bad52e79e6c811802"
+size = 133666
+mtime_ms = 1797791687539
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/bd3fca9a-0246-4b86-b9e4-c136f7bb497b/3c6a08ca-8f2c-46ef-b334-61cf18884b4e"
+storage_version_token = "1797791852152871"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "GA-b2k1wyRP_I8jBxOj4f"
+uri = "file://attached_assets/testing_screenshot/3atn2p.jpg"
+type = "image"
+title = "Scenario 4b: HQ Monthly Royalties — Recalculated 2026-12 (#924)"
+description = "Month switcher to 2026-12 recalculating Net Eligible ($12,016.00 after $9,636.00 refunds) and 6% Total Due ($720.96)."
+logical_id = "b8ebebb3-4616-41b5-ad07-d10a01b3462e"
+content_hash = "sha256:b83000bbc8b4cee813af73348cf1c3da2c826f29f743bf570ded4bef370ceaba"
+size = 132933
+mtime_ms = 1797791687540
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/b8ebebb3-4616-41b5-ad07-d10a01b3462e/c45d9aed-7726-4d00-a0c7-a1612b1637bf"
+storage_version_token = "1797791853061712"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "bwZgTrmR95skhE6wqQLmN"
+uri = "file://attached_assets/testing_screenshot/zo9bfg.jpg"
+type = "image"
+title = "Scenario 4c: HQ Royalty Adjustment — -$5.00 Credit Saved (#924)"
+description = "Manual credit adjustment (-$5.00) applied to Frisco Academy draft statement, recalculating Total Due from $38.82 to $33.82."
+logical_id = "49a5ddcb-d786-454f-876b-006d09cc73c4"
+content_hash = "sha256:82038557efd591688c1d76fdd5c0ad0b96d4e3bc36993f703cae48a7149ff96f"
+size = 134662
+mtime_ms = 1797791687540
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/49a5ddcb-d786-454f-876b-006d09cc73c4/ee9e5c2e-6733-45f6-a563-fb72b86c1812"
+storage_version_token = "1797791853622881"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "fbOnQYoDODDWULkkf2VIn"
+uri = "file://attached_assets/testing_screenshot/kshnwt.jpg"
+type = "image"
+title = "Scenario 4d: HQ Royalty Adjustment — +$5.00 Reversal & Guardrail (#924)"
+description = "Offsetting +$5.00 debit restores Total Due to $38.82, with Charge Royalty disabled until the franchisor receiving account is connected."
+logical_id = "c3ea2b82-b402-4bc5-9623-c3ea6c0edab9"
+content_hash = "sha256:ee58f4780f67bd2237323418efc525eb3e3ad00722bdcb38e94e8e88df1ee789"
+size = 134631
+mtime_ms = 1797791687542
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/c3ea2b82-b402-4bc5-9623-c3ea6c0edab9/99c6f0c5-2850-4c2d-afe1-e53ed4ee1750"
+storage_version_token = "1797791854213315"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "Acmh-amah1XAOseayuHB2"
+uri = "file://attached_assets/testing_screenshot/7xxqfb.jpg"
+type = "image"
+title = "Scenario 5a: Owner Payments — Embedded Clubhouse Payments (#923)"
+description = "Live Stripe Connect Embedded Components (Notification Banner, Balances & Payouts) on /owner/payments with zero external Stripe dashboard links."
+logical_id = "98008fa7-3e74-4c8a-93a0-d7bd8dfcfe7b"
+content_hash = "sha256:efe05b34ddbf943c808fa9be25eb645cc0613d0dbb7e08bfabaf6c25c2412847"
+size = 127824
+mtime_ms = 1797791581853
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/98008fa7-3e74-4c8a-93a0-d7bd8dfcfe7b/b1340066-de5a-4069-8878-7f08258f57bc"
+storage_version_token = "1797791854781880"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "h6AafuUSAxeAaWkrzYvzF"
+uri = "file://attached_assets/testing_screenshot/5xm16t.jpg"
+type = "image"
+title = "Scenario 5b: Owner Payments — Sync Status Verified (#923)"
+description = "Clicking Sync Status calls POST /api/stripe/connect/sync-status (200) and displays the live status confirmation banner."
+logical_id = "45e4f131-9622-4e0a-96a4-2907727ddbf7"
+content_hash = "sha256:ad5ac261a649626456269e46498a898c03cd8f30228b656beb38b787167a3832"
+size = 127738
+mtime_ms = 1797791581853
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/45e4f131-9622-4e0a-96a4-2907727ddbf7/29c795ca-0835-47ac-abe7-77670401910f"
+storage_version_token = "1797791855345736"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "dv-oSF-d8XIf9qYdBmFyV"
+uri = "file://attached_assets/testing_screenshot/0cne18.jpg"
+type = "image"
+title = "Scenario 6a: Owner ACH Setup — Stripe Financial Connections Modal (#924)"
+description = "Clicking Authorize ACH Bank Account calls POST /api/owner/royalties/ach-setup (200) and opens the live Stripe Financial Connections institution selector."
+logical_id = "b82ffb51-81a7-4756-a831-95dcd375e9e2"
+content_hash = "sha256:67a7b8bd0f594c52eae635e9a570b016f808e7804dd2075a28fabe8105c3b16f"
+size = 86370
+mtime_ms = 1797791581849
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/b82ffb51-81a7-4756-a831-95dcd375e9e2/41460731-e42c-48f5-b8d9-ba6470f3bb23"
+storage_version_token = "1797791855877800"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "jkmj9Vwu2TKE_Ed4dpy5h"
+uri = "file://attached_assets/testing_screenshot/siy3zn.jpg"
+type = "image"
+title = "Scenario 6b: Owner Royalty Billing & Statements History (Post-Fix) (#924)"
+description = "Updated Franchisor Monthly Royalty Billing section displaying 6% monthly ACH copy and populated read-only Royalty Statements History for 2026-11 and 2026-12."
+logical_id = "908ce216-8c7c-4586-b74c-987f2362202f"
+content_hash = "sha256:2a203974c0f83f44c7e01a615b903653888a62b6f7223a7f0c3ca46477344c08"
+size = 147457
+mtime_ms = 1797791798225
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/908ce216-8c7c-4586-b74c-987f2362202f/3c29a243-e68b-4563-87e0-29eecc5a3188"
+storage_version_token = "1797791856412824"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "qEXPbqX_Q58Zu82fYvfR5"
+uri = "file://screenshots/enrollment-receipt/payment-confirmation.png"
+type = "image"
+title = "Payment confirmation on the GM phone"
+description = "Preview mode, so it shows no real receipt number and sends no email"
+logical_id = "6292c91c-7952-4526-b2ea-8c7021dd30a6"
+content_hash = "sha256:5c8c7970d06b0c9ffb87accae3acd1a6de9f3609716915acea640e2e6a27c5c2"
+size = 54581
+mtime_ms = 1797919354216
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/6292c91c-7952-4526-b2ea-8c7021dd30a6/869505f8-8f2e-4572-ae5d-eed42156e44a"
+storage_version_token = "1797919526806906"
+content_type = "image/png"
+
+[[outputs]]
+id = "N0i_pjlCj7J0idHA-q6MT"
+uri = "file://screenshots/enrollment-receipt/declined-card.png"
+type = "image"
+title = "Declined card"
+description = "No success screen; staff can enter another card"
+logical_id = "7223cfac-8011-48bc-a0a6-182c41621fe1"
+content_hash = "sha256:592446cbf93cf31318a1ec82c7b7a5e99323c1de1b27d3792a7db1b9890acbe5"
+size = 52798
+mtime_ms = 1797919353511
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/7223cfac-8011-48bc-a0a6-182c41621fe1/861916ee-6566-4e16-9fac-5c216aa719ec"
+storage_version_token = "1797919527376632"
+content_type = "image/png"
+
+[[outputs]]
+id = "2UIsmapuHThMur-b6e8zR"
+uri = "file://screenshots/enrollment-receipt/receipt-email.png"
+type = "image"
+title = "Receipt email"
+description = "Rendered from the real template with sample data; not actually sent"
+logical_id = "df8a38c2-b99c-4f42-9564-77ab56d5073d"
+content_hash = "sha256:f027ca35d3b50987aaffc50c1468b5686f88c81507256612ebb3962cd22cb75f"
+size = 50031
+mtime_ms = 1797919354680
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/df8a38c2-b99c-4f42-9564-77ab56d5073d/c478a326-29ce-4da6-b6ad-76f2d169adaa"
+storage_version_token = "1797919527926598"
+content_type = "image/png"
+
+[[outputs]]
+id = "2VPSZ14wsgHZqD5nr4oul"
+uri = "file://screenshots/enrollment-receipt/member-billing-history.png"
+type = "image"
+title = "Charge in the member profile"
+description = "Preview mode"
+logical_id = "27fe5832-aa41-445b-9e18-f885ef02a4f5"
+content_hash = "sha256:eb615eb715b683548ba376b725e429e6b317b9429bc5bb6bea8e5d1765ddcfd2"
+size = 56659
+mtime_ms = 1797919354633
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/27fe5832-aa41-445b-9e18-f885ef02a4f5/33af330f-8779-457c-9cb0-77ba125bde9d"
+storage_version_token = "1797919528477878"
+content_type = "image/png"
+
+[[outputs]]
+id = "BmQdtOh17qBXYk6QE7rq0"
+uri = "file://generated-artifacts/book-session-qa/live-04-coach-assigned.png"
+type = "image"
+title = "Coach assigned on Manage session"
+description = "Live-mode test with a simulated backend."
+logical_id = "19937dc1-c1bd-4cd5-b54a-646b49dc92a1"
+content_hash = "sha256:8461024d97974ff107f2fa5fa8687c458e48278a5a944d6c515f84aa59222cc3"
+size = 67514
+mtime_ms = 1797920944866
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/19937dc1-c1bd-4cd5-b54a-646b49dc92a1/75e7650b-d9c1-4e32-ab3c-3ab66dbdc0aa"
+storage_version_token = "1797920982056273"
+content_type = "image/png"
+
+[[outputs]]
+id = "El_B9wspIJSgU7zQZUAca"
+uri = "file://generated-artifacts/book-session-qa/05-booking-confirmed.png"
+type = "image"
+title = "Booking confirmed pop-up"
+description = "Sample data."
+logical_id = "7c17fc96-404d-45b0-ab72-ea4d4a7042d0"
+content_hash = "sha256:e5b3657bd84bea2200d43ad83100331960c65b6d2a11a3bac148ed88df56acf5"
+size = 60548
+mtime_ms = 1797920955127
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/7c17fc96-404d-45b0-ab72-ea4d4a7042d0/a2f7571d-a94a-4df1-8c5a-23c1e858db84"
+storage_version_token = "1797920979773969"
+content_type = "image/png"
+
+[[outputs]]
+id = "OCtmd7OafVqZlbF92hDe5"
+uri = "file://generated-artifacts/book-session-qa/06-booking-edit-sheet.png"
+type = "image"
+title = "Edit booking sheet"
+description = "Sample data."
+logical_id = "c085a1fc-2ec0-4097-ab4e-f461d83f39fd"
+content_hash = "sha256:8ae15bd3eaacc6abf7b7d0ee6e9876b8299da5f0aea27a13bd4b3d9bb8e90564"
+size = 48792
+mtime_ms = 1797920955224
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/c085a1fc-2ec0-4097-ab4e-f461d83f39fd/05f3f307-a331-400d-9319-a6df5b01cfd4"
+storage_version_token = "1797920980368937"
+content_type = "image/png"
+
+[[outputs]]
+id = "ZNEIDDS99GHN_9Nm2MnTJ"
+uri = "file://generated-artifacts/book-session-qa/07-booking-updated.png"
+type = "image"
+title = "Booking updated pop-up"
+description = "Sample data."
+logical_id = "8786449a-11dc-4070-8e9d-bb51545ff4e5"
+content_hash = "sha256:7fae20c96d538898fb653961a17a9bd78db8334c8f4953b1fdc07b6c3bebb02d"
+size = 62824
+mtime_ms = 1797920955644
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/8786449a-11dc-4070-8e9d-bb51545ff4e5/9004ff59-1581-40c0-b576-0274d6cfc890"
+storage_version_token = "1797920980929192"
+content_type = "image/png"
+
+[[outputs]]
+id = "lkkKc1TUiPHOcSsScV08L"
+uri = "file://generated-artifacts/book-session-qa/live-02-free-cage.png"
+type = "image"
+title = "Cage dropdown with free cages only"
+description = "Live-mode test with a simulated backend."
+logical_id = "0453b922-9191-42e0-abcf-2b9643e0efba"
+content_hash = "sha256:f9310a2fbcc2f67cb432dc95fc9a87a57f4dce07a1d499254646577c807d2e7f"
+size = 45108
+mtime_ms = 1797920941820
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/0453b922-9191-42e0-abcf-2b9643e0efba/b65bbb20-885c-4334-82fa-867f41203095"
+storage_version_token = "1797920981492881"
+content_type = "image/png"
+
+[[outputs]]
+id = "jIqDKGUo4NrIPWBjEdoMW"
+uri = "file://generated-artifacts/book-session-qa/live-05-move-refused.png"
+type = "image"
+title = "Refused move now explains why"
+description = "Live-mode test with a simulated backend on the Who's Here screen."
+logical_id = "053b7745-ea40-4beb-887c-e543b78a199c"
+content_hash = "sha256:a14ec3a6661552337d22fe5734625baec39496a56fd1babb421bbe17cfbbd2b2"
+size = 42620
+mtime_ms = 1797924310923
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/053b7745-ea40-4beb-887c-e543b78a199c/c598bb8d-8245-4e90-9869-5ac18faf8750"
+storage_version_token = "1797924344977783"
+content_type = "image/png"
+
+[[outputs]]
+id = "kDcNfWyH4rod6Me68TGvD"
+uri = "file://screenshots/purchase-success/pos-total-row.png"
+type = "image"
+title = "New Total due today row"
+description = "Quick Sale screen with the plain total row (demo data)"
+logical_id = "1e32ad20-1cf1-4beb-bc34-9b332f7934c4"
+content_hash = "sha256:572375bfd03bacb299433fe950b32d9504fcd1e741c33fffac906db8630e3e2a"
+size = 23261
+mtime_ms = 1798014500225
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/1e32ad20-1cf1-4beb-bc34-9b332f7934c4/a9c0e371-400b-43d9-b24f-95b8c902b913"
+storage_version_token = "1798015278546638"
+content_type = "image/png"
+
+[[outputs]]
+id = "L7nkWU70Dg_VqkYxGa5DH"
+uri = "file://screenshots/purchase-success/book-first-session.png"
+type = "image"
+title = "Book first session now opens booking"
+description = "Booking screen for the newly enrolled member (demo data)"
+logical_id = "fd2d43b5-1531-4569-9807-02579f1ef811"
+content_hash = "sha256:b15d8d07d6c39fd8cea73547f28507959462c40af4808e1f275b534a6e85e76c"
+size = 41811
+mtime_ms = 1798015964928
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/fd2d43b5-1531-4569-9807-02579f1ef811/9474a2ec-af32-46df-95eb-477f8a2f23b6"
+storage_version_token = "1798016001536409"
+content_type = "image/png"
+
+[[outputs]]
+id = "_puzuKjLNNr7xrhizbVQR"
+uri = "file://generated-artifacts/popups/popups-1-pos.png"
+type = "image"
+title = "Pop-ups: point of sale"
+description = "Screenshots with demo data"
+logical_id = "f2d94fa4-5b3e-4f64-8f99-7f4c94dad041"
+content_hash = "sha256:4d355bfdbb2dc2b9fd10ddb6180547729eed27834c03af9cbd55a22aeab42597"
+size = 179640
+mtime_ms = 1798016374621
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/f2d94fa4-5b3e-4f64-8f99-7f4c94dad041/5c45d431-de4c-4e61-9ec5-ddaa803e5781"
+storage_version_token = "1798016378685306"
+content_type = "image/png"
+
+[[outputs]]
+id = "AsmqUauLBULTO7zzV45nV"
+uri = "file://generated-artifacts/popups/popups-2-members.png"
+type = "image"
+title = "Pop-ups: enrollment and memberships"
+description = "Screenshots with demo data"
+logical_id = "97fe589f-c3fd-4848-8ae0-c853f79c3b43"
+content_hash = "sha256:d4e9318becef6a95a684e889498d0b538bfdb64f5b41684ba0ba4992973ab020"
+size = 230914
+mtime_ms = 1798016374788
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/97fe589f-c3fd-4848-8ae0-c853f79c3b43/97420891-64b7-4db3-8278-511b989355d7"
+storage_version_token = "1798016379308732"
+content_type = "image/png"
+
+[[outputs]]
+id = "tAIEZgA-EY5SCAeQLmaae"
+uri = "file://generated-artifacts/popups/popups-3-parents-hq.png"
+type = "image"
+title = "Pop-ups: parents and HQ"
+description = "Screenshots with demo data"
+logical_id = "7381479a-17b4-4ced-a225-d38ab378d839"
+content_hash = "sha256:9dde910c39ad2fbef8039763d00683e8426687265c9bc95c2c5c60c59d927bea"
+size = 127363
+mtime_ms = 1798016374912
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/7381479a-17b4-4ced-a225-d38ab378d839/1947ba42-201b-4740-8ce7-1bfb50c372de"
+storage_version_token = "1798016379908598"
+content_type = "image/png"
+
+[[outputs]]
+id = "yJnGh_ccFZRZaOS-RvU6V"
+uri = "file://generated-artifacts/password/iphone.png"
+type = "image"
+title = "Password saved screen on iPhone"
+description = "Simulated iPhone, test password, no real account touched"
+logical_id = "d3d46d76-3918-4335-be02-e9a010d3faed"
+content_hash = "sha256:dcac918029d2901016e3de88106f2199149ff22bf856fc146c5e660b4a824ec3"
+size = 672419
+mtime_ms = 1798018729362
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/d3d46d76-3918-4335-be02-e9a010d3faed/9280df7c-d84e-4c74-9e3f-d90e734d7d79"
+storage_version_token = "1798018740140890"
+content_type = "image/png"
+
+[[outputs]]
+id = "K_BLAU_ouJsfO0AN6n8DT"
+uri = "file://docs/database-fix-plan.md"
+type = "text"
+title = "Database fix plan"
+description = "Staff role security fix is prepared, with the rollout order. Nothing applied to the live database."
+logical_id = "8cba4697-b20d-4b94-b08d-5447ecbb9c9e"
+content_hash = "sha256:c57388d2c631725e963757510a6c08fb4bb4c79673af86f446d076396577b67e"
+size = 4361
+mtime_ms = 1798126628955
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/8cba4697-b20d-4b94-b08d-5447ecbb9c9e/837d5794-7c7f-4381-a035-86e3f779d239"
+storage_version_token = "1798126631152872"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "s7vtlQvu83XHcfk6cHof_"
+uri = "file://.local/staff-role-review.csv"
+type = "table"
+title = "Staff account review list"
+description = "46 staff accounts with role, business and last sign-in. Contains email addresses."
+logical_id = "6b8df7bf-d7e2-472c-b699-7b49a06bbd7a"
+content_hash = "sha256:e7a70c2b9fbe150573f9d5684758479087057b3518ac02f7f687cb9e84ff825b"
+size = 6381
+mtime_ms = 1798127564099
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4799229d-16d5-4596-8bee-aa8967d74d38/6b8df7bf-d7e2-472c-b699-7b49a06bbd7a/7adc6e4e-6805-4bc1-b47f-a95501a4b726"
+storage_version_token = "1798127575727203"
+content_type = "text/csv"

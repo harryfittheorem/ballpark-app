@@ -1,3 +1,4 @@
+import {invalidateScheduleReferences} from '@/lib/scheduleReferences';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -57,5 +58,6 @@ export async function PATCH(
     .eq('id', id);
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  invalidateScheduleReferences();
   return NextResponse.json({ success: true });
 }

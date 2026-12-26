@@ -1,5 +1,6 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { readAppRole } from "@/lib/auth";
 
 type CookieWrite = { name: string; value: string; options: CookieOptions };
 
@@ -55,6 +56,23 @@ export async function updateSession(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.searchParams.set("reason", "unauthenticated");
+    return NextResponse.redirect(url);
+  }
+
+  // Parents have no portal pages. Send them out before any layout or page runs:
+  // those render in parallel, and some pages redirect elsewhere first. A token
+  // without a staff claim may just be stale, so app_metadata is checked too,
+  // as the layouts do. /logout clears the session cookies.
+  const metaRole = user?.app_metadata?.app_role;
+  if (
+    session &&
+    (protectedPath || path.startsWith("/staff")) &&
+    readAppRole(session) === "parent" &&
+    (!metaRole || metaRole === "parent")
+  ) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/logout";
+    url.search = "?reason=parent";
     return NextResponse.redirect(url);
   }
 

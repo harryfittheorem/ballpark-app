@@ -1,9 +1,10 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { CANCELLATION_REASONS } from '@/lib/supabase/ownerQueries';
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   try {
     const { tenantId } = await requireOwnerContext();
     const { membershipId, reason, competitorName } = await req.json() as { membershipId: string; reason: string | null; competitorName?: string | null };
@@ -38,3 +39,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Unknown error' }, { status: 500 });
   }
 }
+
+export const POST = ownerRoute(onPOST);

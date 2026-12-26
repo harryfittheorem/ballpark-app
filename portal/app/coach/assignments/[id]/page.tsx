@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getRequestAuth } from "@/lib/supabase/requestAuth";
@@ -93,7 +94,7 @@ function pickOne<T>(v: T | T[] | null): T | null {
   return Array.isArray(v) ? (v[0] ?? null) : v;
 }
 
-export default async function AssignmentDetailPage({
+async function AssignmentDetailPage({
   params,
   searchParams,
 }: {
@@ -378,3 +379,5 @@ function Field({
     </div>
   );
 }
+
+export default ownerPage(AssignmentDetailPage, { ids: { id: 'assignment' } });

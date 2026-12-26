@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 /**
  * /admin/memberships/plans — Membership plan tier management.
  *
@@ -42,7 +43,7 @@ function fmtPlanType(row: PlanRow): string {
   return "EFT (Unlimited)";
 }
 
-export default async function MembershipPlansPage({
+async function MembershipPlansPage({
   searchParams,
 }: {
   searchParams?: Promise<{ ok?: string; error?: string; view?:string }>;
@@ -242,3 +243,5 @@ function PlanCard({ row }: { row: PlanRow }) {
     </li>
   );
 }
+
+export default ownerPage(MembershipPlansPage);

@@ -142,10 +142,15 @@ async function serviceClient() {
   return (await import("../supabase/serviceClient")).createServiceClient();
 }
 
-function isReleaseMissingError(code?: string, message?: string): boolean {
+// Only treat an error as "release not installed" when the missing object is one of the bulk
+// messaging functions/tables themselves. Errors raised from inside an installed function
+// (for example "operator does not exist: text = uuid") are real bugs and must be shown as-is.
+export function isReleaseMissingError(code?: string, message?: string): boolean {
+  const text = message || "";
+  if (!/crm_bulk_/i.test(text)) return false;
   return (
     ["PGRST202", "42P01", "42883"].includes(code || "") ||
-    /does not exist|could not find the function/i.test(message || "")
+    /does not exist|could not find the function/i.test(text)
   );
 }
 
@@ -390,7 +395,7 @@ async function defaultCreateBatch(
   const { data, error } = await db.rpc("crm_bulk_create_batch", {
     p_tenant: ctx.tenantId,
     p_actor: ctx.userId,
-    p_role: ctx.role,
+    p_role: ctx.dbRole ?? ctx.role,
     p_location: loc,
     p_args: args,
   });
@@ -420,7 +425,7 @@ async function defaultListBatches(
   const { data, error } = await db.rpc("crm_bulk_list_batches", {
     p_tenant: ctx.tenantId,
     p_actor: ctx.userId,
-    p_role: ctx.role,
+    p_role: ctx.dbRole ?? ctx.role,
     p_location: loc,
     p_batch_id: batchId ? assertUUID(batchId) : null,
   });
@@ -453,7 +458,7 @@ async function defaultControlBatch(
   const { data, error } = await db.rpc("crm_bulk_control_batch", {
     p_tenant: ctx.tenantId,
     p_actor: ctx.userId,
-    p_role: ctx.role,
+    p_role: ctx.dbRole ?? ctx.role,
     p_location: loc,
     p_batch_id: bid,
     p_action: action,

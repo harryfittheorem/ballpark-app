@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { Activity, ArrowLeft, ArrowUpRight, Ban, Briefcase, ChevronDown, ChevronUp, FileText, History, Mail, MessageCircle, MessageSquare, Phone, Plus, Search, RefreshCw, SlidersHorizontal, Star, Tag, UserPlus, Workflow, X } from "lucide-react";
+import { Activity, ArrowLeft, ArrowUpRight, Ban, Briefcase, ChevronDown, ChevronUp, FileText, History, Mail, MessageCircle, MessageSquare, Phone, Plus, Search, RefreshCw, SlidersHorizontal, Star, Tag, Trash2, UserPlus, Workflow, X } from "lucide-react";
 import CRMExperienceDialog from "./CRMExperienceDialog";
 import ContactFiltersDrawer, { buildActiveFilterChips } from "./ContactFiltersDrawer";
 import ContactTagsEditor, { tagScopeLabel } from "./ContactTagsEditor";
@@ -104,6 +104,7 @@ export default function CRMContactsExperience(props: Props) {
   const [bulkActionsOpen, setBulkActionsOpen] = useState(false);
   const [bulkActionsBatchId, setBulkActionsBatchId] = useState("");
   const [reviewRequestOpen, setReviewRequestOpen] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState<CRMContact[] | null>(null);
   const PAGE_SIZE = 50;
   const serial = useRef(0), writing = useRef(false);
   const url = `/api/crm/contacts?${props.preview ? "preview=1&" : ""}location_id=${encodeURIComponent(props.locationId)}`;
@@ -394,6 +395,21 @@ export default function CRMContactsExperience(props: Props) {
       <span className="ghc-bulk-actions-sep" aria-hidden="true" />
       <button type="button" className="ghc-btn primary" disabled={busy} onClick={() => setBulkComposerChannel("sms")}><MessageSquare size={14}/>Send SMS</button>
       <button type="button" className="ghc-btn primary" disabled={busy} onClick={() => setBulkComposerChannel("email")}><Mail size={14}/>Send Email</button>
+      <button type="button" className="ghc-btn primary" disabled={busy} onClick={() => setBulkComposerChannel("workflow_enroll")}><Workflow size={14}/>Enroll in Workflow</button>
+      <button
+        type="button"
+        className="ghc-btn"
+        disabled={busy}
+        style={{ color: "#991b1b", borderColor: "rgba(153, 27, 27, 0.3)" }}
+        onClick={() => {
+          const targets = selectAllMatching
+            ? visible.slice(0, 500)
+            : contacts.filter(item => checked.includes(item.id));
+          if (targets.length > 0) setDeleteConfirm(targets);
+        }}
+      >
+        <Trash2 size={14} />Delete selected
+      </button>
       <button className="ghc-btn" onClick={clearSelection}>Clear selection</button><small>{selectAllMatching ? "Bulk messaging supports all matching contacts (no 100-contact limit)." : "Bulk tagging supports up to 100 contacts; bulk messaging has no limit."}</small></div>}
     {canBulk && allPageSelected && visible.length > pageContacts.length && !selectAllMatching && <div className="ghc-select-all-banner" role="status">
       <span>All {pageContacts.length} contacts on this page are selected.</span>
@@ -420,7 +436,7 @@ export default function CRMContactsExperience(props: Props) {
           <button className="ghc-tag-add" aria-label={`Edit tags for ${c.name}`} onClick={() => open(c, "tags")}><Plus size={12}/></button></div></td>
         <td>{unique(contactSources(c)).join(", ") || "Unknown"}</td><td>{unique(contactOwners(c)).join(", ") || "Unassigned"}</td>
         <td><div className="ghc-contact-dates">{([["Created", c.created_at], ["Updated", c.updated_at], ["Last activity", c.last_activity_at]] as const).map(([label, value]) => <span key={label}><small>{label}</small><time dateTime={value || undefined}>{date(value)}</time></span>)}</div></td>
-        <td><a className="ghc-btn" href={enrollHref} aria-label={`Enroll Contact ${c.name}`}><UserPlus size={13}/> Enroll Contact</a></td>
+        <td><div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "nowrap" }}><a className="ghc-btn" href={enrollHref} aria-label={`Enroll Contact ${c.name}`}><UserPlus size={13}/> Enroll Contact</a><button type="button" className="ghc-btn" aria-label={`Delete contact ${c.name}`} title={`Delete ${c.name}`} disabled={busy} style={{ color: "#991b1b", borderColor: "rgba(153, 27, 27, 0.3)", padding: "6px 8px" }} onClick={() => setDeleteConfirm([c])}><Trash2 size={13}/></button></div></td>
       </tr>;
       })}
     </tbody></table>{!loading && !visible.length && <div className="ghc-empty"><strong>{error && !snapshot ? "Contacts unavailable" : "No matching contacts"}</strong><p>{filters.segment === "review" ? "No contacts currently need status review." : "Try another search or clear the filters. Missing membership evidence is shown under Needs review."}</p><button className="ghc-btn" onClick={() => { setFilters({ ...EMPTY_FILTERS }); setActiveList(""); }}>Clear filters</button></div>}</div>
@@ -533,6 +549,16 @@ export default function CRMContactsExperience(props: Props) {
                     </button>
                   </>
                 )}
+                <button
+                  type="button"
+                  className="ghc-btn"
+                  aria-label={`Delete contact ${selected.name}`}
+                  disabled={busy}
+                  style={{ color: "#991b1b", borderColor: "rgba(153, 27, 27, 0.3)" }}
+                  onClick={() => setDeleteConfirm([selected])}
+                >
+                  <Trash2 size={13} /> Delete
+                </button>
                 <button type="button" className="ghc-btn" aria-label="Close contact details" disabled={busy} onClick={requestClose}>
                   <X size={15} />
                 </button>
@@ -986,6 +1012,71 @@ export default function CRMContactsExperience(props: Props) {
     </CRMExperienceDialog>}
     {opportunityOpen && <CRMExperienceDialog label="Edit contact opportunity" busy={busy} onClose={() => setOpportunityOpen(false)}>{props.feedback}{props.detail}</CRMExperienceDialog>}
     {opportunityModal && props.opportunityEditor?.(opportunityModal, () => { setOpportunityModal(null); void loadPipelines(); void reload(); props.onCreated?.(); })}
+    {deleteConfirm && deleteConfirm.length > 0 && (
+      <CRMExperienceDialog
+        label="Delete contact permanently"
+        busy={saving}
+        onClose={() => setDeleteConfirm(null)}
+      >
+        {feedback}
+        <form
+          onSubmit={async e => {
+            e.preventDefault();
+            const targetIds = deleteConfirm.map(item => item.id);
+            const targetCount = targetIds.length;
+            const ok = await command({
+              kind: "contact_delete",
+              contact_ids: targetIds,
+            });
+            if (ok) {
+              setDeleteConfirm(null);
+              clearSelection();
+              if (selectedId && targetIds.includes(selectedId)) {
+                setSelectedId("");
+              }
+              setNotice(
+                targetCount === 1
+                  ? `Deleted "${deleteConfirm[0].name}" permanently.`
+                  : `Deleted ${targetCount} contacts permanently.`,
+              );
+            }
+          }}
+        >
+          <h2>
+            {deleteConfirm.length === 1
+              ? `Delete "${deleteConfirm[0].name}" permanently?`
+              : `Delete ${deleteConfirm.length} contacts permanently?`}
+          </h2>
+          <p>
+            This permanently deletes {deleteConfirm.length === 1 ? "this CRM contact" : `these ${deleteConfirm.length} CRM contacts`} along with their CRM conversation history, workflow runs, opportunities, notes, custom values, and tags. This cannot be undone.
+          </p>
+          {deleteConfirm.length > 1 && (
+            <p style={{ fontSize: 12.5, color: "var(--ui-text-2)" }}>
+              Selected: {deleteConfirm.slice(0, 5).map(c => c.name).join(", ")}
+              {deleteConfirm.length > 5 ? ` and ${deleteConfirm.length - 5} more` : ""}.
+            </p>
+          )}
+          {deleteConfirm.some(c => Boolean(c.family_id)) && (
+            <p style={{ fontSize: 12.5, color: "#92400e", background: "rgba(217, 119, 6, 0.1)", padding: "8px 10px", borderRadius: 6 }}>
+              Note: Linked Member/Parent accounts, kids, bookings, and Stripe billing are never deleted — only CRM lead records are removed.
+            </p>
+          )}
+          <div className="ghc-drawer-actions">
+            <button type="button" className="ghc-btn" disabled={saving} onClick={() => setDeleteConfirm(null)}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="ghc-btn"
+              disabled={saving}
+              style={{ background: "#991b1b", color: "#fff", borderColor: "#991b1b" }}
+            >
+              {saving ? "Deleting…" : deleteConfirm.length === 1 ? "Delete permanently" : `Delete ${deleteConfirm.length} permanently`}
+            </button>
+          </div>
+        </form>
+      </CRMExperienceDialog>
+    )}
     {listDialog && <CRMExperienceDialog label={listDialog === "delete" ? "Delete saved list" : "Save contact list"} busy={saving} onClose={() => setListDialog(null)}>{feedback}
       <form onSubmit={async e => {
         e.preventDefault();
@@ -1062,7 +1153,8 @@ export default function CRMContactsExperience(props: Props) {
         onLaunched={(batch: BulkBatchSummary) => {
           setBulkComposerChannel(null);
           clearSelection();
-          setNotice(`Bulk ${batch.channel.toUpperCase()} "${batch.name}" queued for ${batch.eligible_count} eligible contact${batch.eligible_count === 1 ? "" : "s"}.`);
+          const actionLabel = batch.channel === "workflow_enroll" ? "Workflow enrollment" : `Bulk ${batch.channel.toUpperCase()}`;
+          setNotice(`${actionLabel} "${batch.name}" queued for ${batch.eligible_count} eligible contact${batch.eligible_count === 1 ? "" : "s"}.`);
           setBulkActionsBatchId(batch.id);
           setBulkActionsOpen(true);
         }}

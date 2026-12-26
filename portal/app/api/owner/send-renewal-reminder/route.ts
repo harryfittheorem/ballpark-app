@@ -1,8 +1,11 @@
+import { ownerRoute, parentEmailRefs } from '@/lib/owner/scope';
+import { agentTarget } from '@/lib/agent/requestScope';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { getTenantName } from '@/lib/supabase/ownerQueries';
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import { buildEmailSender, renderEmailLayout, resolveEmailBranding, sendResendEmail } from '@/lib/email';
 import {
   claimIdempotencyKey,
   completeIdempotencyKey,
@@ -27,7 +30,7 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   }
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'super_admin') {
+  if (role !== 'owner' && role !== 'super_admin' && !agentTarget(session?.user?.id)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
@@ -47,7 +50,7 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
   }
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   const tenantScope = tenantId ?? session.user.id;
   const normalizedEmail = parentEmail.trim().toLowerCase();
 
@@ -94,6 +97,10 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   }
 
   const businessName = tenantId ? await getTenantName(supabase, tenantId) : 'Your facility';
+  const branding = await resolveEmailBranding(createServiceClient(), {
+    tenantId,
+    businessNameOverride: businessName,
+  });
 
   const hasExpiry  = !!expiresAtLabel;
   const hasBalance = sessionsRemaining != null;
@@ -102,36 +109,51 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
     ? `${kidName}'s ${planName} expires ${expiresAtLabel} — renew to keep the momentum going`
     : `${kidName} is running low on sessions — time to renew`;
 
-  const detailLine = hasExpiry && hasBalance
-    ? `<p><strong>${sessionsRemaining} session${sessionsRemaining !== 1 ? 's' : ''} remaining</strong> and the pack expires on <strong>${expiresAtLabel}</strong>.</p>`
+  const detailSentence = hasExpiry && hasBalance
+    ? `${sessionsRemaining} session${sessionsRemaining !== 1 ? 's' : ''} remaining and the pack expires on ${expiresAtLabel}.`
     : hasExpiry
-    ? `<p>The pack expires on <strong>${expiresAtLabel}</strong>.</p>`
+    ? `The pack expires on ${expiresAtLabel}.`
     : hasBalance
-    ? `<p><strong>${sessionsRemaining} session${sessionsRemaining !== 1 ? 's' : ''} remaining</strong> on the ${planName}.</p>`
-    : `<p>The ${planName} is running low.</p>`;
+    ? `${sessionsRemaining} session${sessionsRemaining !== 1 ? 's' : ''} remaining on the ${planName}.`
+    : `The ${planName} is running low.`;
 
-  const html = `
-    <div style="font-family:sans-serif;max-width:600px;margin:0 auto;color:#2D2B2A">
-      <div style="background:#2D2B2A;padding:24px;text-align:center">
-        <span style="color:#F1E5AD;font-size:20px;font-weight:700">&#9971; Infinite Hitting</span>
-      </div>
-      <div style="padding:32px">
-        <p>Hi ${parentName},</p>
-        <p>Just a heads-up — ${kidName}'s <strong>${planName}</strong> is coming up for renewal.</p>
-        ${detailLine}
-        <p>Renewing now keeps ${kidName} on track without any gap in training. Consistent reps are how good hitters become great ones.</p>
-        <p>Reply to this email, give us a call, or renew directly through the Ballpark app.</p>
-        <p>We're looking forward to keeping ${kidName} in the cages.</p>
-        <p>— The Infinite Hitting Coaching Team</p>
-      </div>
-      <div style="background:#F6F4F1;padding:16px;text-align:center;font-size:12px;color:#888">
-        Infinite Hitting Performance &middot; You're receiving this because you're a member.
-      </div>
-    </div>
-  `;
+  const details: Array<{ label: string; value: string; tone?: 'default' | 'accent' | 'warning' }> = [
+    { label: 'Athlete', value: kidName },
+    { label: 'Plan', value: planName },
+  ];
+  if (hasBalance) {
+    details.push({
+      label: 'Sessions Remaining',
+      value: `${sessionsRemaining} session${sessionsRemaining !== 1 ? 's' : ''}`,
+      tone: 'warning',
+    });
+  }
+  if (hasExpiry) {
+    details.push({ label: 'Expires', value: expiresAtLabel!, tone: 'accent' });
+  }
 
-  const sender = buildEmailSender({ businessName });
-  const result = await sendResendEmail({ to: parentEmail, subject, text: subject, html, ...sender });
+  const paragraphs = [
+    `Hi ${parentName},`,
+    `Just a heads-up — ${kidName}'s ${planName} is coming up for renewal. ${detailSentence}`,
+    `Renewing now keeps ${kidName} on track without any gap in training. Consistent reps are how good hitters become great ones.`,
+    `Reply to this email, give us a call, or renew directly through the mobile app.`,
+    `We're looking forward to keeping ${kidName} in the cages.`,
+    `— The ${branding.businessName} Coaching Team`,
+  ];
+
+  const html = renderEmailLayout({
+    theme: branding.theme,
+    businessName: branding.businessName,
+    logoUrl: branding.logoUrl,
+    eyebrow: 'Renewal Reminder',
+    heading: `${kidName}'s ${planName} is up for renewal`,
+    details,
+    paragraphs,
+    footerNote: `${branding.businessName} · You're receiving this because you're a member.`,
+  });
+
+  const sender = buildEmailSender({ businessName: branding.businessName });
+  const result = await sendResendEmail({ to: parentEmail, subject, text: paragraphs.join('\n\n'), html, ...sender });
 
   if (!result.ok) {
     if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
@@ -144,6 +166,8 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   return NextResponse.json(payload);
 }
 
-export async function POST(req: Request) {
+async function onPOST(req: Request) {
   return withIdempotencyHold((hold) => handlePost(req, hold));
 }
+
+export const POST = ownerRoute(onPOST, { refs: parentEmailRefs });

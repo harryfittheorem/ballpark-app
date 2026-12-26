@@ -42,11 +42,18 @@ function harness(options={}) {
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true},
   }).outputText;
   const loader=name=>{
+    if(name==='@/lib/agent/requestScope')return {agentTarget:()=>null,teamScope:()=>null};
     if(name==='@/lib/supabase/server')return {createClient:async()=>client};
     if(name==='@/lib/supabase/requestAuth')return {getRequestAuth:async()=>{
       const {data:{user},error}=await client.auth.getUser();
       const {data:{session}}=await client.auth.getSession();
       return {client,user:error?null:user,session};
+    }};
+    if(name==='@/lib/staffRequestAuth')return {getStaffRequestAuth:async()=>{
+      const {data:{user},error}=await client.auth.getUser();
+      const {data:{session}}=await client.auth.getSession();
+      if(error||!user)return null;
+      return {client,user,session:session&&session.access_token?session:{access_token:'cookie',user}};
     }};
     if(name==='@/lib/auth')return {readAppRole:()=>state.role,readTenantId:()=>TENANT};
     if(name==='node:fs/promises')return {readFile:async()=>{

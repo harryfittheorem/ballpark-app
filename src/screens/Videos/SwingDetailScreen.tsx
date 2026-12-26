@@ -20,7 +20,6 @@ import {
   Star,
 } from 'lucide-react-native';
 import {
-  ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
@@ -30,6 +29,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonDetail } from '@/components/ui/Skeleton';
 import type { Swing } from '@/api/swings';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import {
@@ -79,9 +79,7 @@ export default function SwingDetailScreen() {
   if (isPending) {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.gold} />
-        </View>
+        <SkeletonDetail media={220} action={false} />
       </SafeAreaView>
     );
   }

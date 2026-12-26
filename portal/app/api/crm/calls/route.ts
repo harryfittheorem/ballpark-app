@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { crmContext } from "@/lib/crm/context";
 import { applicationOrigin } from "@/lib/crm/connections";
 import { callingHandlers } from "@/lib/crm/calling";
@@ -12,5 +13,5 @@ const handlers = callingHandlers({
   target: callTarget, hangup: hangupContactCall, origin: applicationOrigin,
   limit: actor => checkRateLimit(`crm-call-control:${actor}`, 30, 60000).allowed,
 });
-export const GET = handlers.GET;
-export const POST = handlers.POST;
+export const GET = ownerRoute(handlers.GET, { crm: true });
+export const POST = ownerRoute(handlers.POST, { crm: true });

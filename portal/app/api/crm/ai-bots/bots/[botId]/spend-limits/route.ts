@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { z } from 'zod';
 import { canManageAccountLimits } from '@/lib/crm/ai-bots/access';
 import { canEdit, EDIT_DENIED, json, loadBot, locationInfo, staffContext, type BotParams } from '@/lib/crm/ai-bots/manager';
@@ -32,7 +33,7 @@ const putSchema = z.object({
   warn_percent: z.number().int().min(50).max(95),
 }).strict();
 
-export async function GET(request: Request, { params }: BotParams) {
+async function onGET(request: Request, { params }: BotParams) {
   const ctx = await staffContext(request);
   if (ctx instanceof Response) return ctx;
   const botId = z.string().uuid().safeParse((await params).botId);
@@ -74,7 +75,7 @@ export async function GET(request: Request, { params }: BotParams) {
   }
 }
 
-export async function PUT(request: Request, { params }: BotParams) {
+async function onPUT(request: Request, { params }: BotParams) {
   const ctx = await staffContext(request);
   if (ctx instanceof Response) return ctx;
   if (!canEdit(ctx)) return json({ error: EDIT_DENIED }, 403);
@@ -101,3 +102,6 @@ export async function PUT(request: Request, { params }: BotParams) {
     return json({ error: 'The limit was not saved. Try again shortly.' }, 503);
   }
 }
+
+export const GET = ownerRoute(onGET, { crm: true });
+export const PUT = ownerRoute(onPUT, { crm: true });

@@ -7,6 +7,7 @@
  * `revalidatePath` for the index page.
  */
 
+import { ownerAction } from '@/lib/owner/scope';
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -46,7 +47,7 @@ async function requireAdmin() {
   return { supabase, tenantId };
 }
 
-export async function createTrainingVideo(formData: FormData) {
+export const createTrainingVideo = ownerAction({ tenantWide: true, redirectTo: '/admin/training-videos' }, async function createTrainingVideo(formData: FormData) {
   const { supabase, tenantId } = await requireAdmin();
 
   const title = (formData.get("title") as string | null)?.trim() ?? "";
@@ -112,9 +113,9 @@ export async function createTrainingVideo(formData: FormData) {
 
   revalidatePath("/admin/training-videos");
   redirect("/admin/training-videos");
-}
+});
 
-export async function updateTrainingVideo(formData: FormData) {
+export const updateTrainingVideo = ownerAction({ tenantWide: true, redirectTo: '/admin/training-videos' }, async function updateTrainingVideo(formData: FormData) {
   const { supabase } = await requireAdmin();
 
   const id = ((formData.get("id") as string | null) ?? "").trim();
@@ -178,9 +179,9 @@ export async function updateTrainingVideo(formData: FormData) {
   revalidatePath("/admin/training-videos");
   revalidatePath(`/admin/training-videos/${id}/edit`);
   redirect("/admin/training-videos");
-}
+});
 
-export async function togglePublishTrainingVideo(formData: FormData) {
+export const togglePublishTrainingVideo = ownerAction({ tenantWide: true, redirectTo: '/admin/training-videos' }, async function togglePublishTrainingVideo(formData: FormData) {
   const { supabase } = await requireAdmin();
   const id = (formData.get("id") as string | null) ?? "";
   const desired = formData.get("publish") === "true"; // true => publish
@@ -196,9 +197,9 @@ export async function togglePublishTrainingVideo(formData: FormData) {
     );
   }
   revalidatePath("/admin/training-videos");
-}
+});
 
-export async function toggleFeaturedTrainingVideo(formData: FormData) {
+export const toggleFeaturedTrainingVideo = ownerAction({ tenantWide: true, redirectTo: '/admin/training-videos' }, async function toggleFeaturedTrainingVideo(formData: FormData) {
   const { supabase } = await requireAdmin();
   const id = (formData.get("id") as string | null) ?? "";
   const desired = formData.get("featured") === "true";
@@ -214,9 +215,9 @@ export async function toggleFeaturedTrainingVideo(formData: FormData) {
     );
   }
   revalidatePath("/admin/training-videos");
-}
+});
 
-export async function deleteTrainingVideo(formData: FormData) {
+export const deleteTrainingVideo = ownerAction({ tenantWide: true, redirectTo: '/admin/training-videos' }, async function deleteTrainingVideo(formData: FormData) {
   const { supabase } = await requireAdmin();
   const id = (formData.get("id") as string | null) ?? "";
   if (!id) return;
@@ -227,4 +228,4 @@ export async function deleteTrainingVideo(formData: FormData) {
     );
   }
   revalidatePath("/admin/training-videos");
-}
+});

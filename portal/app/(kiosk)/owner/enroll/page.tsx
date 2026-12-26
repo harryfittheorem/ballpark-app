@@ -1,3 +1,6 @@
+import '@/app/glass-dashboard.css';
+import '@/app/glass-owner.css';
+import { ownerPage } from '@/lib/owner/scope';
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { createClient } from '@/lib/supabase/server';
@@ -15,7 +18,7 @@ import { EnrollContent } from './EnrollContent';
 import type { EnrollFormData, PaymentSummaryItem } from './KioskStripePayment';
 
 export const metadata = {
-  title: 'Enroll New Member — Ballpark',
+  title: 'Enroll New Member — Clubhouse',
 };
 
 type ResumeRow = {
@@ -45,7 +48,7 @@ type ResumeRow = {
   };
 };
 
-export default async function EnrollPage({
+async function EnrollPage({
   searchParams,
 }: {
   searchParams?: Promise<{ resume?: string; contact_id?: string; location_id?: string }>;
@@ -240,3 +243,5 @@ export default async function EnrollPage({
     />
   );
 }
+
+export default ownerPage(EnrollPage);

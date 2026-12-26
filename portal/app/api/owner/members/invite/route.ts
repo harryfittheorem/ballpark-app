@@ -1,7 +1,9 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { createHash } from 'node:crypto';
 import { getRequestAuth } from '@/lib/supabase/requestAuth';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import { buildEmailSender, renderEmailLayout, resolveEmailBranding, sendResendEmail } from '@/lib/email';
 import { invitePrograms } from '@/lib/memberInvite';
 import {
   claimIdempotencyKey, completeIdempotencyKey, consumeActionLimit,
@@ -16,7 +18,7 @@ function field(value: unknown) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-export async function POST(req: Request) {
+async function onPOST(req: Request) {
   const { user, session, client } = await getRequestAuth();
   if (!user || !session || session.user.id !== user.id) return fail(401, 'Please sign in again.');
   const role = readAppRole(session);
@@ -62,14 +64,36 @@ export async function POST(req: Request) {
     if (tenant.error || !businessName || locations.error) return fail(503, 'Could not load your facility. Please retry.');
     // The directory is tenant-wide. Never route a reply to an arbitrary branch.
     const replyToEmail = locations.data?.length === 1 ? locations.data[0].email : null;
+    const brandingClient =
+      process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
+        ? createServiceClient()
+        : client;
+    const branding = await resolveEmailBranding(brandingClient, {
+      tenantId,
+      businessNameOverride: businessName,
+      replyToEmailOverride: replyToEmail,
+    });
     const plan = planType === 'eft' ? 'EFT, monthly' : 'OTC, upfront';
-    const text = [
+    const paragraphs = [
       `Hi ${parentName},`,
       `${businessName} invites ${kidName} to join ${program} (${plan}).`,
-      'Open the Infinite Hitting app and select “New here? Create an account” using this email address. If you already have an account, sign in instead.',
+      'Open the mobile app and select “New here? Create an account” using this email address. If you already have an account, sign in instead.',
       `${replyToEmail ? 'Reply to this email or visit' : 'Visit'} the front desk at ${businessName} to review the plan and complete enrollment. This invitation does not start a membership or charge you.`,
-    ].join('\n\n');
-    const html = `<div style="font-family:sans-serif;white-space:pre-line">${text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</div>`;
+    ];
+    const text = paragraphs.join('\n\n');
+    const html = renderEmailLayout({
+      theme: branding.theme,
+      businessName: branding.businessName,
+      logoUrl: branding.logoUrl,
+      eyebrow: 'Enrollment Invitation',
+      heading: `You're invited to ${businessName}`,
+      paragraphs,
+      details: [
+        { label: 'Athlete', value: kidName },
+        { label: 'Program', value: program },
+        { label: 'Plan Type', value: plan, tone: 'accent' },
+      ],
+    });
     const result = await sendResendEmail({
       ...buildEmailSender({ businessName, replyToEmail }),
       to: parentEmail, subject: `Enrollment invitation from ${businessName}`, text, html,
@@ -80,3 +104,5 @@ export async function POST(req: Request) {
     return Response.json(payload);
   });
 }
+
+export const POST = ownerRoute(onPOST);

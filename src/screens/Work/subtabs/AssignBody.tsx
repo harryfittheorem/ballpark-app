@@ -3,7 +3,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CalendarCheck, Dumbbell } from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   RefreshControl,
   SectionList,
   StyleSheet,
@@ -11,6 +10,7 @@ import {
   View,
 } from 'react-native';
 
+import { SkeletonCards, SkeletonList } from '@/components/ui/Skeleton';
 import type { AssignmentWithRefs } from '@/api/assignments';
 import { useAssignments } from '@/hooks/useAssignments';
 import { homeworkKeys, useSyncSessionHomework } from '@/hooks/useHomework';
@@ -89,9 +89,7 @@ export default function AssignBody() {
   }
   if (familyLoading) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator color={colors.gold} size="large" />
-      </View>
+      <View style={{ flex: 1, padding: 16 }}><View style={{ gap: 12 }}><SkeletonCards count={1} media={90} /><SkeletonList rows={4} /></View></View>
     );
   }
 
@@ -132,9 +130,7 @@ export default function AssignBody() {
       />
 
       {isPending ? (
-        <View style={styles.inlineLoading}>
-          <ActivityIndicator color={colors.gold} />
-        </View>
+        <SkeletonList rows={3} />
       ) : null}
 
       {isError ? (

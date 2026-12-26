@@ -21,7 +21,7 @@ import type {
   MetaLeadSamplePayload,
 } from "./meta-lead-ads-types";
 
-export { computeMetaFormMappingStatus } from "./meta-form-status";
+export { computeMetaFormMappingStatus } from "./meta-lead-ads-status";
 
 function normToken(value: string): string {
   return value

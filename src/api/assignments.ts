@@ -146,6 +146,36 @@ function jwtStringClaim(token: string | undefined | null, key: string): string |
 }
 
 /**
+ * Review queue for staff. Coaches still see only drills they created, matching
+ * `review_assignment`. Owners and admins see every submitted drill in the tenant
+ * so the GM phone is not stuck waiting on a missing coaches row.
+ */
+export async function listAssignmentsForReview(
+  status?: AssignmentStatus,
+): Promise<AssignmentWithRefs[]> {
+  const {
+    data: { user },
+    error: userErr,
+  } = await supabase.auth.getUser();
+  if (userErr) throw userErr;
+  if (!user) throw new Error('Not authenticated');
+
+  const { data: sessionData } = await supabase.auth.getSession();
+  const appRole = jwtStringClaim(sessionData.session?.access_token, 'app_role');
+  const staffWide = appRole === 'owner' || appRole === 'admin' || appRole === 'super_admin';
+
+  let q = supabase
+    .from('assignments')
+    .select(ASSIGNMENT_WITH_REFS_SELECT)
+    .order('created_at', { ascending: false });
+  if (!staffWide) q = q.eq('coach_user_id', user.id);
+  if (status) q = q.eq('status', status);
+  const { data, error } = await q;
+  if (error) throw error;
+  return (data ?? []) as unknown as AssignmentWithRefs[];
+}
+
+/**
  * Insert a new assignment. Looks up the caller's tenant_id from
  * `public.coaches` so the RLS tenant pin matches. For admin / owner /
  * super_admin callers who have no row in `public.coaches`, falls back to

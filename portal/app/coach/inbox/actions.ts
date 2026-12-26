@@ -1,11 +1,13 @@
 "use server";
 
+import { ownerAction } from '@/lib/owner/scope';
+import { teamScope } from '@/lib/agent/requestScope';
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCoachCapabilities, isStaffPreset, readAppRole, readTenantId } from "@/lib/auth";
 import { instructorMessagingApproved, instructorMessagingGate } from "@/lib/coachingMessaging";
 
-export async function replyToThread(
+export const replyToThread = ownerAction({ soft: true }, async function replyToThread(
   formData: FormData,
 ): Promise<{ error: string } | undefined> {
   const kidId = String(formData.get("kid_id") ?? "").trim();
@@ -81,7 +83,10 @@ export async function replyToThread(
     if (!fam.primary_location_id) {
       return { error: "This family has no primary location assigned." };
     }
-    const { data: authorized, error: authErr } = await supabase.rpc("is_location_gm", {
+    const team = teamScope();
+    const { data: authorized, error: authErr } = team
+      ? { data: team.effectiveLocationIds.includes(fam.primary_location_id), error: null }
+      : await supabase.rpc("is_location_gm", {
       p_user_id: user.id,
       p_location_id: fam.primary_location_id,
       p_tenant_id: tenantId,
@@ -110,4 +115,4 @@ export async function replyToThread(
   revalidatePath(`/coach/inbox/${kidId}`);
   revalidatePath("/admin/messages");
   revalidatePath(`/admin/messages/${kidId}`);
-}
+});

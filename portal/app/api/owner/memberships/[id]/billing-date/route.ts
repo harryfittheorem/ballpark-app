@@ -1,3 +1,5 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/owner/memberships/[id]/billing-date
  *
@@ -24,7 +26,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import { buildEmailSender, renderEmailLayout, resolveEmailBranding, sendResendEmail, type EmailTheme } from '@/lib/email';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -46,7 +48,7 @@ async function stripePatch(
   path: string,
   secretKey: string,
   params: Record<string, string | number>,
-  connectedAccountId: string,
+  connectedAccountId: string | null,
 ): Promise<Record<string, unknown>> {
   const res = await fetch(`https://api.stripe.com/v1/${path}`, {
     method: 'POST',
@@ -54,7 +56,7 @@ async function stripePatch(
       Authorization: `Bearer ${secretKey}`,
       'Content-Type': 'application/x-www-form-urlencoded',
       'Stripe-Version': STRIPE_API_VERSION,
-      'Stripe-Account': connectedAccountId,
+      ...(connectedAccountId ? { 'Stripe-Account': connectedAccountId } : {}),
     },
     body: encodeForm(params),
   });
@@ -97,6 +99,9 @@ async function sendBillingDateEmail(opts: {
   effectiveDate: Date;
   businessName: string;
   replyToEmail: string | null;
+  theme?: EmailTheme | null;
+  logoUrl?: string | null;
+  locationName?: string | null;
 }): Promise<{ ok: boolean; error?: string }> {
   const { toEmail, parentName, planName, changeType, newDay, oldDay, effectiveDate, businessName, replyToEmail } = opts;
   const newDayOrdinal = ordinal(newDay);
@@ -126,36 +131,44 @@ async function sendBillingDateEmail(opts: {
       ].join('\n');
 
   const bodyHtml = changeType === 'permanent'
-    ? `
-      <div style="font-family:sans-serif;max-width:520px;margin:0 auto;color:#1a1a1a;">
-        <div style="background:#1a1a1a;padding:24px;border-radius:8px 8px 0 0;">
-          <h1 style="color:#d4a843;font-size:22px;margin:0;font-weight:700;letter-spacing:1px;">BALLPARK SPORTS</h1>
-        </div>
-        <div style="padding:32px;background:#fff;border:1px solid #e5e5e5;border-top:none;border-radius:0 0 8px 8px;">
-          <h2 style="font-size:18px;margin-bottom:12px;">Billing date updated</h2>
-          <p>Hi ${parentName},</p>
-          <p>Your billing date for <strong>${planName}</strong> has been updated to the
-          <strong>${newDayOrdinal} of each month</strong>.</p>
-          <p>This change takes effect with your next billing on <strong>${effectiveDateStr}</strong>.</p>
-          <hr style="border:none;border-top:1px solid #e5e5e5;margin:24px 0;"/>
-          <p style="color:#888;font-size:12px;">Questions? Reply to this email or contact your facility directly.</p>
-        </div>
-      </div>`
-    : `
-      <div style="font-family:sans-serif;max-width:520px;margin:0 auto;color:#1a1a1a;">
-        <div style="background:#1a1a1a;padding:24px;border-radius:8px 8px 0 0;">
-          <h1 style="color:#d4a843;font-size:22px;margin:0;font-weight:700;letter-spacing:1px;">BALLPARK SPORTS</h1>
-        </div>
-        <div style="padding:32px;background:#fff;border:1px solid #e5e5e5;border-top:none;border-radius:0 0 8px 8px;">
-          <h2 style="font-size:18px;margin-bottom:12px;">Next payment date moved</h2>
-          <p>Hi ${parentName},</p>
-          <p>Your next payment for <strong>${planName}</strong> has been moved to
-          <strong>${effectiveDateStr}</strong>.</p>
-          <p>Future payments will continue on the <strong>${oldDayOrdinal} of each month</strong> as normal.</p>
-          <hr style="border:none;border-top:1px solid #e5e5e5;margin:24px 0;"/>
-          <p style="color:#888;font-size:12px;">Questions? Reply to this email or contact your facility directly.</p>
-        </div>
-      </div>`;
+    ? renderEmailLayout({
+        theme: opts.theme,
+        businessName,
+        logoUrl: opts.logoUrl,
+        locationName: opts.locationName,
+        eyebrow: 'Billing Update',
+        heading: 'Billing date updated',
+        paragraphs: [
+          `Hi ${parentName},`,
+          `Your billing date for ${planName} has been updated to the ${newDayOrdinal} of each month.`,
+          `This change takes effect with your next billing on ${effectiveDateStr}.`,
+        ],
+        details: [
+          { label: 'Plan', value: planName },
+          { label: 'New Monthly Billing Day', value: `${newDayOrdinal} of each month`, tone: 'accent' },
+          { label: 'Next Billing Date', value: effectiveDateStr, emphasize: true },
+        ],
+        footerNote: `Questions? Reply to this email or contact ${businessName} directly.`,
+      })
+    : renderEmailLayout({
+        theme: opts.theme,
+        businessName,
+        logoUrl: opts.logoUrl,
+        locationName: opts.locationName,
+        eyebrow: 'Billing Update',
+        heading: 'Next payment date moved',
+        paragraphs: [
+          `Hi ${parentName},`,
+          `Your next payment for ${planName} has been moved to ${effectiveDateStr}.`,
+          `Future payments will continue on the ${oldDayOrdinal} of each month as normal.`,
+        ],
+        details: [
+          { label: 'Plan', value: planName },
+          { label: 'Moved Next Payment', value: effectiveDateStr, emphasize: true, tone: 'accent' },
+          { label: 'Regular Billing Day', value: `${oldDayOrdinal} of each month` },
+        ],
+        footerNote: `Questions? Reply to this email or contact ${businessName} directly.`,
+      });
 
   const sender = buildEmailSender({ businessName, replyToEmail });
   return sendResendEmail({
@@ -167,21 +180,24 @@ async function sendBillingDateEmail(opts: {
   });
 }
 
-export async function POST(
+async function onPOST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id: membershipId } = await params;
   if (!membershipId) return clientErr(400, 'Missing membership id');
 
-  const userClient = await createClient();
-  const { data: { session } } = await userClient.auth.getSession();
+  const phone = req.headers.get('authorization') != null
+    ? await (await import('@/lib/phoneStaff')).phoneStaff(req)
+    : null;
+  const userClient = phone?.client ?? await createClient();
+  const session = phone ? phone.session : (await userClient.auth.getSession()).data.session;
   if (!session) return clientErr(401, 'Unauthorized');
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'admin') return clientErr(403, 'Forbidden');
+  if (role !== 'owner' && role !== 'admin' && !agentTarget(session?.user?.id)) return clientErr(403, 'Forbidden');
 
-  const tenantId = readTenantId(session) ?? process.env.PORTAL_TENANT_ID ?? '';
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session) ?? process.env.PORTAL_TENANT_ID ?? '';
   if (!tenantId) return clientErr(403, 'No tenant in token — re-authenticate');
 
   const stripeKey = process.env.STRIPE_SECRET_KEY;
@@ -253,6 +269,15 @@ export async function POST(
 
   const connectedAccountId = location.stripe_account_id as string;
   const oldAnchorDay = (mem.billing_anchor_day as number | null) ?? 1;
+  const patchSubscription = async (params: Record<string, string | number>) => {
+    try {
+      await stripePatch(`subscriptions/${mem.stripe_subscription_id}`, stripeKey, params, null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!/no such subscription/i.test(message)) throw error;
+      await stripePatch(`subscriptions/${mem.stripe_subscription_id}`, stripeKey, params, connectedAccountId);
+    }
+  };
 
   const { ts: anchorTs, date: effectiveDate } = nextOccurrenceTimestamp(newAnchorDay);
 
@@ -264,12 +289,7 @@ export async function POST(
       // via trial_end (same mechanism as the one-time path); once that invoice
       // is billed, Stripe recalculates subsequent cycles from that date, so
       // the shift is effectively permanent since we never revert it.
-      await stripePatch(
-        `subscriptions/${mem.stripe_subscription_id}`,
-        stripeKey,
-        { trial_end: anchorTs },
-        connectedAccountId,
-      );
+      await patchSubscription({ trial_end: anchorTs });
 
       await supabase
         .from('memberships')
@@ -282,12 +302,7 @@ export async function POST(
         .eq('tenant_id', tenantId);
 
     } else {
-      await stripePatch(
-        `subscriptions/${mem.stripe_subscription_id}`,
-        stripeKey,
-        { trial_end: anchorTs },
-        connectedAccountId,
-      );
+      await patchSubscription({ trial_end: anchorTs });
 
       await supabase
         .from('memberships')
@@ -321,6 +336,12 @@ export async function POST(
   }
 
   if (fam.parent_email) {
+    const branding = await resolveEmailBranding(supabase, {
+      tenantId,
+      locationId: fam.primary_location_id,
+      businessNameOverride: tenant?.name ?? 'Your facility',
+      replyToEmailOverride: (location.email as string | null) ?? null,
+    });
     const emailResult = await sendBillingDateEmail({
       toEmail: fam.parent_email,
       parentName: [fam.parent_first_name, fam.parent_last_name].filter(Boolean).join(' ') || 'there',
@@ -329,8 +350,11 @@ export async function POST(
       newDay: newAnchorDay,
       oldDay: oldAnchorDay,
       effectiveDate,
-      businessName: tenant?.name ?? 'Your facility',
+      businessName: branding.businessName,
       replyToEmail: (location.email as string | null) ?? null,
+      theme: branding.theme,
+      logoUrl: branding.logoUrl,
+      locationName: (location.name as string | null) ?? branding.locationName,
     }).catch(err => ({ ok: false, error: err instanceof Error ? err.message : String(err) }));
 
     if (!emailResult.ok) {
@@ -349,3 +373,5 @@ export async function POST(
     next_billing_at: effectiveDate.toISOString(),
   });
 }
+
+export const POST = ownerRoute(onPOST, { ids: { id: 'membership' } });

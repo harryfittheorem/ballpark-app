@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { type NextRequest, NextResponse } from 'next/server';
 import { POST as setupIntent } from '@/app/api/owner/enroll/setup-intent/route';
 import {
@@ -8,7 +9,7 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const staff = await mobileStaff(req);
   if (staff instanceof NextResponse) return staff;
   const body = await req.json().catch(() => null);
@@ -23,7 +24,7 @@ export async function POST(req: NextRequest) {
     const latest = await membershipRequest(staff, body.membership_id);
     if (latest?.journal.intent) {
       const intent = latest.journal.intent as {
-        client_secret: string; intent_type: 'setup' | 'payment'; connected_account_id: string;
+        client_secret: string; intent_type: 'setup' | 'payment'; connected_account_id: string | null;
       };
       if (latest.journal.completed) return NextResponse.json({ ...intent, payment_confirmed: true });
       // Native PaymentSheet callbacks can be lost on app termination. Ask Stripe
@@ -35,7 +36,13 @@ export async function POST(req: NextRequest) {
       const intentId = checkedIntent.client_secret.split('_secret_')[0];
       const result = await fetch(
         `https://api.stripe.com/v1/${checkedIntent.intent_type === 'setup' ? 'setup_intents' : 'payment_intents'}/${encodeURIComponent(intentId)}`,
-        { headers: { Authorization: `Bearer ${key}`, 'Stripe-Account': checkedIntent.connected_account_id, 'Stripe-Version': '2024-06-20' } },
+        {
+          headers: {
+            Authorization: `Bearer ${key}`,
+            ...(checkedIntent.connected_account_id ? { 'Stripe-Account': checkedIntent.connected_account_id } : {}),
+            'Stripe-Version': '2024-06-20',
+          },
+        },
       );
       const current = await result.json();
       if (!result.ok) return enrollmentError(502, 'Could not verify payment status. Please retry.');
@@ -57,3 +64,5 @@ export async function POST(req: NextRequest) {
     await unlockEnrollment(staff, journal.id, token);
   }
 }
+
+export const POST = ownerRoute(onPOST);

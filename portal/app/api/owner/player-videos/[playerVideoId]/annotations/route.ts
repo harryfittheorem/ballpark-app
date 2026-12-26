@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { jsonError, noStore, requireOwnerVideoApi } from '@/lib/playerVideos/access';
 import { getPlayerVideoById, listAnnotations } from '@/lib/playerVideos/queries';
 import { parseAnnotationPayload, parseUuid, PlayerVideoError } from '@/lib/playerVideos/validation';
@@ -5,7 +6,7 @@ import { parseAnnotationPayload, parseUuid, PlayerVideoError } from '@/lib/playe
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET(_req: Request, ctx: { params: Promise<{ playerVideoId: string }> }) {
+async function onGET(_req: Request, ctx: { params: Promise<{ playerVideoId: string }> }) {
   try {
     const auth = await requireOwnerVideoApi();
     if (!auth.ok) return auth.response;
@@ -19,7 +20,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ playerVideoId:
   }
 }
 
-export async function POST(req: Request, ctx: { params: Promise<{ playerVideoId: string }> }) {
+async function onPOST(req: Request, ctx: { params: Promise<{ playerVideoId: string }> }) {
   try {
     const auth = await requireOwnerVideoApi();
     if (!auth.ok) return auth.response;
@@ -85,3 +86,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ playerVideoId:
     return jsonError(err);
   }
 }
+
+export const GET = ownerRoute(onGET);
+export const POST = ownerRoute(onPOST);

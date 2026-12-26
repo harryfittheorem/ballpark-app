@@ -18,8 +18,15 @@ function loadTs(relPath) {
     fileName: fullPath,
   }).outputText;
   const mod = { exports: {} };
+  const localRequire = (spec) => {
+    if (spec.startsWith('.')) {
+      const candidate = path.resolve(path.dirname(fullPath), spec);
+      if (fs.existsSync(`${candidate}.ts`)) return loadTs(path.relative(root, `${candidate}.ts`));
+    }
+    return require(spec);
+  };
   const fn = new Function('require', 'module', 'exports', transpiled);
-  fn(require, mod, mod.exports);
+  fn(localRequire, mod, mod.exports);
   return mod.exports;
 }
 
@@ -122,6 +129,19 @@ test('POS pages and grouped navigation entries exist for both owner and admin', 
   const adminItems = nav.portalDestinations('admin');
   assert.ok(ownerItems.some((i) => i.href === '/owner/pos' && i.label === 'Quick Sale (POS)'));
   assert.ok(adminItems.some((i) => i.href === '/admin/pos' && i.label === 'Quick Sale (POS)'));
+});
+
+test('POS context exposes tax and billing, and staff POS auth accepts a phone Bearer token', () => {
+  const context = fs.readFileSync(path.join(root, 'app/api/owner/pos/context/route.ts'), 'utf8');
+  const auth = fs.readFileSync(path.join(root, 'lib/pos/staffAuth.ts'), 'utf8');
+  const createIntent = fs.readFileSync(path.join(root, 'app/api/owner/pos/create-intent/route.ts'), 'utf8');
+  assert.match(context, /pos_tax_rate_bps/);
+  assert.match(context, /stripe_payout_interval/);
+  assert.match(context, /billing:/);
+  assert.match(context, /requireStaffPosAuth\(req\)/);
+  assert.match(auth, /authenticateStaffRequest/);
+  assert.match(createIntent, /requireStaffPosAuth\(req\)/);
+  assert.match(createIntent, /items/);
 });
 
 test('POS SQL migration includes required tables, nullable walk-in payment_events, and atomic stock RPCs', () => {

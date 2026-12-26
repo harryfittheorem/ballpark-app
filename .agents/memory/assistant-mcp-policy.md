@@ -2,7 +2,19 @@
 name: Ask or jump MCP assistant policy
 description: User-approved boundaries for the portal AI assistant (Ask or jump) and its MCP tool layer; one shared engine since 2026-12-16.
 ---
-**Shared engine (owner decision, 2026-12-16):** every capability must work the same way through Ask or jump and through external MCP agents. Ask or jump uses the MCP registry, dispatch, ledger, scopes, idempotency, outcome mapping and owner payment limit in-process as the signed-in person, under an internal "Ask or jump" grant. There is no propose-then-confirm layer and no payment exclusion in the portal any more; payments, enrolment and packs run like any other tool.
+**Selective confirmation (owner, 2026-12-22, narrows the no-confirmation rule):** a short list of critical actions (money taken/returned/given up, membership cancel, whole-class cancel, bulk sends, going live, permanent deletes, live prices, Stripe disconnect, legal text) needs one tap in Ask or jump / mobile, or a second bound call from an external agent. Everything else still runs immediately; a single booking cancel asks only when it costs the family a credit or fee.
+
+**Why:** Harry wants near-everything immediate but no silent charges, refunds or cancellations; the old blanket "nothing runs until you confirm" banner must not come back.
+
+**How to apply:** the policy lives in the shared MCP write path only; a new write tool must be classified (test-enforced). A typed "yes" or a model call never confirms. The server cannot prove a human approved an external agent's second call; say so. Statements below that forbid per-action confirmations are superseded for this list only.
+
+**Storage:** the confirmation table is installed by hand outside normal migrations (owner approved, 2026-12-22); a new environment needs it or critical actions are refused.
+
+**Server key is not all-powerful:** some tables revoke even service_role (for example booking credit debits). In-memory stubs hide that, so run new lookups against the real database with limit 0 before calling them working.
+
+**User-facing text:** every error/refusal uses the shared catalog; "what changed" comes from the ledger, an uncertain write is "unknown" (never failed, never "try again"), and raw handler/provider text never reaches the browser.
+
+**Shared engine (owner decision, 2026-12-16):** every capability must work the same way through Ask or jump and through external MCP agents. Ask or jump uses the MCP registry, dispatch, ledger, scopes, idempotency, outcome mapping and owner payment limit in-process as the signed-in person, under an internal "Ask or jump" grant. There is no blanket propose-then-confirm layer and no payment exclusion in the portal any more; payments, enrolment and packs run like any other tool.
 
 **Why:** the assistant was refusing things MCP could do (marketing spend, lead counts, selling a pack) because it had its own narrower engine.
 

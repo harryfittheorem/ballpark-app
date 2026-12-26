@@ -1,9 +1,10 @@
+import { ownerPage } from '@/lib/owner/scope';
 import Link from 'next/link';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { PageHeader } from '@/components/owner/ui';
 import { followupPages } from '@/components/navigation/portalNavigation';
 
-export default async function FollowupPage() {
+async function FollowupPage() {
   await requireOwnerContext();
   return <div>
     <PageHeader title="Follow-up" subtitle="Payment issues, retention and attendance, and session-pack renewals in one place." />
@@ -20,3 +21,5 @@ export default async function FollowupPage() {
     </div>
   </div>;
 }
+
+export default ownerPage(FollowupPage);

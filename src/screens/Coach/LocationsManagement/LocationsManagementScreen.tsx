@@ -41,6 +41,7 @@ import type {
   LocationRow,
   UpdateLocationInput,
 } from '@/api/locations';
+import { SkeletonCards } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -475,9 +476,7 @@ export default function LocationsManagementScreen() {
         </Text>
 
         {locationsPending ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={colors.gold} size="large" />
-          </View>
+          <SkeletonCards count={3} />
         ) : locationsError ? (
           <View style={styles.center}>
             <Text style={styles.errorText}>

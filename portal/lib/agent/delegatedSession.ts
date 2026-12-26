@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createServerClient } from '@supabase/ssr';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
+import { authUnreachable } from './unavailable';
 
 /**
  * Delegated sessions let an authorized agent run the SAME server code the
@@ -41,15 +42,15 @@ function memoryStore(): DelegatedCookieStore {
   };
 }
 
-interface Minted { accessToken: string; refreshToken: string; mintedAt: number; expiresAt: number; userId: string }
+interface Minted { client?: ReturnType<typeof createSupabaseClient>; accessToken: string; refreshToken: string; mintedAt: number; expiresAt: number; userId: string }
 
 /**
- * Minted sessions are reused for at most 5 minutes. A role, tenant or
+ * Minted sessions are reused for at most 30 seconds. A role, tenant or
  * location change (or account removal) therefore takes effect for agents
- * within 5 minutes even without revocation; revocation and emergency stop
+ * within 30 seconds even without revocation; revocation and emergency stop
  * take effect immediately because they are checked on every request.
  */
-export const DELEGATED_SESSION_REUSE_MS = 5 * 60_000;
+export const DELEGATED_SESSION_REUSE_MS = 30_000;
 const minted = new Map<string, Minted>();
 
 function anonClient() {
@@ -61,6 +62,7 @@ function anonClient() {
 async function mint(userId: string): Promise<Minted> {
   const admin = createServiceClient();
   const { data: found, error: userError } = await admin.auth.admin.getUserById(userId);
+  if (authUnreachable(userError)) throw new DelegationError(503, 'Could not start a delegated session right now.');
   const user = found?.user;
   if (userError || !user?.email) throw new DelegationError(401, 'The person who connected this agent no longer has an active account.');
   const banned = (user as { banned_until?: string | null }).banned_until;
@@ -87,6 +89,15 @@ export async function forgetDelegatedSession(grantId: string) {
   const entry = minted.get(grantId);
   minted.delete(grantId);
   await endSession(entry);
+}
+
+// Local cache eviction complements live database authorization on every instance.
+export async function forgetActorSessions(userId:string) {
+  await Promise.all([...minted].filter(([,session])=>session.userId===userId).map(([id])=>forgetDelegatedSession(id)));
+}
+export async function forgetCoachSessions(coachId:string){
+  const {data}=await createServiceClient().from('coaches').select('user_id').eq('id',coachId).maybeSingle();
+  if(data?.user_id)await forgetActorSessions(data.user_id);
 }
 
 export class DelegationError extends Error {
@@ -128,7 +139,11 @@ async function currentSession(grantId: string, userId: string, force = false): P
   const cached = minted.get(grantId);
   if (!force && fresh(cached, userId, Date.now())) return cached;
   const pending = minting.get(grantId);
-  if (pending) return pending;
+  if (pending) {
+    const shared = await pending;
+    if (shared.userId !== userId) throw new DelegationError(401,'Connection identity changed.');
+    return shared;
+  }
   const job = (async () => {
     let entry: Minted;
     try {
@@ -147,7 +162,18 @@ async function currentSession(grantId: string, userId: string, force = false): P
   try { return await job; } finally { minting.delete(grantId); }
 }
 
-async function storeFor(entry: Minted): Promise<DelegatedCookieStore | null> {
+// One initialization per minted session, never share mutable cookies between calls.
+const initialized = new WeakMap<Minted, Promise<DelegatedCookieStore | null>>();
+async function storeFor(entry: Minted) {
+  let job = initialized.get(entry);
+  if (!job) { job = initialize(entry); initialized.set(entry,job); }
+  const original = await job;
+  if (!original) return null;
+  const copy = memoryStore();
+  for (const {name,value} of original.getAll()) copy.set(name,value);
+  return copy;
+}
+async function initialize(entry: Minted): Promise<DelegatedCookieStore | null> {
   const store = memoryStore();
   const client = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     cookies: {
@@ -161,7 +187,7 @@ async function storeFor(entry: Minted): Promise<DelegatedCookieStore | null> {
 }
 
 /** A cookie store holding a fresh delegated session for this grant. */
-export async function delegatedStoreFor(grantId: string, userId: string): Promise<{ store: DelegatedCookieStore; accessToken: string }> {
+export async function delegatedStoreFor(grantId: string, userId: string): Promise<{ store: DelegatedCookieStore; accessToken: string; client: ReturnType<typeof createSupabaseClient> }> {
   let entry = await currentSession(grantId, userId);
   let store = await storeFor(entry);
   if (!store) {
@@ -174,5 +200,11 @@ export async function delegatedStoreFor(grantId: string, userId: string): Promis
     if (minted.get(grantId)?.accessToken === entry.accessToken) minted.delete(grantId);
     throw new DelegationError(503, 'Could not start a delegated session right now.');
   }
-  return { store, accessToken: entry.accessToken };
+  // Only the immutable bearer transport is shared. Scope, verified user,
+  // grant, cookies and every live access check remain per invocation.
+  const client = entry.client ??= createSupabaseClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { headers: { Authorization: `Bearer ${entry.accessToken}` } },
+  });
+  return { store, accessToken: entry.accessToken, client };
 }

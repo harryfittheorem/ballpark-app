@@ -1,8 +1,11 @@
+import { ownerRoute, parentEmailRefs } from '@/lib/owner/scope';
+import { agentTarget } from '@/lib/agent/requestScope';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { getTenantName } from '@/lib/supabase/ownerQueries';
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import { buildEmailSender, renderEmailLayout, resolveEmailBranding, sendResendEmail } from '@/lib/email';
 import {
   claimIdempotencyKey,
   completeIdempotencyKey,
@@ -19,15 +22,15 @@ const TEN_MINUTES_MS = 10 * 60_000;
 const CAMPAIGN_MAX_RUNS = 3;
 const INDIVIDUAL_MAX_SENDS = 20;
 
-export async function GET() {
+async function onGET() {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return NextResponse.json({ error: 'Unauthenticated' }, { status: 401 });
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'super_admin') {
+  if (role !== 'owner' && role !== 'super_admin' && !agentTarget(session?.user?.id)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
-  const tenantScope = readTenantId(session) ?? session.user.id;
+  const tenantScope = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session) ?? session.user.id;
   const status = inspectActionLimit(`reengagement-campaign:${tenantScope}`, CAMPAIGN_MAX_RUNS, TEN_MINUTES_MS);
   return NextResponse.json({ campaign: status }, { headers: { 'Cache-Control': 'no-store' } });
 }
@@ -41,7 +44,7 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   }
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'super_admin') {
+  if (role !== 'owner' && role !== 'super_admin' && !agentTarget(session?.user?.id)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
@@ -61,7 +64,7 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
   }
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   const tenantScope = tenantId ?? session.user.id;
   const normalizedEmail = parentEmail.trim().toLowerCase();
 
@@ -124,53 +127,47 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   }
 
   const businessName = tenantId ? await getTenantName(supabase, tenantId) : 'Your facility';
+  const branding = await resolveEmailBranding(createServiceClient(), {
+    tenantId,
+    businessNameOverride: businessName,
+  });
 
   const isOffer = type === 'free_session';
 
   const subject = isOffer
-    ? `A free comeback session for ${kidName} — we miss you at Infinite Hitting!`
-    : `We miss ${kidName} at Infinite Hitting — let's get back on track`;
+    ? `A free comeback session for ${kidName} — we miss you at ${branding.businessName}!`
+    : `We miss ${kidName} at ${branding.businessName} — let's get back on track`;
 
-  const html = isOffer
-    ? `
-      <div style="font-family:sans-serif;max-width:600px;margin:0 auto;color:#2D2B2A">
-        <div style="background:#2D2B2A;padding:24px;text-align:center">
-          <span style="color:#F1E5AD;font-size:20px;font-weight:700">&#9971; Infinite Hitting</span>
-        </div>
-        <div style="padding:32px">
-          <p>Hi ${parentName},</p>
-          <p>We've noticed it's been a little while since ${kidName} was last in the cages, and we want to make it easy to come back.</p>
-          <p><strong>We'd love to offer ${kidName} a free comeback session</strong> — no strings attached. Just our way of saying we're in your corner and ready to pick up right where you left off.</p>
-          <p>Reply to this email or give us a call to schedule. We'll take care of the rest.</p>
-          <p>Looking forward to seeing ${kidName} back on the field soon.</p>
-          <p>— The Infinite Hitting Coaching Team</p>
-        </div>
-        <div style="background:#F6F4F1;padding:16px;text-align:center;font-size:12px;color:#888">
-          Infinite Hitting Performance &middot; You're receiving this because you're a member.
-        </div>
-      </div>
-    `
-    : `
-      <div style="font-family:sans-serif;max-width:600px;margin:0 auto;color:#2D2B2A">
-        <div style="background:#2D2B2A;padding:24px;text-align:center">
-          <span style="color:#F1E5AD;font-size:20px;font-weight:700">&#9971; Infinite Hitting</span>
-        </div>
-        <div style="padding:32px">
-          <p>Hi ${parentName},</p>
-          <p>We've been thinking about ${kidName} and wanted to reach out. It's been a while since their last session, and we don't want to lose the momentum they've been building.</p>
-          <p>Consistent reps are what separate good hitters from great ones — and ${kidName} has been showing real progress. Let's keep that going.</p>
-          <p>Reply here, or book directly through the Ballpark app to get ${kidName} back in the cages.</p>
-          <p>We're here whenever you're ready.</p>
-          <p>— The Infinite Hitting Coaching Team</p>
-        </div>
-        <div style="background:#F6F4F1;padding:16px;text-align:center;font-size:12px;color:#888">
-          Infinite Hitting Performance &middot; You're receiving this because you're a member.
-        </div>
-      </div>
-    `;
+  const paragraphs = isOffer
+    ? [
+        `Hi ${parentName},`,
+        `We've noticed it's been a little while since ${kidName} was last in the cages, and we want to make it easy to come back.`,
+        `We'd love to offer ${kidName} a free comeback session — no strings attached. Just our way of saying we're in your corner and ready to pick up right where you left off.`,
+        `Reply to this email or give us a call to schedule. We'll take care of the rest.`,
+        `Looking forward to seeing ${kidName} back on the field soon.`,
+        `— The ${branding.businessName} Coaching Team`,
+      ]
+    : [
+        `Hi ${parentName},`,
+        `We've been thinking about ${kidName} and wanted to reach out. It's been a while since their last session, and we don't want to lose the momentum they've been building.`,
+        `Consistent reps are what separate good hitters from great ones — and ${kidName} has been showing real progress. Let's keep that going.`,
+        `Reply here, or book directly through the mobile app to get ${kidName} back in the cages.`,
+        `We're here whenever you're ready.`,
+        `— The ${branding.businessName} Coaching Team`,
+      ];
 
-  const sender = buildEmailSender({ businessName });
-  const result = await sendResendEmail({ to: parentEmail, subject, text: subject, html, ...sender });
+  const html = renderEmailLayout({
+    theme: branding.theme,
+    businessName: branding.businessName,
+    logoUrl: branding.logoUrl,
+    eyebrow: isOffer ? 'Complimentary Comeback Offer' : 'We Miss You',
+    heading: isOffer ? `A free comeback session for ${kidName}` : `Let's get ${kidName} back on track`,
+    paragraphs,
+    footerNote: `${branding.businessName} · You're receiving this because you're a member.`,
+  });
+
+  const sender = buildEmailSender({ businessName: branding.businessName });
+  const result = await sendResendEmail({ to: parentEmail, subject, text: paragraphs.join('\n\n'), html, ...sender });
 
   if (!result.ok) {
     if (scopedIdemKey) releaseIdempotencyKey(scopedIdemKey);
@@ -184,6 +181,9 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   return NextResponse.json(payload);
 }
 
-export async function POST(req: Request) {
+async function onPOST(req: Request) {
   return withIdempotencyHold((hold) => handlePost(req, hold));
 }
+
+export const GET = ownerRoute(onGET, { refs: parentEmailRefs });
+export const POST = ownerRoute(onPOST, { refs: parentEmailRefs });

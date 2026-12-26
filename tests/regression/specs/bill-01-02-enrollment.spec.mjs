@@ -10,7 +10,7 @@ import { expect, test } from '../fixtures.mjs';
 import { billingContextForEmail, deleteEnrollmentByEmail, paymentEventsForEmail } from '../enroll-form.mjs';
 import { packSizeFromName } from '../billing-harness.mjs';
 import { fillKioskCard, submitKioskPayment, walkKioskToPayment } from '../kiosk-walk.mjs';
-import { stripeTest } from '../stripe-test.mjs';
+import { stripeTestOnPlatformOrConnected } from '../stripe-test.mjs';
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -101,7 +101,7 @@ test('BILL-02 front-desk monthly enrollment creates an active subscription and a
     if (!context?.account || !membership) {
       throw new Error(`BILL-02: monthly enrollment did not leave an active subscription. context=${JSON.stringify(context)}`);
     }
-    const subscription = await stripeTest('GET', `subscriptions/${membership.stripe_subscription_id}?expand[]=latest_invoice`, context.account);
+    const subscription = await stripeTestOnPlatformOrConnected('GET', `subscriptions/${membership.stripe_subscription_id}?expand[]=latest_invoice`, context.account);
     if (subscription.status !== 'active' && subscription.status !== 'trialing') {
       throw new Error(`BILL-02: subscription ${subscription.id} status is ${subscription.status}`);
     }

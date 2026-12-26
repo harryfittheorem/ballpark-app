@@ -45,8 +45,8 @@ export type StaffBookingWithPending = StaffBooking & {
 /** True when a coach has no coachId yet (coach row is still loading). */
 type CoachIdState = string | null | undefined;
 
-function staffSessionsKey(coachId: CoachIdState, actorId?: string, day?: string) {
-  return ['staff-sessions', actorId, coachId ?? 'all', day ?? 'today'] as const;
+function staffSessionsKey(coachId: CoachIdState, actorId?: string, day?: string, timeZone?: string) {
+  return ['staff-sessions', actorId, coachId ?? 'all', day ?? 'today', timeZone ?? 'default'] as const;
 }
 
 export function isWithinUndoWindow(b: StaffBooking): boolean {
@@ -64,26 +64,28 @@ export function isWithinUndoWindow(b: StaffBooking): boolean {
  * @param day - optional YYYY-MM-DD date string (defaults to today).
  * @param waitForRole - true while the coach record is still loading so we know
  *   whether the coach has the `staff` preset before querying.
+ * @param timeZone - zone whose calendar day `day` refers to.
  */
 export function useStaffSessions(
   coachId: CoachIdState,
   isCoach = false,
   day?: string,
   waitForRole = false,
+  timeZone?: string,
 ) {
   const qc = useQueryClient();
   const { user } = useAuth();
 
   // Always-current key ref — closures in realtime and mutate read this, not
   // a captured snapshot from their creation time.
-  const keyRef = useRef(staffSessionsKey(coachId, user?.id, day));
-  keyRef.current = staffSessionsKey(coachId, user?.id, day);
+  const keyRef = useRef(staffSessionsKey(coachId, user?.id, day, timeZone));
+  keyRef.current = staffSessionsKey(coachId, user?.id, day, timeZone);
 
   const queryEnabled = !!user && !waitForRole && (isCoach ? !!coachId : true);
 
   const { data: fetchedBookings, isPending, isError, error, refetch } = useQuery({
     queryKey: keyRef.current,
-    queryFn: () => getTodayStaffBookings(day),
+    queryFn: () => getTodayStaffBookings(day, timeZone),
     enabled: queryEnabled,
     staleTime: 30_000,
     refetchInterval: 30_000,

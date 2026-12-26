@@ -10,13 +10,13 @@ import {
 } from 'lucide-react';
 import { exportCsv } from '@/lib/exportCsv';
 import type { OwnerKPIs, OwnerMember, RevenueMonth, MembershipPackage } from '@/lib/supabase/ownerQueries';
+import { getRecurringMemberMrr } from '@/lib/memberDirectoryUtils';
 import { stripeStatusLabel, type StripeBanner } from '@/lib/stripeLocationBanner';
 
 type Props = {
   kpis: OwnerKPIs;
   members: OwnerMember[];
-  revenueMonthly: RevenueMonth[];
-  packages: MembershipPackage[];
+  charts: Promise<[RevenueMonth[], MembershipPackage[]] | null>;
   locationName: string;
   tenantName: string;
   stripeBanner?: StripeBanner | null;
@@ -24,7 +24,7 @@ type Props = {
 
 // ── Component ──────────────────────────────────────────────────────────────
 
-export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMonthly: rawRevenue, packages: rawPackages, tenantName, stripeBanner }: Props) {
+export function DashboardContent({ kpis: rawKpis, members: rawMembers, charts, tenantName, stripeBanner }: Props) {
   const router = useRouter();
   const [stripeBannerDismissed, setStripeBannerDismissed] = React.useState(false);
   const [toast, setToast] = React.useState<string | null>(null);
@@ -35,14 +35,13 @@ export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMo
 
   const kpis = rawKpis;
   const members = rawMembers;
-  const revenueMonthly = rawRevenue;
-  const packages = rawPackages;
+
 
   // Same rule as kpis.atRiskCount and the retention follow-up list.
   const atRisk    = members.filter(m => m.atRisk === true);
   // getOwnerMembers already reports paused, cancelled and pending rows at $0 MRR;
   // active at-risk rows have status 'at-risk', so do not filter on 'active'.
-  const atRiskMrr = atRisk.reduce((s, m) => s + m.mrr, 0);
+  const atRiskMrr = atRisk.reduce((s, m) => s + getRecurringMemberMrr(m), 0);
   const totalMrr  = kpis.mrr;
   const facilityMonth = new Intl.DateTimeFormat('en', { month: 'long' }).format(new Date()).toUpperCase();
 
@@ -141,11 +140,21 @@ export function DashboardContent({ kpis: rawKpis, members: rawMembers, revenueMo
             href="/owner/cancellations?preset=mtd" />
         </div>
 
-        <RevenueHistory revenueMonthly={revenueMonthly} totalMrr={totalMrr} />
-        <RevenueByProgram packages={packages} totalMrr={totalMrr} />
+        <React.Suspense fallback={<div className="gx-card gx-panel" role="status">Loading revenue history…</div>}>
+          <RevenuePanels charts={charts} totalMrr={totalMrr} />
+        </React.Suspense>
       </div>
     </div>
     <FlashToast message={toast} tone="success" onDismiss={() => setToast(null)} />
     </>
   );
+}
+
+function RevenuePanels({charts,totalMrr}: Pick<Props,'charts'> & {totalMrr:number}) {
+  const data = React.use(charts);
+  if (!data) return <p role="alert">Revenue panels could not load. Nothing changed. Refresh the page to retry.</p>;
+  return <>
+    <RevenueHistory revenueMonthly={data[0]} totalMrr={totalMrr} />
+    <RevenueByProgram packages={data[1]} totalMrr={totalMrr} />
+  </>;
 }

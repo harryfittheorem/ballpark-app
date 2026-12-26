@@ -36,7 +36,7 @@ function config(callback: string): GoogleMailConfig {
 export async function normalMailboxRPC(ctx: CRMContext, location: string, operation: string, args = {}) {
   const { createServiceClient } = await import('../supabase/serviceClient');
   const { data, error } = await createServiceClient().rpc('crm_normal_mailbox', {
-    p_tenant: ctx.tenantId, p_actor: ctx.userId, p_role: ctx.role,
+    p_tenant: ctx.tenantId, p_actor: ctx.userId, p_role: ctx.dbRole ?? ctx.role,
     p_location: location, p_operation: operation, p_args: args,
   });
   if (error) throw new Error('Mailbox changed, permission expired, or secure storage is unavailable. Refresh before continuing.');

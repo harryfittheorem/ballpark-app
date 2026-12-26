@@ -193,6 +193,9 @@ export function buildMemberTimeline(input: BuildMemberTimelineInput): TimelineEv
     } else if (ae.eventType === 'reinstate') {
       title = 'Membership reinstated';
       status = 'resumed';
+    } else if (ae.eventType === 'membership_renewed' || ae.eventType === 'renew') {
+      title = 'Membership renewed';
+      status = 'active';
     } else if (ae.eventType === 'retry_payment') {
       title = 'Payment retry succeeded';
       status = 'paid';

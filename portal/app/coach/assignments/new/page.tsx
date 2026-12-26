@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { getRequestAuth } from "@/lib/supabase/requestAuth";
 import { AssignmentForm } from "./AssignmentForm";
 import { Users } from "lucide-react";
@@ -16,7 +17,7 @@ type DrillVideo = {
   created_at: string;
 };
 
-export default async function NewAssignmentPage({
+async function NewAssignmentPage({
   searchParams,
 }: {
   searchParams: Promise<{ error?: string }>;
@@ -64,3 +65,5 @@ export default async function NewAssignmentPage({
     </StaffPage>
   );
 }
+
+export default ownerPage(NewAssignmentPage);

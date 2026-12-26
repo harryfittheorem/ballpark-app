@@ -1,3 +1,5 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/stripe/connect/sync-status
  *
@@ -11,6 +13,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
+import { isMissingColumnError } from '@/lib/stripe/connectAccount';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -39,16 +42,16 @@ function deriveOnboardingStatus(account: {
   return 'pending';
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
 
   if (!session) return err(401, 'Unauthorized');
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'admin') return err(403, 'Forbidden');
+  if (role !== 'owner' && role !== 'admin' && !agentTarget(session?.user?.id)) return err(403, 'Forbidden');
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) return err(401, 'No tenant in session');
 
   const body = await req.json().catch(() => ({})) as { location_id?: string };
@@ -133,16 +136,25 @@ export async function POST(req: NextRequest) {
     charges_enabled?: boolean;
     payouts_enabled?: boolean;
     capabilities?: { card_payments?: string; transfers?: string };
+    controller?: { stripe_dashboard?: { type?: string } };
     business_profile?: { name?: string };
     settings?: {
       dashboard?: { display_name?: string };
       payouts?: { schedule?: { interval?: string; monthly_anchor?: number; weekly_anchor?: string } };
     };
     email?: string;
-    requirements?: { disabled_reason?: string | null };
+    requirements?: {
+      disabled_reason?: string | null;
+      currently_due?: string[];
+      past_due?: string[];
+    };
   };
 
   const newStatus = deriveOnboardingStatus(acctData);
+  const controllerMode =
+    acctData.controller?.stripe_dashboard?.type === 'none'
+      ? 'platform_embedded'
+      : 'legacy_express';
 
   const accountName =
     acctData.business_profile?.name ??
@@ -159,19 +171,43 @@ export async function POST(req: NextRequest) {
     else payoutInterval = schedule.interval;
   }
 
-  const updates: Record<string, string | null> = {
+  const baseUpdates: Record<string, string | null> = {
     stripe_onboarding_status: newStatus,
     updated_at: new Date().toISOString(),
   };
-  if (accountName) updates.stripe_account_name = accountName;
-  if (payoutInterval) updates.stripe_payout_interval = payoutInterval;
+  if (accountName) baseUpdates.stripe_account_name = accountName;
+  if (payoutInterval) baseUpdates.stripe_payout_interval = payoutInterval;
 
-  const { error: dbErr } = await svc
+  const extendedUpdates: Record<string, string | null> = {
+    ...baseUpdates,
+    stripe_account_controller_mode: controllerMode,
+  };
+
+  const pastDueCount = acctData.requirements?.past_due?.length ?? 0;
+  if (newStatus === 'restricted' || pastDueCount > 0) {
+    extendedUpdates.stripe_payout_alert_status = 'action_required';
+    extendedUpdates.stripe_payout_alert_message = acctData.requirements?.disabled_reason
+      ? `Stripe verification action required (${acctData.requirements.disabled_reason}).`
+      : 'Stripe requires additional verification details to keep payouts active.';
+    extendedUpdates.stripe_payout_alert_at = new Date().toISOString();
+  } else if (newStatus === 'connected') {
+    extendedUpdates.stripe_payout_alert_status = 'none';
+    extendedUpdates.stripe_payout_alert_message = null;
+  }
+
+  let { error: dbErr } = await svc
     .from('locations')
-    .update(updates)
+    .update(extendedUpdates)
     .eq('id', locationId);
+
+  if (dbErr && isMissingColumnError(dbErr)) {
+    const retry = await svc.from('locations').update(baseUpdates).eq('id', locationId);
+    dbErr = retry.error;
+  }
 
   if (dbErr) return err(500, `Database update failed: ${dbErr.message}`);
 
-  return NextResponse.json({ ok: true, status: newStatus });
+  return NextResponse.json({ ok: true, status: newStatus, controller_mode: controllerMode });
 }
+
+export const POST = ownerRoute(onPOST);

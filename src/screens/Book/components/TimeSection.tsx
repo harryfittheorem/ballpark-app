@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { SkeletonTiles } from '@/components/ui/Skeleton';
 import { useSlotAvailability } from '@/hooks/useSlotAvailability';
 import { colors, fontFamilies, fontSizes, radius, spacing } from '@/theme';
 
@@ -106,9 +107,7 @@ export default function TimeSection({
           <Text style={styles.placeholderText}>Available time slots will appear here.</Text>
         </View>
       ) : isPending ? (
-        <View style={styles.state}>
-          <ActivityIndicator color={colors.gold} />
-        </View>
+        <View style={{ gap: 8 }}><SkeletonTiles count={3} height={44} /><SkeletonTiles count={3} height={44} /></View>
       ) : isError ? (
         <View style={styles.state}>
           <Text style={styles.errorText}>Couldn&apos;t load times.</Text>

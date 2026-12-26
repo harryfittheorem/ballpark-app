@@ -28,7 +28,7 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { familyMerchant, provider, ready } from '../_shared/billing-safety.ts';
+import { familyMerchantIfSchemaReady, provider, ready } from '../_shared/billing-safety.ts';
 
 const STRIPE_API_VERSION = '2024-06-20';
 
@@ -184,7 +184,8 @@ async function handleRequest(req: Request): Promise<Response> {
   }
 
   if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
-    const a = await familyMerchant(supabase, family.id);
+    const a = await familyMerchantIfSchemaReady(supabase, family.id);
+    if (a) {
     await ready(provider(stripeKey), a.stripe_account_id);
     const ephemeral = await stripePost('ephemeral_keys', stripeKey, { customer: a.stripe_customer_id }, a.stripe_account_id);
     const setup = await stripePost('setup_intents', stripeKey, {
@@ -193,6 +194,7 @@ async function handleRequest(req: Request): Promise<Response> {
     }, a.stripe_account_id);
     return json({ setup_intent_client_secret: setup.client_secret, customer_id: a.stripe_customer_id,
       ephemeral_key_secret: ephemeral.secret, stripe_account_id: a.stripe_account_id });
+    }
   }
 
   const { data: location } = await supabase
@@ -201,28 +203,26 @@ async function handleRequest(req: Request): Promise<Response> {
     .eq('id', family.primary_location_id)
     .single();
 
-  // No environment may silently store a membership card on the platform.
-  const useConnected = !!(
+  // Require the location's connected account to be verified before vaulting cards
+  const isLocationConnected = !!(
     location?.stripe_account_id &&
     location?.stripe_onboarding_status === 'connected'
   );
-  const connectedAccountId: string | undefined = useConnected
-    ? (location!.stripe_account_id as string)
-    : undefined;
-  if (!connectedAccountId) return json({ error: { code: 'merchant_unavailable', message: 'Location merchant is unavailable. No card was saved.' } }, 409);
+  if (!isLocationConnected) {
+    return json({ error: { code: 'merchant_unavailable', message: 'Location merchant is unavailable. No card was saved.' } }, 409);
+  }
 
-  // Pick the right stored customer ID column
+  // Destination Charges architecture: customers and saved cards live on the
+  // PLATFORM Stripe account (families.stripe_customer_id), so no Stripe-Account
+  // header is passed.
   const familyAny = family as unknown as Record<string, unknown>;
-  let customerId: string | null = useConnected
-    ? (familyAny.stripe_connected_customer_id as string | null ?? null)
-    : (familyAny.stripe_customer_id as string | null ?? null);
+  let customerId: string | null = (familyAny.stripe_customer_id as string | null) ?? null;
 
   if (customerId) {
-    // Verify the customer still exists on the target account
     try {
-      await stripeGet(`customers/${customerId}`, stripeKey, connectedAccountId);
+      await stripeGet(`customers/${customerId}`, stripeKey);
     } catch {
-      customerId = null; // Customer doesn't exist, create fresh
+      customerId = null; // Customer doesn't exist on platform, create fresh
     }
   }
 
@@ -232,37 +232,35 @@ async function handleRequest(req: Request): Promise<Response> {
       name: parentName || undefined,
       email: family.parent_email || undefined,
       metadata: { family_id: family.id },
-    }, connectedAccountId);
+    });
 
     customerId = customer.id as string;
 
-    // Persist to the appropriate column
-    const col = useConnected ? 'stripe_connected_customer_id' : 'stripe_customer_id';
     await supabase
       .from('families')
-      .update({ [col]: customerId, updated_at: new Date().toISOString() })
+      .update({ stripe_customer_id: customerId, updated_at: new Date().toISOString() })
       .eq('id', family.id);
   }
 
-  // Create ephemeral key for the payment sheet
+  // Create ephemeral key on the platform account for the payment sheet
   const ephemeralKey = await stripePost('ephemeral_keys', stripeKey, {
     customer: customerId,
-  }, connectedAccountId);
+  });
 
-  // Create SetupIntent
+  // Create SetupIntent on the platform account
   const setupIntent = await stripePost('setup_intents', stripeKey, {
     customer: customerId,
     payment_method_types: ['card'],
     usage: 'off_session',
     metadata: { family_id: family.id },
-  }, connectedAccountId);
+  });
 
-  console.log(`[stripe-setup-intent] family=${family.id} customer=${customerId} si=${setupIntent.id} connected=${useConnected}`);
+  console.log(`[stripe-setup-intent] family=${family.id} customer=${customerId} si=${setupIntent.id} mode=platform_destination`);
 
   return json({
     setup_intent_client_secret: setupIntent.client_secret,
     customer_id: customerId,
     ephemeral_key_secret: (ephemeralKey.secret as string),
-    stripe_account_id: connectedAccountId ?? null,
+    stripe_account_id: null,
   });
 }

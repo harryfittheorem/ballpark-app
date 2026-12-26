@@ -1,6 +1,7 @@
 import 'server-only';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { teamScope } from '@/lib/agent/requestScope';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { marketingRole } from '@/lib/marketing/access';
 import { createClient } from '@/lib/supabase/server';
@@ -72,7 +73,7 @@ export async function requireMarketingActor(): Promise<
   } catch {
     return { ok: false, status: 500, error: 'Ad account links could not be loaded' };
   }
-  const staffLocationIds = role === 'owner' ? await readStaffLocationIds(service, user.id) : [];
+  const staffLocationIds = teamScope()?.effectiveLocationIds ?? (role === 'owner' ? await readStaffLocationIds(service, user.id) : []);
   if (staffLocationIds === null) return { ok: false, status: 500, error: 'Could not verify staff location grants' };
   return {
     ok: true,

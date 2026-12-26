@@ -1,7 +1,7 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerClient } from '@supabase/ssr';
-import { cookies } from 'next/headers';
 import { requireOwnerContext } from '@/lib/ownerAccess';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
 
 type GameStatsBody = {
   kidId: string;
@@ -17,7 +17,7 @@ type GameStatsBody = {
   notes?: string;
 };
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   try {
     const { tenantId, user } = await requireOwnerContext();
     const userId = user.id;
@@ -28,12 +28,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'kidId and gameDate are required' }, { status: 400 });
     }
 
-    const cookieStore = await cookies();
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-      { cookies: { getAll: () => cookieStore.getAll(), setAll: () => {} } },
-    );
+    const supabase = createServiceClient();
 
     const { data, error } = await supabase
       .from('self_reported_games')
@@ -63,19 +58,14 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET(req: NextRequest) {
+async function onGET(req: NextRequest) {
   try {
     const { tenantId } = await requireOwnerContext();
     const { searchParams } = new URL(req.url);
     const kidId = searchParams.get('kidId');
     if (!kidId) return NextResponse.json({ error: 'kidId required' }, { status: 400 });
 
-    const cookieStore = await cookies();
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-      { cookies: { getAll: () => cookieStore.getAll(), setAll: () => {} } },
-    );
+    const supabase = createServiceClient();
 
     const { data, error } = await supabase
       .from('self_reported_games')
@@ -91,3 +81,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Unknown error' }, { status: 500 });
   }
 }
+
+export const POST = ownerRoute(onPOST);
+export const GET = ownerRoute(onGET);

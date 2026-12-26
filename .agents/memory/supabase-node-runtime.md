@@ -27,3 +27,7 @@ sign-out, dump browser auth state or revoke pre-existing user sessions to clean
 up a walkthrough.
 
 **Picking a QA account:** owner/admin roles come from `user_metadata.app_role` (not app_metadata), coaches from the coaches table, super admins from super_admins. Skip banned users. A magic-link `hashed_token` + `verifyOtp` gives a session without touching passwords. There may be no pure admin-role user in dev; owners can open /admin pages.
+
+For a newly created synthetic QA account only, browser notebook and workspace Node can share an exclusive mode-0600 temporary file under /tmp for a freshly generated one-time test password. Unlink on read before setup, clean up in finally, and rotate/discard the password after UI sign-out. Never transfer service keys or session cookies this way.
+
+**Why:** Browser notebook loopback did not reach the workspace, but the temporary filesystem was shared. Use this only when in-process sign-in is unavailable and verify the test account has zero sessions afterward.

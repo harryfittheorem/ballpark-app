@@ -26,7 +26,7 @@ import {
   useStripe,
 } from '@stripe/stripe-react-native';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { CheckCircle2, Coins, CreditCard, WifiOff, X } from 'lucide-react-native';
+import { Coins, CreditCard, WifiOff, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -38,6 +38,7 @@ import {
 import QRCode from 'react-native-qrcode-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonDetail } from '@/components/ui/Skeleton';
 import { createCardPaymentIntent } from '@/api/stripe';
 import { Button } from '@/components/ui/Button';
 import { useFamily } from '@/hooks/useFamily';
@@ -45,7 +46,9 @@ import { useProducts } from '@/hooks/useProducts';
 import { useRedeemReward } from '@/hooks/useRedeemReward';
 import { supabase } from '@/lib/supabase';
 import type { EarnStackScreenProps } from '@/navigation/types';
+import { SuccessConfirmationModal } from '@/screens/Owner/SuccessConfirmationModal';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
+import { ownerDark } from '@/theme/ownerBright';
 import { errorMessage } from '@/utils/error';
 
 type Props = EarnStackScreenProps<'StoreCheckout'>;
@@ -215,9 +218,7 @@ export default function StoreCheckoutScreen({ route, navigation }: Props) {
   if (isPending || (locationStatus === 'loading' && family === null)) {
     return (
       <SafeAreaView style={styles.safe}>
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.gold} size="large" />
-        </View>
+        <SkeletonDetail media={200} rows={3} />
       </SafeAreaView>
     );
   }
@@ -236,55 +237,40 @@ export default function StoreCheckoutScreen({ route, navigation }: Props) {
   // ── Success state ─────────────────────────────────────────────────────────
 
   if (successData) {
+    const byCard = successData.method === 'card';
+    const amount = byCard
+      ? successData.amountCents === null ? null : `$${(successData.amountCents / 100).toFixed(2)}`
+      : successData.amountPoints === null ? null : `${successData.amountPoints.toLocaleString()} pts`;
+    const rows: Array<[string, string, string | null]> = [
+      ['who', 'For', kid?.first_name ?? null],
+      ['item', 'Item', product.name],
+      ['amount', byCard ? 'Paid' : 'Spent', amount],
+      ['method', 'Paid with', byCard ? 'Card' : 'Points'],
+      ['balance', 'New balance', successData.newBalance === null ? null : `${successData.newBalance.toLocaleString()} pts`],
+    ];
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <View style={styles.successWrap}>
-          <View style={styles.successIcon}>
-            <CheckCircle2 size={56} color={colors.gold} />
-          </View>
-          <Text style={styles.successTitle}>
-            {successData.method === 'card' ? 'Payment successful!' : 'You did it!'}
-          </Text>
-          <Text style={styles.successSubtitle}>
-            Show this code at the front desk to claim your item:
-          </Text>
+        <SuccessConfirmationModal
+          testID="store-success"
+          embedded
+          visible
+          palette={ownerDark}
+          title={byCard ? 'Payment successful' : 'Reward redeemed'}
+          subtitle="Show this code at the front desk to claim your item."
+          details={rows.flatMap(([key, label, value]) => (value ? [{ label, value, testID: `store-success-${key}` }] : []))}
+          dismissOnBackdrop={false}
+          onPrimary={() => navigation.popToTop()}
+        >
           <View style={styles.qrFrame}>
             <QRCode
               value={successData.redemptionCode}
-              size={180}
+              size={150}
               color={colors.dark}
               backgroundColor={colors.cream}
             />
           </View>
-          <Text style={styles.codeBlock}>{successData.redemptionCode}</Text>
-          <Text style={styles.successProduct}>{product.name}</Text>
-          {successData.method === 'card' && successData.amountCents !== null ? (
-            <Text style={styles.successMeta}>
-              Paid:{' '}
-              <Text style={styles.successMetaVal}>
-                ${(successData.amountCents / 100).toFixed(2)}
-              </Text>
-            </Text>
-          ) : null}
-          {successData.method === 'points' && successData.amountPoints !== null ? (
-            <Text style={styles.successMeta}>
-              Spent:{' '}
-              <Text style={styles.successMetaVal}>
-                {successData.amountPoints.toLocaleString()} pts
-              </Text>
-            </Text>
-          ) : null}
-          {successData.newBalance !== null ? (
-            <Text style={styles.successBalance}>
-              New balance:{' '}
-              <Text style={styles.successBalanceVal}>
-                {successData.newBalance.toLocaleString()} pts
-              </Text>
-            </Text>
-          ) : null}
-          <View style={{ height: spacing['5xl'] }} />
-          <Button label="Done" onPress={() => navigation.popToTop()} fullWidth />
-        </View>
+          <Text testID="store-success-code" style={styles.codeBlock}>{successData.redemptionCode}</Text>
+        </SuccessConfirmationModal>
       </SafeAreaView>
     );
   }
@@ -583,37 +569,9 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 18,
   },
-  successWrap: {
-    flex: 1,
-    padding: spacing['4xl'],
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  successIcon: {
-    width: 96,
-    height: 96,
-    borderRadius: radius.full,
-    backgroundColor: colors.darker,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing['3xl'],
-    borderWidth: 1,
-    borderColor: colors.borderGold,
-  },
-  successTitle: {
-    fontFamily: fontFamilies.oswaldBold,
-    fontSize: fontSizes['3xl'],
-    color: colors.gold,
-    marginBottom: spacing.sm,
-  },
-  successSubtitle: {
-    fontFamily: fontFamilies.interRegular,
-    fontSize: fontSizes.md,
-    color: colors.textLight,
-    textAlign: 'center',
-    marginBottom: spacing['3xl'],
-  },
   qrFrame: {
+    alignSelf: 'center',
+    marginTop: spacing['2xl'],
     backgroundColor: colors.cream,
     padding: spacing['2xl'],
     borderRadius: radius['2xl'],
@@ -622,6 +580,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing['2xl'],
   },
   codeBlock: {
+    textAlign: 'center',
     fontFamily: fontFamilies.oswaldBold,
     fontSize: fontSizes['3xl'],
     color: colors.gold,
@@ -633,31 +592,6 @@ const styles = StyleSheet.create({
     paddingVertical: spacing['2xl'],
     paddingHorizontal: spacing['3xl'],
     marginBottom: spacing['2xl'],
-  },
-  successProduct: {
-    fontFamily: fontFamilies.interSemiBold,
-    fontSize: fontSizes.lg,
-    color: colors.textOnDark,
-    marginBottom: spacing.sm,
-  },
-  successMeta: {
-    fontFamily: fontFamilies.interRegular,
-    fontSize: fontSizes.md,
-    color: colors.textLight,
-  },
-  successMetaVal: {
-    fontFamily: fontFamilies.oswaldBold,
-    color: colors.gold,
-  },
-  successBalance: {
-    fontFamily: fontFamilies.interRegular,
-    fontSize: fontSizes.md,
-    color: colors.textLight,
-    marginTop: spacing.xs,
-  },
-  successBalanceVal: {
-    fontFamily: fontFamilies.oswaldBold,
-    color: colors.gold,
   },
   errorTitle: {
     fontFamily: fontFamilies.oswaldBold,

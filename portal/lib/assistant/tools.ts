@@ -1,3 +1,4 @@
+import { allowedRole } from '@/lib/agent/policy';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import {
@@ -80,22 +81,22 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'find_members',
     title: 'Find members',
-    description: 'Find players and parents by name across all of this business’s locations (all locations). Returns ids needed by other tools.',
+    description: 'Find players and parents by name within the authorized locations. Returns ids needed by other tools.',
     kind: 'read',
     inputSchema: obj({ name: { type: 'string', description: 'Player or parent name (part of it is fine).' } }, ['name']),
     allowed: frontDesk,
     run: async (ctx, args) => {
       const name = str(args, 'name', { required: true, max: 80 })!.toLowerCase();
       const tenantId = tenant(ctx);
-      const client = ctx.role === 'owner' ? ownerClient() : ctx.userClient;
-      const families = await getStaffFamilyDirectory(client, tenantId);
+      const client = ownerClient();
+      const families = await getStaffFamilyDirectory(client, tenantId,ctx.effectiveLocationIds);
       const matches = families.flatMap(family => family.kids.map(kid => ({ family, kid })))
         .filter(({ family, kid }) => `${kid.firstName} ${kid.lastName} ${family.parentFirstName} ${family.parentLastName}`.toLowerCase().includes(name))
         .slice(0, 15)
         .map(({ family, kid }) => ({
           player: `${kid.firstName} ${kid.lastName}`.trim(), kidId: kid.id, ageGroup: kid.ageGroup,
           parent: `${family.parentFirstName ?? ''} ${family.parentLastName ?? ''}`.trim(), lastSession: family.lastSessionDate,
-          profile: ctx.role === 'owner' ? playerHref({ kidId: kid.id }) : null,
+          profile: ctx.role === 'owner' ? playerHref({ kidId: kid.id }) : `/${ctx.role}/agents/member?kid=${kid.id}`,
         }));
       return { matches, count: matches.length };
     },
@@ -110,7 +111,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
     run: async (ctx, args) => {
       const kidId = id(args, 'kidId');
       const tenantId = tenant(ctx);
-      const player = await getScopedPlayer(ctx.userClient, tenantId, kidId);
+      const player = await getScopedPlayer(ownerClient(), tenantId, kidId);
       if (!player) return { found: false };
       const memberships = player.memberships;
       const detail = memberships[0] ? await getMemberDetail(ownerClient(), tenantId, memberships[0].id) : null;
@@ -120,7 +121,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'get_location_overview',
     title: 'Location overview',
-    description: 'Headline numbers across all of this business’s locations (all locations, not one site): monthly recurring revenue, active members, failed payments, at-risk members, collected this month, auto-pay rate, retention, sessions and utilization today.',
+    description: 'Headline numbers for the authorized locations: monthly recurring revenue, active members, failed payments, at-risk members, collected this month, auto-pay rate, retention, sessions and utilization today.',
     kind: 'read',
     inputSchema: obj({}),
     allowed: roles('owner'),
@@ -129,7 +130,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
       const [kpis, locations] = await Promise.all([getOwnerKPIs(db, tenantId, true),
         db.from('locations').select('id, name').eq('tenant_id', tenantId).order('name')]);
       if (locations.error) throw new Error('Locations unavailable.');
-      return { kpis, locations: locations.data, scope: 'all locations', page: '/owner' };
+      return { kpis, locations: locations.data, scope: locations.data.map(l=>l.name).join(', '), page: '/owner' };
     },
   },
   {
@@ -144,12 +145,12 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'get_schedule',
     title: 'Schedule for a day',
-    description: 'All bookings across all of this business’s locations for one day, with occupancy and open slots. Booking ids can be used to cancel.',
+    description: 'All bookings within the authorized scope for one day, with occupancy and open slots. Booking ids can be used to cancel.',
     kind: 'read',
     inputSchema: obj({ date: { type: 'string', description: 'YYYY-MM-DD; defaults to today.' } }),
     allowed: frontDesk,
     run: async (ctx, args) => {
-      const client = ctx.role === 'owner' ? ownerClient() : ctx.userClient;
+      const client = ownerClient();
       const page = ctx.role === 'coach' ? '/coach/schedule' : `/${ctx.role}/schedule`;
       return { schedule: await getOwnerScheduleData(client, tenant(ctx), day(args, 'date')), page };
     },
@@ -166,7 +167,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
       const date = day(args, 'date');
       const start = new Date(date); start.setHours(0, 0, 0, 0);
       const end = new Date(date); end.setHours(23, 59, 59, 999);
-      const { data, error } = await ctx.userClient.from('bookings')
+      const { data, error } = await ownerClient().from('bookings')
         .select('id, scheduled_start, scheduled_end, cage_number, status, attended_at, kid:kid_id(first_name, last_name, age_group), session_type:session_type_id(name)')
         .eq('tenant_id', tenant(ctx)).eq('coach_id', ctx.coachId)
         .gte('scheduled_start', start.toISOString()).lte('scheduled_start', end.toISOString())
@@ -196,7 +197,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'get_revenue',
     title: 'Monthly revenue',
-    description: 'Collected revenue per month (recurring EFT vs one-time OTC) across all of this business’s locations (all locations).',
+    description: 'Collected revenue per month (recurring EFT vs one-time OTC) within the authorized locations.',
     kind: 'read',
     inputSchema: obj({}),
     allowed: roles('owner'),
@@ -205,7 +206,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'get_revenue_between',
     title: 'Revenue between dates',
-    description: 'Payment totals between two dates (inclusive) across all of this business’s locations (all locations), grouped by status and payment method.',
+    description: 'Payment totals between two dates (inclusive) within the authorized locations, grouped by status and payment method.',
     kind: 'read',
     inputSchema: obj({ start: { type: 'string', description: 'YYYY-MM-DD' }, end: { type: 'string', description: 'YYYY-MM-DD' } }, ['start', 'end']),
     allowed: roles('owner'),
@@ -260,8 +261,9 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
     inputSchema: obj({}),
     allowed: roles('hq'),
     run: async ctx => {
-      const [kpis, revenue] = await Promise.all([getHQNetworkKPIs(ctx.userClient), getHQLocationRevenue(ctx.userClient)]);
-      return { kpis, revenueByLocation: revenue, page: '/hq/revenue' };
+      const db=ownerClient();
+      const [kpis, revenue] = await Promise.all([getHQNetworkKPIs(db), getHQLocationRevenue(db)]);
+      return { kpis, locations:ctx.allowedLocations, revenueByLocation: revenue, page: '/hq/revenue' };
     },
   },
   {
@@ -271,7 +273,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
     kind: 'read',
     inputSchema: obj({}),
     allowed: roles('hq'),
-    run: async ctx => ({ locations: await getHQLocations(ctx.userClient), page: '/hq/locations' }),
+    run: async ctx => ({ locations: await getHQLocations(ownerClient()), page: '/hq/locations' }),
   },
   {
     name: 'get_booking_options',
@@ -292,6 +294,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
       const failed = locations.error ?? types.error ?? resources.error ?? rules.error;
       if (failed) throw new Error(failed.message);
       const permitted = await Promise.all((locations.data ?? []).map(async location => {
+        if(ctx.effectiveLocationIds) return ctx.effectiveLocationIds.includes(location.id);
         const { data, error } = await ctx.userClient.rpc('can_manage_booking_location', { p_tenant_id: tenantId, p_location_id: location.id });
         if (error) throw new Error(error.message);
         return data === true;
@@ -350,11 +353,15 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   {
     name: 'propose_cancel_booking',
     title: 'Propose: cancel a booking',
-    description: 'Prepare a booking cancellation (staff override). Nothing is cancelled until the person confirms it. Needs a booking id from get_schedule.',
+    description: 'Prepare a booking cancellation (staff override). Nothing is cancelled until the person confirms it. Needs a booking id from get_schedule. Set cancelledBy to "gym" when the business is cancelling (coach sick, weather, facility closed), which returns the session credit; "member" when the family asked, which follows the cancellation cut-off. Ask if it is not clear.',
     kind: 'action',
-    inputSchema: obj({ bookingId: { type: 'string' }, reason: { type: 'string' } }, ['bookingId']),
+    inputSchema: obj({ bookingId: { type: 'string' }, cancelledBy: { type: 'string', enum: ['gym', 'member'] }, reason: { type: 'string' } }, ['bookingId']),
     allowed: roles('owner', 'admin'),
-    run: async (ctx, args) => proposeAction(ctx, { type: 'cancel_booking', bookingId: id(args, 'bookingId'), reason: str(args, 'reason', { max: 300 }) }),
+    run: async (ctx, args) => {
+      const cancelledBy = args.cancelledBy === undefined || args.cancelledBy === null ? 'member' : args.cancelledBy;
+      if (cancelledBy !== 'gym' && cancelledBy !== 'member') throw new ToolInputError('cancelledBy must be gym or member.');
+      return proposeAction(ctx, { type: 'cancel_booking', bookingId: id(args, 'bookingId'), reason: str(args, 'reason', { max: 300 }), cancelledBy });
+    },
   },
   {
     name: 'propose_member_email',
@@ -394,7 +401,7 @@ export function toolsFor(ctx: AssistantContext): AssistantTool[];
 export function toolsFor(ctx: CallAssistantContext): CallAssistantTool[];
 export function toolsFor(ctx: AssistantContext | CallAssistantContext): AssistantTool[] | CallAssistantTool[] {
   if (isCallContext(ctx)) return CALL_TOOLS;
-  return ASSISTANT_TOOLS.filter(tool => tool.allowed(ctx));
+  return ASSISTANT_TOOLS.filter(tool => allowedRole(ctx, tool.name.replace(/^propose_/,'')));
 }
 
 export type ToolResult = { ok: true; data: unknown; proposal?: ActionProposal } | { ok: false; error: string };

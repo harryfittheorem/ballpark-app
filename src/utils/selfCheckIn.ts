@@ -1,5 +1,11 @@
 import { errorMessage } from '@/utils/error';
 
+/**
+ * Off: check-in is staff-only, as on the web portal, and the database function
+ * behind the parent button is not installed.
+ */
+export const PARENT_SELF_CHECK_IN_ENABLED = false;
+
 /** Members can self check in starting 30 minutes before scheduled start. */
 export const SELF_CHECK_IN_EARLY_MS = 30 * 60 * 1000;
 

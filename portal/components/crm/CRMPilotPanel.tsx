@@ -1,4 +1,5 @@
 "use client";
+import { visiblePoll } from '@/lib/visiblePoll';
 import { useCallback, useEffect, useState } from "react";
 import CRMConnectionPanel from "./CRMConnectionPanel";
 
@@ -30,8 +31,8 @@ export default function CRMPilotPanel({ locationId, preview, mode = "all" }: { l
   useEffect(() => {
     setPilot(null); setConfirmation("");
     void reload();
-    const timer = setInterval(() => void reload(), 15000);
-    return () => clearInterval(timer);
+    const timer = visiblePoll(() => void reload(), 15000);
+    return () => timer();
   }, [reload]);
   async function manage(action: string) {
     setBusy(true); setError("");

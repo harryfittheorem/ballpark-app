@@ -13,8 +13,8 @@
 
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Video as VideoIcon, X } from 'lucide-react-native';
-import { useEffect, useMemo } from 'react';
+import { Calendar, Video as VideoIcon, X } from 'lucide-react-native';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -23,6 +23,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -30,14 +31,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { createAssignment } from '@/api/assignments';
 import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
+import { CalendarDatePickerSheet } from '@/components/ui/CalendarDatePickerSheet';
 import { useToast } from '@/components/ui';
 import { useCoach } from '@/hooks/useCoach';
 import { useStaffLocation } from '@/hooks/useStaffLocation';
 import { useTenantKids } from '@/hooks/useTenantKids';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
 import { useDraftAssignmentStore } from '@/store/draftAssignment';
-import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
+import { CoachBackBar } from '@/screens/Coach/CoachBackBar';
+import { fontFamilies, fontSizes, radius, spacing } from '@/theme';
+import { type OwnerPalette } from '@/theme/ownerBright';
+import { useOwnerPalette } from '@/theme/ownerTheme';
+import { formatDisplayDate } from '@/utils/calendarDate';
 import { errorMessage } from '@/utils/error';
 
 type Nav = CoachInboxStackScreenProps<'CreateAssignment'>['navigation'];
@@ -46,6 +51,8 @@ type Route = CoachInboxStackScreenProps<'CreateAssignment'>['route'];
 const DEFAULT_POINTS = 25;
 
 export default function CreateAssignmentScreen() {
+  const palette = useOwnerPalette();
+  const styles = useMemo(() => makeStyles(palette), [palette]);
   const navigation = useNavigation<Nav>();
   const route = useRoute<Route>();
   const qc = useQueryClient();
@@ -78,7 +85,8 @@ export default function CreateAssignmentScreen() {
   const points = draft?.points ?? String(DEFAULT_POINTS);
   const drillVideoId = draft?.drillVideoId ?? null;
 
-  const setSelectedKidId = (v: string | null) => setDraftPatch({ selectedKidId: v });
+  const [calendarOpen, setCalendarOpen] = useState(false);
+
   const setTitle = (v: string) => setDraftPatch({ title: v });
   const setDescription = (v: string) => setDraftPatch({ description: v });
   const setDuration = (v: string) => setDraftPatch({ duration: v });
@@ -98,21 +106,16 @@ export default function CreateAssignmentScreen() {
     }
   }, [hydrated, route.params?.drillVideoId, drillVideoId, setDraftPatch]);
 
-  const sections = useMemo(() => {
-    const byFamily = new Map<string, typeof kids>();
-    for (const k of kids) {
-      const arr = byFamily.get(k.familyId) ?? [];
-      arr.push(k);
-      byFamily.set(k.familyId, arr);
-    }
-    return Array.from(byFamily.entries()).map(([familyId, list]) => ({
-      familyId,
-      familyLastName: list[0]?.familyLastName ?? '',
-      kids: list,
-    }));
+  const uniqueKids = useMemo(() => {
+    const seen = new Set<string>();
+    return kids.filter((kid) => {
+      if (seen.has(kid.kidId)) return false;
+      seen.add(kid.kidId);
+      return true;
+    });
   }, [kids]);
 
-  const selected = kids.find((k) => k.kidId === selectedKidId) ?? null;
+  const selected = uniqueKids.find((k) => k.kidId === selectedKidId) ?? null;
 
   const create = useMutation({
     mutationFn: createAssignment,
@@ -176,7 +179,8 @@ export default function CreateAssignmentScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']} testID="assign-drill-screen">
+      <CoachBackBar label="Back" title="Assign drill" />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -184,85 +188,75 @@ export default function CreateAssignmentScreen() {
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <Text style={styles.sectionLabel}>Assign to</Text>
           {kidsLoading ? (
-            <ActivityIndicator color={colors.gold} />
-          ) : sections.length === 0 ? (
-            <Text style={styles.muted}>No kids yet — ask the front desk to add some families.</Text>
+            <ActivityIndicator color={palette.gold} />
           ) : (
-            sections.map((s) => (
-              <View key={s.familyId} style={styles.familyBlock}>
-                <Text style={styles.familyHeader}>{s.familyLastName} Family</Text>
-                <View style={styles.kidRow}>
-                  {s.kids.map((k) => {
-                    const active = k.kidId === selectedKidId;
-                    return (
-                      <TouchableOpacity
-                        key={k.kidId}
-                        onPress={() => setSelectedKidId(active ? null : k.kidId)}
-                        style={[styles.chip, active && styles.chipActive]}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: active }}
-                      >
-                        <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                          {k.firstName} {k.lastName}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
+            <Pressable
+              testID="assign-to-picker"
+              accessibilityRole="button"
+              onPress={() => navigation.navigate('FamilyAthletePicker')}
+              style={styles.pickerRow}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={styles.pickerLabel}>Assign to</Text>
+                <Text style={styles.pickerValue}>
+                  {selected ? `${selected.firstName} ${selected.lastName} · ${selected.familyLastName} Family` : 'Select athlete / family'}
+                </Text>
               </View>
-            ))
+              <Text style={styles.pickerChevron}>›</Text>
+            </Pressable>
           )}
+          {!kidsLoading && uniqueKids.length === 0 ? (
+            <Text style={styles.muted}>No kids yet — ask the front desk to add some families.</Text>
+          ) : null}
           {kidError && selectedKidId === null ? (
             <Text style={styles.fieldError}>{kidError}</Text>
           ) : null}
 
           <View style={{ height: spacing['2xl'] }} />
 
-          <Input
-            label="Title"
-            value={title}
-            onChangeText={setTitle}
-            placeholder="e.g. 50 swings off the tee"
-            required
-            error={title.length > 0 ? titleError ?? undefined : undefined}
-            maxLength={120}
-          />
-          <Input
-            label="Coach notes"
-            value={description}
-            onChangeText={setDescription}
-            placeholder="Focus on hip rotation, slow tempo to start."
-            multiline
-          />
-          <Input
-            label="Estimated minutes"
-            value={duration}
-            onChangeText={setDuration}
-            keyboardType="number-pad"
-            placeholder="15"
-            error={durationError ?? undefined}
-          />
-          <Input
-            label="Due date (YYYY-MM-DD)"
-            value={dueDate}
-            onChangeText={setDueDate}
-            placeholder="2026-05-12"
-            keyboardType="numbers-and-punctuation"
-            autoCapitalize="none"
-            error={dueError ?? undefined}
-          />
-          <Input
-            label="Points reward"
-            value={points}
-            onChangeText={setPoints}
-            keyboardType="number-pad"
-            error={pointsError ?? undefined}
-          />
+          <Text style={styles.fieldLabel}>Title *</Text>
+          <TextInput testID="assign-title" value={title} onChangeText={setTitle} placeholder="e.g. 50 swings off the tee" placeholderTextColor={palette.muted} style={styles.field} maxLength={120} />
+          {title.length > 0 && titleError ? <Text style={styles.fieldError}>{titleError}</Text> : null}
+          <Text style={styles.fieldLabel}>Coach notes</Text>
+          <TextInput testID="assign-notes" value={description} onChangeText={setDescription} placeholder="Focus on hip rotation, slow tempo to start." placeholderTextColor={palette.muted} style={[styles.field, styles.fieldMulti]} multiline />
+          <Text style={styles.fieldLabel}>Estimated minutes</Text>
+          <TextInput value={duration} onChangeText={setDuration} keyboardType="number-pad" placeholder="15" placeholderTextColor={palette.muted} style={styles.field} />
+          {durationError ? <Text style={styles.fieldError}>{durationError}</Text> : null}
+          <Text style={styles.fieldLabel}>Due date (optional)</Text>
+          <View style={styles.dateRow}>
+            <Pressable
+              testID="assign-due-date-picker"
+              accessibilityRole="button"
+              accessibilityLabel="Pick due date"
+              onPress={() => setCalendarOpen(true)}
+              style={styles.datePickerBtn}
+            >
+              <Calendar size={18} color={palette.gold} strokeWidth={2.2} />
+              <Text style={dueDate ? styles.dateValue : styles.datePlaceholder}>
+                {dueDate ? (formatDisplayDate(dueDate) ?? dueDate) : 'Pick a date'}
+              </Text>
+            </Pressable>
+            {dueDate ? (
+              <Pressable
+                testID="assign-due-date-clear"
+                accessibilityRole="button"
+                accessibilityLabel="Clear due date"
+                onPress={() => setDueDate('')}
+                style={styles.dateClearBtn}
+              >
+                <X size={16} color={palette.secondary} />
+              </Pressable>
+            ) : null}
+          </View>
+          {dueError ? <Text style={styles.fieldError}>{dueError}</Text> : null}
+          <Text style={styles.fieldLabel}>Points reward</Text>
+          <TextInput value={points} onChangeText={setPoints} keyboardType="number-pad" placeholderTextColor={palette.muted} style={styles.field} />
+          {pointsError ? <Text style={styles.fieldError}>{pointsError}</Text> : null}
 
           {drillVideoId ? (
             <View style={styles.attachedRow}>
               <View style={styles.attachedPill}>
-                <VideoIcon size={14} color={colors.gold} />
+                <VideoIcon size={14} color={palette.gold} />
                 <Text style={styles.attachedText}>Drill video attached</Text>
               </View>
               <Pressable
@@ -272,7 +266,7 @@ export default function CreateAssignmentScreen() {
                 style={styles.removeBtn}
                 hitSlop={8}
               >
-                <X size={14} color={colors.textLight} />
+                <X size={14} color={palette.ink} />
               </Pressable>
             </View>
           ) : (
@@ -283,7 +277,7 @@ export default function CreateAssignmentScreen() {
               }
               accessibilityRole="button"
             >
-              <VideoIcon size={16} color={colors.gold} />
+              <VideoIcon size={16} color={palette.gold} />
               <Text style={styles.attachBtnText}>Attach drill video (optional)</Text>
             </TouchableOpacity>
           )}
@@ -312,109 +306,155 @@ export default function CreateAssignmentScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      <CalendarDatePickerSheet
+        visible={calendarOpen}
+        value={dueDate}
+        title="Pick due date"
+        onSelect={setDueDate}
+        onClose={() => setCalendarOpen(false)}
+      />
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.darkest },
-  scroll: { padding: spacing['3xl'], paddingBottom: spacing['6xl'] },
-  sectionLabel: {
-    fontFamily: fontFamilies.oswaldBold,
-    fontSize: fontSizes.sm,
-    color: colors.gold,
-    textTransform: 'uppercase',
-    letterSpacing: tracking.wider,
-    marginBottom: spacing.lg,
-  },
-  familyBlock: { marginBottom: spacing['2xl'] },
-  familyHeader: {
-    fontFamily: fontFamilies.interSemiBold,
-    fontSize: fontSizes.sm,
-    color: colors.textMuted,
-    marginBottom: spacing.sm,
-  },
-  kidRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  chip: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.full,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.darker,
-  },
-  chipActive: { backgroundColor: colors.gold, borderColor: colors.gold },
-  chipText: {
-    fontFamily: fontFamilies.interMedium,
-    fontSize: fontSizes.md,
-    color: colors.textLight,
-  },
-  chipTextActive: { color: colors.darkest },
-  fieldError: {
-    color: colors.danger,
-    fontFamily: fontFamilies.interMedium,
-    fontSize: fontSizes.sm,
-    marginTop: spacing.sm,
-    marginBottom: spacing.lg,
-  },
-  muted: {
-    fontFamily: fontFamilies.interRegular,
-    fontSize: fontSizes.md,
-    color: colors.textMuted,
-  },
-  attachedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing['2xl'],
-  },
-  attachedPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.full,
-    borderWidth: 1,
-    borderColor: colors.borderGold,
-    backgroundColor: colors.darker,
-  },
-  attachedText: {
-    fontFamily: fontFamilies.oswaldBold,
-    fontSize: fontSizes.sm,
-    color: colors.gold,
-    textTransform: 'uppercase',
-    letterSpacing: tracking.wider,
-  },
-  removeBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.darker,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  attachBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.lg,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.borderGold,
-    borderStyle: 'dashed',
-    backgroundColor: colors.darker,
-    marginBottom: spacing['2xl'],
-  },
-  attachBtnText: {
-    fontFamily: fontFamilies.oswaldBold,
-    fontSize: fontSizes.sm,
-    color: colors.gold,
-    textTransform: 'uppercase',
-    letterSpacing: tracking.wider,
-  },
-  actions: { gap: spacing.lg, marginTop: spacing['2xl'] },
-});
+function makeStyles(palette: OwnerPalette) {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: palette.canvas },
+    scroll: { padding: spacing['3xl'], paddingBottom: spacing['6xl'] },
+    sectionLabel: {
+      fontFamily: fontFamilies.interBold,
+      fontSize: fontSizes.sm,
+      color: palette.gold,
+      textTransform: 'uppercase',
+      marginBottom: spacing.lg,
+    },
+    pickerRow: {
+      minHeight: 64,
+      borderRadius: 18,
+      backgroundColor: palette.card,
+      borderWidth: 1,
+      borderColor: palette.hairline,
+      paddingHorizontal: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    pickerLabel: { fontFamily: fontFamilies.interMedium, fontSize: 12, color: palette.muted },
+    pickerValue: { marginTop: 2, fontFamily: fontFamilies.interSemiBold, fontSize: 16, color: palette.ink },
+    pickerChevron: { fontSize: 28, color: palette.muted, paddingLeft: 8 },
+    fieldLabel: { marginTop: 12, marginBottom: 6, fontFamily: fontFamilies.interSemiBold, fontSize: 13, color: palette.secondary },
+    field: {
+      minHeight: 48,
+      borderRadius: 14,
+      backgroundColor: palette.card,
+      borderWidth: 1,
+      borderColor: palette.hairline,
+      paddingHorizontal: 12,
+      fontFamily: fontFamilies.interRegular,
+      fontSize: 16,
+      color: palette.ink,
+    },
+    fieldMulti: { minHeight: 88, paddingTop: 12, textAlignVertical: 'top' },
+    dateRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    datePickerBtn: {
+      flex: 1,
+      minHeight: 48,
+      borderRadius: 14,
+      backgroundColor: palette.card,
+      borderWidth: 1,
+      borderColor: palette.hairline,
+      paddingHorizontal: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    dateValue: {
+      fontFamily: fontFamilies.interSemiBold,
+      fontSize: 16,
+      color: palette.ink,
+    },
+    datePlaceholder: {
+      fontFamily: fontFamilies.interRegular,
+      fontSize: 16,
+      color: palette.muted,
+    },
+    dateClearBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: 14,
+      backgroundColor: palette.quiet,
+      borderWidth: 1,
+      borderColor: palette.hairline,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    fieldError: {
+      color: palette.danger,
+      fontFamily: fontFamilies.interMedium,
+      fontSize: fontSizes.sm,
+      marginTop: spacing.sm,
+      marginBottom: spacing.lg,
+    },
+    muted: {
+      fontFamily: fontFamilies.interRegular,
+      fontSize: fontSizes.md,
+      color: palette.muted,
+    },
+    attachedRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      marginBottom: spacing['2xl'],
+    },
+    attachedPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+      borderRadius: radius.full,
+      borderWidth: 1,
+      borderColor: palette.hairline,
+      backgroundColor: palette.card,
+    },
+    attachedText: {
+      fontFamily: fontFamilies.interBold,
+      fontSize: fontSizes.sm,
+      color: palette.gold,
+      textTransform: 'uppercase',
+    },
+    removeBtn: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: palette.card,
+      borderWidth: 1,
+      borderColor: palette.hairline,
+    },
+    attachBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.sm,
+      paddingVertical: spacing.lg,
+      borderRadius: radius.xl,
+      borderWidth: 1,
+      borderColor: palette.gold,
+      borderStyle: 'dashed',
+      backgroundColor: palette.card,
+      marginBottom: spacing['2xl'],
+    },
+    attachBtnText: {
+      fontFamily: fontFamilies.interBold,
+      fontSize: fontSizes.sm,
+      color: palette.gold,
+      textTransform: 'uppercase',
+    },
+    actions: { gap: spacing.lg, marginTop: spacing['2xl'] },
+  });
+}

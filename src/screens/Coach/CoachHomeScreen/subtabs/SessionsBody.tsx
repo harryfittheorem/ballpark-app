@@ -31,19 +31,22 @@ import {
   View,
 } from 'react-native';
 
+import { SkeletonCards } from '@/components/ui/Skeleton';
 import { useAuth } from '@/hooks/useAuth';
 import { useCoach } from '@/hooks/useCoach';
+import { useGymZones } from '@/hooks/useGymZones';
 import { useStaffLocation } from '@/hooks/useStaffLocation';
 import { isWithinUndoWindow, useStaffSessions, type StaffBookingWithPending } from '@/hooks/useStaffSessions';
 import { colors, fontFamilies, fontSizes, radius, spacing } from '@/theme';
 import { getCheckInInstructors, correctBookingInstructor, type CheckInInstructor } from '@/api/bookings';
 import { useNavigation } from '@react-navigation/native';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
+import { gymWallDate } from '@/utils/gymTime';
 
 // ─── Time formatting ──────────────────────────────────────────────────────────
 
-function formatTime(iso: string): string {
-  const d = new Date(iso);
+function formatTime(iso: string, timeZone: string): string {
+  const d = gymWallDate(iso, timeZone);
   const h = d.getHours();
   const min = d.getMinutes();
   const ampm = h >= 12 ? 'PM' : 'AM';
@@ -140,6 +143,7 @@ type RosterRowProps = {
 };
 
 function RosterRow({ booking: b, onAction }: RosterRowProps) {
+  const zoneOf = useGymZones();
   const navigation = useNavigation<CoachInboxStackScreenProps<'InboxHome'>['navigation']>();
   const [instructors, setInstructors] = useState<CheckInInstructor[]>([]);
   const [actualCoachId, setActualCoachId] = useState(b.actual_coach_id ?? b.coach_id ?? '');
@@ -188,7 +192,7 @@ function RosterRow({ booking: b, onAction }: RosterRowProps) {
         {b.status === 'completed' && b.attended_at && (
           <View style={rosterStyles.arrivedRow}>
             <CheckCircle size={12} color="#34D399" />
-            <Text style={rosterStyles.arrivedTime}>{formatTime(b.attended_at)}</Text>
+            <Text style={rosterStyles.arrivedTime}>{formatTime(b.attended_at, zoneOf(b.location_id))}</Text>
           </View>
         )}
         {b.status === 'no_show' && (
@@ -392,6 +396,9 @@ type SessionCardProps = {
 
 function SessionCard({ session, locationBadgeName, onAction }: SessionCardProps) {
   const [expanded, setExpanded] = useState(true);
+  const zoneOf = useGymZones();
+  // Everyone in a session is at the same gym.
+  const startLabel = formatTime(session.scheduled_start, zoneOf(session.bookings[0]?.location_id));
 
   const checkedInCount = session.bookings.filter((b) => b.status === 'completed').length;
   const total = session.bookings.length;
@@ -405,12 +412,12 @@ function SessionCard({ session, locationBadgeName, onAction }: SessionCardProps)
         style={cardStyles.header}
         onPress={() => setExpanded((v) => !v)}
         accessibilityRole="button"
-        accessibilityLabel={`${formatTime(session.scheduled_start)} session with ${coachName || 'coach'}, ${total} athlete${total !== 1 ? 's' : ''}`}
+        accessibilityLabel={`${startLabel} session with ${coachName || 'coach'}, ${total} athlete${total !== 1 ? 's' : ''}`}
         accessibilityState={{ expanded }}
       >
         <View style={cardStyles.headerLeft}>
           <View style={cardStyles.timeRow}>
-            <Text style={cardStyles.time}>{formatTime(session.scheduled_start)}</Text>
+            <Text style={cardStyles.time}>{startLabel}</Text>
             {locationBadgeName ? (
               <View style={cardStyles.locationBadge}>
                 <MapPin size={10} color={colors.gold} strokeWidth={2} />
@@ -601,8 +608,14 @@ export default function SessionsBody() {
   const isInstructorCoach = appRole === 'coach' && !isStaffPresetCoach;
   const waitForCoachRole = appRole === 'coach' && coachLoading;
   const coachId = isInstructorCoach ? (coach?.id ?? undefined) : undefined;
-  const [day, setDay] = useState(localDateValue);
-  const [dateDraft, setDateDraft] = useState(localDateValue);
+  // "Today" is the gym's date, which can differ from the phone's.
+  const zoneOf = useGymZones();
+  const gymZone = zoneOf(selectedLocationId);
+  const gymToday = localDateValue(gymWallDate(Date.now(), gymZone));
+  const [pickedDay, setDay] = useState<string | null>(null);
+  const day = pickedDay ?? gymToday;
+  const [draft, setDateDraft] = useState<string | null>(null);
+  const dateDraft = draft ?? day;
   const [dateError, setDateError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -611,6 +624,7 @@ export default function SessionsBody() {
     isInstructorCoach,
     day,
     waitForCoachRole,
+    gymZone,
   );
 
   const [refreshing, setRefreshing] = useState(false);
@@ -651,13 +665,13 @@ export default function SessionsBody() {
       setDateError('Enter a valid date in YYYY-MM-DD format.');
       return;
     }
-    if (candidate > localDateValue()) {
+    if (candidate > gymToday) {
       setDateError('Future rosters are not available. Choose today or an earlier date.');
       return;
     }
     setDateError('');
-    setDay(candidate);
-  }, [dateDraft]);
+    setDay(candidate === gymToday ? null : candidate);
+  }, [dateDraft, gymToday]);
 
   const filteredBookings = useMemo(() => {
     const byLocation = selectedLocationId
@@ -695,7 +709,7 @@ export default function SessionsBody() {
           <Text style={bodyStyles.dateButtonText}>View</Text>
         </Pressable>
         <Pressable
-          onPress={() => { const today = localDateValue(); setDateDraft(today); setDay(today); setDateError(''); }}
+          onPress={() => { setDateDraft(null); setDay(null); setDateError(''); }}
           style={bodyStyles.todayButton}
           accessibilityRole="button"
           accessibilityLabel="Show today's roster"
@@ -735,7 +749,7 @@ export default function SessionsBody() {
     return (
       <View style={bodyStyles.stateRoot}>
         {dateToolbar}
-        <View style={bodyStyles.center}><ActivityIndicator color={colors.gold} size="large" /></View>
+        <View style={{ flex: 1, padding: 16 }}><SkeletonCards count={3} lines={3} /></View>
       </View>
     );
   }

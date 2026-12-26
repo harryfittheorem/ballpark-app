@@ -1,3 +1,5 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { agentTarget, teamScope } from '@/lib/agent/requestScope';
 /**
  * GET  /api/admin/promo-codes  — list all codes for the caller's tenant
  * POST /api/admin/promo-codes  — create a Stripe Coupon + PromotionCode, then insert DB row
@@ -5,6 +7,7 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 
 export const runtime = 'nodejs';
@@ -72,19 +75,20 @@ async function requireAdmin() {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return { error: err(401, 'Unauthorized') };
   const role = readAppRole(session);
-  if (role !== 'admin' && role !== 'owner') return { error: err(403, 'Forbidden') };
-  const tenantId = readTenantId(session);
+  if (role !== 'admin' && role !== 'owner' && !agentTarget(session?.user?.id)) return { error: err(403, 'Forbidden') };
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) return { error: err(401, 'No tenant in session') };
   return { supabase, tenantId };
 }
 
 // ── GET — list codes ───────────────────────────────────────────────────────
-export async function GET() {
+async function onGET() {
   const auth = await requireAdmin();
   if ('error' in auth) return auth.error;
   const { supabase, tenantId } = auth;
 
-  const { data, error } = await supabase
+  // Promo codes are hidden from superadmin logins, so a team token would wrongly see an empty list.
+  const { data, error } = await (teamScope() ? createServiceClient() as unknown as typeof supabase : supabase)
     .from('promo_codes')
     .select('id, code, discount_type, discount_value, max_redemptions, redemptions_used, applicable_plan_names, expires_at, is_active, created_at, stripe_coupon_id, stripe_promotion_code_id')
     .eq('tenant_id', tenantId)
@@ -95,7 +99,7 @@ export async function GET() {
 }
 
 // ── POST — create code ─────────────────────────────────────────────────────
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const auth = await requireAdmin();
   if ('error' in auth) return auth.error;
   const { supabase, tenantId } = auth;
@@ -209,3 +213,6 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ code: inserted }, { status: 201 });
 }
+
+export const GET = ownerRoute(onGET, { tenantWide: 'write' });
+export const POST = ownerRoute(onPOST, { tenantWide: 'write' });

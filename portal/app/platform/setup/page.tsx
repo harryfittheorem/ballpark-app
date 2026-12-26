@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { SetupContent } from './SetupContent';
 
-export const metadata = { title: 'Platform Setup — Ballpark' };
+export const metadata = { title: 'Platform Setup — Clubhouse' };
 
 /**
  * One-time bootstrap page. Closes permanently once platform_init is set.

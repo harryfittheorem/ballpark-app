@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * POST /api/owner/enroll/attach-payment
  *
@@ -32,18 +33,31 @@
  *   deferred_charge_date?: string,  -- OTC deferred only (YYYY-MM-DD)
  * }
  *
- * Returns: { ok: true, activated: true } or { error: string } with 4xx/5xx
+ * Returns: { ok: true, activated: true } or { error: string } with 4xx/5xx.
+ * Mobile card enrollments also record the charge in payment_events, email an
+ * itemized receipt, and return it as `receipt` (see lib/enrollmentReceipt.ts).
  */
+import { ANDROID_APP_URL, IOS_APP_URL } from '@/lib/appStores';
 import { NextRequest, NextResponse } from 'next/server';
 import { enrollmentAuth, isMobileEnrollment } from '@/lib/enrollmentAuth';
 import { POST as activateMembership } from '@/app/api/memberships/activate/route';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
-import { agreement, billingSafetyEnabled, checked, provider, ready, recordCollection } from '@/lib/stripe/billingSafety';
+import {
+  buildEmailSender,
+  escapeEmailHtml,
+  getEmailPalette,
+  renderEmailLayout,
+  resolveEmailBranding,
+  sendResendEmail,
+  type EmailTheme,
+} from '@/lib/email';
+import { agreementIfSchemaReady, billingSafetyEnabled, checked, provider, ready, recordCollection } from '@/lib/stripe/billingSafety';
 import { validateFutureChargeDate } from '@/lib/futureChargeDate';
 import { getRevenueCategoryForOfferingType } from '@/lib/enrollmentCatalog';
 import { parseCrmContactId } from '@/lib/enrollmentContacts';
+import { sendEnrollmentReceipt } from '@/lib/enrollmentReceipt';
+import { invoicePaymentEventId } from '../../../../../../supabase/functions/_shared/invoice-payment-id';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -75,60 +89,44 @@ async function sendPaymentScheduledEmail(opts: {
   cardLast4: string | null;
   businessName: string;
   replyToEmail: string | null;
+  theme?: EmailTheme | null;
+  logoUrl?: string | null;
+  locationName?: string | null;
 }) {
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) return;
 
   const amountLabel = `$${(opts.amountCents / 100).toFixed(2)}`;
+  const athleteName = `${opts.kidFirstName}${opts.kidLastName ? ' ' + opts.kidLastName : ''}`;
   const cardNote = opts.cardBrand && opts.cardLast4
-    ? `<span style="color:#A8A3A0;font-size:12px;">${opts.cardBrand.toUpperCase()} ending ···· ${opts.cardLast4}</span>`
+    ? ` (${opts.cardBrand.toUpperCase()} ending ···· ${opts.cardLast4})`
     : '';
 
-  const emailHtml = `
-    <div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;background:#1C1B1A;color:#FAF6E8;border-radius:10px;padding:32px;">
-      <div style="text-align:center;margin-bottom:24px;">
-        <span style="font-size:28px;font-weight:900;letter-spacing:3px;color:#F1E5AD;font-family:Oswald,Impact,sans-serif;">BALLPARK</span>
-      </div>
-      <h1 style="font-size:22px;font-weight:700;color:#F1E5AD;margin:0 0 8px;">Payment Scheduled, ${opts.parentFirstName}!</h1>
-      <p style="color:#B0ABA8;margin:0 0 20px;">Your card has been saved. Here's a summary of your upcoming charge:</p>
-      <div style="background:#2D2B2A;border-radius:8px;padding:16px;margin-bottom:16px;">
-        <div style="margin-bottom:12px;">
-          <span style="color:#A8A3A0;font-size:12px;">ATHLETE</span><br/>
-          <strong style="font-size:15px;">${opts.kidFirstName}${opts.kidLastName ? ' ' + opts.kidLastName : ''}</strong>
-        </div>
-        <div style="margin-bottom:12px;">
-          <span style="color:#A8A3A0;font-size:12px;">PLAN</span><br/>
-          <strong style="font-size:15px;">${opts.planName}</strong>
-        </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <div>
-            <span style="color:#A8A3A0;font-size:12px;">AMOUNT DUE</span><br/>
-            <strong style="font-size:18px;color:#F1E5AD;">${amountLabel}</strong>
-          </div>
-          <div style="text-align:right;">
-            <span style="color:#A8A3A0;font-size:12px;">CHARGE DATE</span><br/>
-            <strong style="font-size:15px;">${opts.chargeDate}</strong>
-          </div>
-        </div>
-      </div>
-      <div style="background:#1A2820;border:1px solid #2A5040;border-radius:8px;padding:14px;margin-bottom:20px;">
-        <div style="display:flex;align-items:center;gap:8px;">
-          <span style="font-size:16px;">💳</span>
-          <div>
-            <span style="color:#4CAF8A;font-size:12px;font-weight:700;">CARD SAVED</span><br/>
-            <span style="color:#FAF6E8;font-size:13px;">Your card will be charged automatically on ${opts.chargeDate}.</span>
-            ${cardNote ? `<br/>${cardNote}` : ''}
-          </div>
-        </div>
-      </div>
-      <p style="color:#B0ABA8;font-size:13px;margin:0 0 20px;">Download the Ballpark app to track progress, book sessions, and stay connected with coaches.</p>
-      <div style="margin:0 0 16px;text-align:center;">
-        <a href="https://apps.apple.com/app/ballpark" style="background:#F1E5AD;color:#2D2B2A;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;margin:0 6px 12px;">Download on iOS</a>
-        <a href="https://play.google.com/store/apps/ballpark" style="background:#F1E5AD;color:#2D2B2A;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;margin:0 6px 12px;">Get on Android</a>
-      </div>
-      <p style="color:#A8A3A0;font-size:11px;margin:24px 0 0;text-align:center;">Infinite Hitting Baseball Academy</p>
-    </div>
-  `;
+  const emailHtml = renderEmailLayout({
+    theme: opts.theme,
+    businessName: opts.businessName,
+    logoUrl: opts.logoUrl,
+    locationName: opts.locationName,
+    eyebrow: 'Payment Scheduled',
+    heading: `Payment Scheduled, ${opts.parentFirstName}!`,
+    subtitle: "Your card has been saved. Here's a summary of your upcoming charge:",
+    details: [
+      { label: 'Athlete', value: athleteName },
+      { label: 'Plan', value: opts.planName },
+      { label: 'Amount Due', value: amountLabel, emphasize: true, tone: 'accent' },
+      { label: 'Charge Date', value: opts.chargeDate },
+    ],
+    callout: {
+      title: 'Card Saved',
+      text: `Your card will be charged automatically on ${opts.chargeDate}${cardNote}.`,
+      tone: 'success',
+    },
+    paragraphs: [
+      'Download the mobile app to track progress, book sessions, and stay connected with your coaches.',
+    ],
+    cta: { label: 'Download on iOS', url: IOS_APP_URL },
+    secondaryCta: ANDROID_APP_URL ? { label: 'Get on Android', url: ANDROID_APP_URL } : null,
+  });
 
   const sender = buildEmailSender({ businessName: opts.businessName, replyToEmail: opts.replyToEmail });
   const result = await sendResendEmail({
@@ -158,12 +156,16 @@ async function sendWelcomeEmail(opts: {
   cardLast4?: string | null;
   businessName: string;
   replyToEmail: string | null;
+  theme?: EmailTheme | null;
+  logoUrl?: string | null;
+  locationName?: string | null;
 }) {
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) return;
 
   const isFutureEft = opts.planType === 'eft' && Boolean(opts.firstChargeDate);
   const monthlyLabel = `$${(opts.amountCents / 100).toFixed(2)}/month`;
+  const athleteName = `${opts.kidFirstName}${opts.kidLastName ? ' ' + opts.kidLastName : ''}${opts.ageGroup ? ` (${opts.ageGroup})` : ''}`;
 
   const depositPaid = isFutureEft
     ? `${monthlyLabel} · first charge ${opts.firstChargeDate}`
@@ -174,54 +176,49 @@ async function sendWelcomeEmail(opts: {
     : 'Complimentary';
 
   const cardNote = opts.cardBrand && opts.cardLast4
-    ? `<br/><span style="color:#A8A3A0;font-size:12px;">${opts.cardBrand.toUpperCase()} ending ···· ${opts.cardLast4}</span>`
+    ? ` (${opts.cardBrand.toUpperCase()} ending ···· ${opts.cardLast4})`
     : '';
 
-  const futureEftNote = isFutureEft
-    ? `<div style="background:#1A2820;border:1px solid #2A5040;border-radius:8px;padding:14px;margin-bottom:16px;">
-        <span style="color:#4CAF8A;font-size:12px;font-weight:700;">MEMBERSHIP ACTIVE TODAY · FIRST CHARGE SCHEDULED</span><br/>
-        <span style="color:#FAF6E8;font-size:13px;">Your athlete can begin booking sessions immediately. Your saved card will be billed <strong>${monthlyLabel}</strong> automatically starting on <strong>${opts.firstChargeDate}</strong> (no proration).</span>${cardNote}
-      </div>`
+  const details: Array<{ label: string; value: string; emphasize?: boolean; tone?: 'default' | 'accent' }> = [
+    { label: 'Athlete', value: athleteName },
+    { label: 'Plan', value: opts.planName },
+    { label: 'Billing', value: depositPaid, emphasize: true, tone: 'accent' },
+  ];
+  if (opts.splitBalanceCents != null && opts.splitDueDate) {
+    details.push({
+      label: 'Balance Due',
+      value: `$${(opts.splitBalanceCents / 100).toFixed(2)} due ${opts.splitDueDate}`,
+    });
+  }
+
+  const palette = getEmailPalette(opts.theme);
+  const resetHtml = opts.resetLink
+    ? `<p style="font-size:14px;color:${palette.textMuted};margin:0 0 8px;text-align:center;">Set your password to sign in to the app:</p><p style="text-align:center;margin:0;"><a href="${escapeEmailHtml(opts.resetLink)}" style="color:${palette.accent};font-weight:700;text-decoration:underline;">Set My Password &rarr;</a></p>`
     : '';
 
-  const splitNote = opts.splitBalanceCents != null && opts.splitDueDate
-    ? `<div style="background:#2D2B2A;border-radius:8px;padding:14px;margin-bottom:16px;border-left:3px solid #F1E5AD;">
-        <span style="color:#A8A3A0;font-size:12px;">BALANCE DUE</span><br/>
-        <strong style="font-size:15px;">$${(opts.splitBalanceCents / 100).toFixed(2)}</strong>
-        <span style="color:#A8A3A0;font-size:12px;margin-left:8px;">due ${opts.splitDueDate}</span>
-      </div>`
-    : '';
-
-  const emailHtml = `
-    <div style="font-family:Inter,sans-serif;max-width:520px;margin:0 auto;background:#1C1B1A;color:#FAF6E8;border-radius:10px;padding:32px;">
-      <div style="text-align:center;margin-bottom:24px;">
-        <span style="font-size:28px;font-weight:900;letter-spacing:3px;color:#F1E5AD;font-family:Oswald,Impact,sans-serif;">BALLPARK</span>
-      </div>
-      <h1 style="font-size:22px;font-weight:700;color:#F1E5AD;margin:0 0 8px;">Welcome to ${opts.businessName}, ${opts.parentFirstName}!</h1>
-      <p style="color:#B0ABA8;margin:0 0 20px;">Your enrollment is complete. Here's a summary:</p>
-      <div style="background:#2D2B2A;border-radius:8px;padding:16px;margin-bottom:16px;">
-        <div style="margin-bottom:8px;">
-          <span style="color:#A8A3A0;font-size:12px;">ATHLETE</span><br/>
-          <strong style="font-size:15px;">${opts.kidFirstName}${opts.kidLastName ? ' ' + opts.kidLastName : ''}</strong>
-          ${opts.ageGroup ? `<span style="color:#A8A3A0;font-size:12px;margin-left:8px;">${opts.ageGroup}</span>` : ''}
-        </div>
-        <div>
-          <span style="color:#A8A3A0;font-size:12px;">PLAN</span><br/>
-          <strong style="font-size:15px;">${opts.planName}</strong>
-          <span style="color:#A8A3A0;font-size:12px;margin-left:8px;">${depositPaid}</span>
-        </div>
-      </div>
-      ${futureEftNote}
-      ${splitNote}
-      <p style="color:#B0ABA8;margin:0 0 8px;">Your signed agreement is on file. Download the Ballpark app to track progress, book sessions, and stay connected with coaches.</p>
-      <div style="margin:24px 0;text-align:center;">
-        <a href="https://apps.apple.com/app/ballpark" style="background:#F1E5AD;color:#2D2B2A;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;margin:0 6px 12px;">Download on iOS</a>
-        <a href="https://play.google.com/store/apps/ballpark" style="background:#F1E5AD;color:#2D2B2A;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;margin:0 6px 12px;">Get on Android</a>
-      </div>
-      ${opts.resetLink ? `<p style="color:#B0ABA8;font-size:13px;margin:0 0 6px;">Set your password to sign in to the app:</p><p style="text-align:center;"><a href="${opts.resetLink}" style="color:#F1E5AD;font-weight:700;">Set My Password →</a></p>` : ''}
-      <p style="color:#A8A3A0;font-size:11px;margin:24px 0 0;text-align:center;">${opts.businessName}</p>
-    </div>
-  `;
+  const emailHtml = renderEmailLayout({
+    theme: opts.theme,
+    businessName: opts.businessName,
+    logoUrl: opts.logoUrl,
+    locationName: opts.locationName,
+    eyebrow: 'Enrollment Complete',
+    heading: `Welcome to ${opts.businessName}, ${opts.parentFirstName}!`,
+    subtitle: "Your enrollment is complete. Here's a summary:",
+    details,
+    callout: isFutureEft
+      ? {
+          title: 'Membership Active Today · First Charge Scheduled',
+          text: `Your athlete can begin booking sessions immediately. Your saved card${cardNote} will be billed ${monthlyLabel} automatically starting on ${opts.firstChargeDate} (no proration).`,
+          tone: 'success',
+        }
+      : null,
+    paragraphs: [
+      'Your signed agreement is on file. Download the mobile app to track progress, book sessions, and stay connected with your coaches.',
+    ],
+    cta: { label: 'Download on iOS', url: IOS_APP_URL },
+    secondaryCta: ANDROID_APP_URL ? { label: 'Get on Android', url: ANDROID_APP_URL } : null,
+    afterCtaHtml: resetHtml,
+  });
 
   const subject = isFutureEft
     ? `Welcome to ${opts.businessName}, ${opts.parentFirstName}! First payment scheduled for ${opts.firstChargeDate}`
@@ -241,7 +238,7 @@ async function sendWelcomeEmail(opts: {
   if (!result.ok) console.warn('[attach-payment] welcome email failed:', result.error);
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const { session } = await enrollmentAuth(req);
 
   if (!session) return err(401, 'Unauthorized');
@@ -488,6 +485,13 @@ export async function POST(req: NextRequest) {
       capturedCents: 0,
     });
 
+    const freeBranding = await resolveEmailBranding(serviceClient, {
+      tenantId,
+      locationId: freeLocId,
+      businessNameOverride: (freeTenantRow as { name?: string } | null)?.name ?? 'Your facility',
+      replyToEmailOverride: freeReplyTo,
+    });
+
     await sendWelcomeEmail({
       parentEmail: (freeFamilyRow as { parent_email: string }).parent_email ?? '',
       parentFirstName: (freeFamilyRow as { parent_first_name: string }).parent_first_name ?? '',
@@ -498,8 +502,11 @@ export async function POST(req: NextRequest) {
       planType,
       amountCents: 0,
       resetLink: null,
-      businessName: (freeTenantRow as { name?: string } | null)?.name ?? 'Your facility',
+      businessName: freeBranding.businessName,
       replyToEmail: freeReplyTo,
+      theme: freeBranding.theme,
+      logoUrl: freeBranding.logoUrl,
+      locationName: freeBranding.locationName,
     });
 
     return NextResponse.json({ ok: true, activated: true, free_completion: true });
@@ -549,7 +556,7 @@ export async function POST(req: NextRequest) {
 
   const { data: familyRow } = await serviceClient
     .from('families')
-    .select('id, parent_user_id, parent_first_name, parent_last_name, parent_email, primary_location_id, stripe_connected_customer_id, card_last4')
+    .select('id, parent_user_id, parent_first_name, parent_last_name, parent_email, primary_location_id, stripe_customer_id, stripe_connected_customer_id, card_last4')
     .eq('id', family_id)
     .eq('tenant_id', tenantId)
     .single();
@@ -575,17 +582,19 @@ export async function POST(req: NextRequest) {
 
   const { data: tenantRow } = await serviceClient
     .from('tenants')
-    .select('name')
+    .select('name, contact_email')
     .eq('id', tenantId)
     .single();
   const businessName = (tenantRow as { name?: string } | null)?.name ?? 'Your facility';
 
-  let boundMerchant: Awaited<ReturnType<typeof agreement>> | null = null;
+  let boundMerchant: Awaited<ReturnType<typeof agreementIfSchemaReady>> = null;
   if (billingSafetyEnabled()) {
     try {
-      boundMerchant = await agreement(serviceClient, membership_id, tenantId);
-      connectedAccountId = boundMerchant.stripe_account_id;
-      await ready(provider(resolvedStripeKey), connectedAccountId);
+      boundMerchant = await agreementIfSchemaReady(serviceClient, membership_id, tenantId);
+      if (boundMerchant) {
+        connectedAccountId = boundMerchant.stripe_account_id;
+        await ready(provider(resolvedStripeKey), connectedAccountId);
+      }
     } catch (e) { return err(409, e instanceof Error ? e.message : 'Merchant ownership could not be verified'); }
   }
   if (!connectedAccountId) {
@@ -598,11 +607,15 @@ export async function POST(req: NextRequest) {
     .eq('id', (membership as { kid_id: string }).kid_id)
     .single();
 
+  // Destination Charges: SetupIntents, PaymentIntents, and Customers live on
+  // the PLATFORM Stripe account (NO Stripe-Account header). When
+  // BILLING_SAFETY_ENABLED is true (`boundMerchant` is set), keep the
+  // connected-account scope matching `durableCreate`.
   const stripeHeaders: Record<string, string> = {
     Authorization: `Bearer ${resolvedStripeKey}`,
     'Stripe-Version': STRIPE_VERSION,
+    ...(boundMerchant ? { 'Stripe-Account': boundMerchant.stripe_account_id } : {}),
   };
-  if (connectedAccountId) stripeHeaders['Stripe-Account'] = connectedAccountId;
 
   // ── Derive expected intent type from DB plan_type (authoritative) ─────────
   // Deferred OTC uses a SetupIntent (card vault only, charge fires via cron later)
@@ -615,6 +628,11 @@ export async function POST(req: NextRequest) {
   }
 
   let cardDetails: CardDetail | null = null;
+  // The ledger row for money captured by this request, used for the mobile receipt.
+  let charge: {
+    paymentEventId: string; paymentIntentId: string | null; amountCents: number; taxCents: number;
+    nextBillingAt: string | null; paidAt: string;
+  } | null = null;
 
   if (expectedIntentType === 'setup') {
     // ── EFT: SetupIntent flow ─────────────────────────────────────────────
@@ -675,7 +693,9 @@ export async function POST(req: NextRequest) {
     custParams.append('metadata[membership_id]', membership_id);
 
     const savedCustomer = boundMerchant ? boundMerchant.stripe_customer_id
-      : (familyRow.stripe_connected_customer_id as string | null) ?? null;
+      : (familyRow.stripe_customer_id as string | null)
+        ?? (familyRow.stripe_connected_customer_id as string | null)
+        ?? null;
     const custRes = savedCustomer ? null : await fetch('https://api.stripe.com/v1/customers', {
       method: 'POST',
       headers: {
@@ -725,11 +745,11 @@ export async function POST(req: NextRequest) {
     });
     if (!defaultRes.ok) return err(502, 'Could not save the default card. Retry confirmation.');
 
-    // Save card details + customer id to families row
+    // Save card details + platform customer id to families row
     const { error: familyUpdateError } = await serviceClient
       .from('families')
       .update({
-        stripe_connected_customer_id: customerId,
+        stripe_customer_id: customerId,
         card_last4: cardDetails?.last4 ?? null,
         card_brand: cardDetails?.brand ?? null,
         card_exp_month: cardDetails?.exp_month ?? null,
@@ -755,6 +775,13 @@ export async function POST(req: NextRequest) {
       }
       console.log(`[enroll/attach-payment] deferred OTC activation + scheduled_charges — amount=${amountCents} due=${deferred_charge_date}`);
 
+      const deferredBranding = await resolveEmailBranding(serviceClient, {
+        tenantId,
+        locationId: primaryLocationId,
+        businessNameOverride: businessName,
+        replyToEmailOverride: locationReplyToEmail,
+      });
+
       // Send "Payment scheduled" email (not welcome email) and return early
       await sendPaymentScheduledEmail({
         parentEmail: (familyRow as { parent_email: string }).parent_email ?? '',
@@ -766,14 +793,22 @@ export async function POST(req: NextRequest) {
         chargeDate: deferred_charge_date,
         cardBrand: cardDetails?.brand ?? null,
         cardLast4: cardDetails?.last4 ?? null,
-        businessName,
+        businessName: deferredBranding.businessName,
         replyToEmail: locationReplyToEmail,
+        theme: deferredBranding.theme,
+        logoUrl: deferredBranding.logoUrl,
+        locationName: deferredBranding.locationName,
       });
 
       return NextResponse.json({ ok: true, activated: true });
     }
 
     // ── EFT: Activate membership via activate endpoint ─────────────────────
+    // A mobile retry after billing already activated (e.g. the receipt write
+    // failed) only needs to finish recording; activate would refuse it.
+    const alreadyBilled = isMobileEnrollment(req)
+      && (membership as { status?: string }).status === 'active'
+      && Boolean(membership.stripe_subscription_id);
     // Use x-forwarded-proto (set by Replit's proxy) to determine the correct
     // scheme for this server-to-server call. Fall back to https for any
     // non-localhost host so the call works on both dev (Replit proxy, HTTPS
@@ -795,7 +830,9 @@ export async function POST(req: NextRequest) {
         ...(validatedFirstChargeDate ? { first_charge_date: validatedFirstChargeDate } : {}),
       }),
     });
-    const activateRes = await activateMembership(activateRequest);
+    const activateRes = alreadyBilled
+      ? NextResponse.json({ subscription_status: 'active' })
+      : await activateMembership(activateRequest);
 
     if (!activateRes.ok) {
       const activateData = await activateRes.json().catch(() => ({})) as { error?: string };
@@ -816,6 +853,66 @@ export async function POST(req: NextRequest) {
         }, { status: 402 });
       }
       return err(422, 'Recurring billing was not activated because the first monthly payment did not succeed. Retry confirmation or use another card; do not create another family.');
+    }
+
+    // ── Record the first invoice now; the webhook may arrive later ─────────
+    if (isMobileEnrollment(req)) {
+      const unsaved = () => err(500, 'Payment succeeded but its receipt could not be saved. Retry confirmation, not payment.');
+      const { data: billed, error: billedError } = await serviceClient.from('memberships')
+        .select('stripe_subscription_id, next_billing_at').eq('id', membership_id).eq('tenant_id', tenantId).single();
+      if (billedError || !billed?.stripe_subscription_id) return unsaved();
+      const subRes = await fetch(
+        `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(billed.stripe_subscription_id as string)}?expand[]=latest_invoice.payment_intent.payment_method`,
+        { headers: stripeHeaders },
+      );
+      const subscription = await subRes.json() as {
+        latest_invoice?: {
+          id?: string; status?: string; amount_paid?: number; tax?: number | null;
+          payment_intent?: { id?: string; status?: string; amount?: number; payment_method?: { card?: CardDetail } | string } | null;
+        } | null;
+      };
+      if (!subRes.ok) return unsaved();
+      const invoice = subscription.latest_invoice;
+      const intent = invoice?.payment_intent;
+      // A trial has no captured money yet, so there is nothing to receipt.
+      if (invoice?.id && (invoice.status === 'paid' || intent?.status === 'succeeded')) {
+        const paidCents = invoice.status === 'paid' && typeof invoice.amount_paid === 'number'
+          ? invoice.amount_paid
+          : intent?.amount ?? amountCents;
+        if (typeof intent?.payment_method === 'object') cardDetails = intent.payment_method.card ?? cardDetails;
+
+        const findPaid = () => serviceClient.from('payment_events')
+          .select('id, created_at').eq('stripe_invoice_id', invoice.id!).eq('status', 'paid').limit(1).maybeSingle();
+        let { data: row, error: rowError } = await findPaid();
+        if (!row && !rowError) {
+          const inserted = await serviceClient.from('payment_events').insert({
+            id: await invoicePaymentEventId(invoice.id),
+            tenant_id: tenantId,
+            family_id,
+            membership_id,
+            amount_cents: paidCents,
+            status: 'paid',
+            payment_method: 'card',
+            stripe_invoice_id: invoice.id,
+            stripe_payment_intent_id: intent?.id ?? null,
+            ...(boundMerchant ? { stripe_account_id: boundMerchant.stripe_account_id } : {}),
+          }).select('id, created_at').single();
+          // 23505: the webhook inserted the same invoice first.
+          ({ data: row, error: rowError } = inserted.error?.code === '23505' ? await findPaid() : inserted);
+        }
+        if (rowError || !row) {
+          console.error('[enroll/attach-payment] first invoice ledger write failed:', rowError?.message);
+          return unsaved();
+        }
+        charge = {
+          paymentEventId: row.id as string,
+          paymentIntentId: intent?.id ?? null,
+          amountCents: paidCents,
+          taxCents: invoice.tax ?? 0,
+          nextBillingAt: (billed.next_billing_at as string | null) ?? null,
+          paidAt: (row.created_at as string | null) ?? new Date().toISOString(),
+        };
+      }
     }
 
     // Audit future-dated EFT start so staff can see it in Status History
@@ -878,7 +975,9 @@ export async function POST(req: NextRequest) {
       (familyRow as { parent_last_name: string }).parent_last_name,
     ].filter(Boolean).join(' ');
 
-    const existingFamilyCustomerId = (familyRow.stripe_connected_customer_id as string | null) ?? null;
+    const existingFamilyCustomerId = (familyRow.stripe_customer_id as string | null)
+      ?? (familyRow.stripe_connected_customer_id as string | null)
+      ?? null;
     const existingSavedCardLast4 = ((familyRow as { card_last4?: string | null }).card_last4) ?? null;
     const savedOtcCustomer = boundMerchant?.stripe_customer_id ?? existingFamilyCustomerId;
 
@@ -983,7 +1082,7 @@ export async function POST(req: NextRequest) {
       otcFamilyUpdate.card_exp_year = cardDetails?.exp_year ?? null;
     }
     if (otcCustomerId && !existingFamilyCustomerId) {
-      otcFamilyUpdate.stripe_connected_customer_id = otcCustomerId;
+      otcFamilyUpdate.stripe_customer_id = otcCustomerId;
     }
 
     if (Object.keys(otcFamilyUpdate).length > 0) {
@@ -1038,8 +1137,8 @@ export async function POST(req: NextRequest) {
     // from. Only collect-scheduled-charges (the cron for later balance/deferred
     // charges) was writing payment_events; the initial in-app payment was not.
     const capturedAmountCents = isSplit ? split_deposit_cents! : amountCents;
-    const { data: recordedPayment } = await serviceClient.from('payment_events')
-      .select('id').eq('stripe_payment_intent_id', resolvedStripeIntentId).limit(1).maybeSingle();
+    let { data: recordedPayment } = await serviceClient.from('payment_events')
+      .select('id, created_at').eq('stripe_payment_intent_id', resolvedStripeIntentId).limit(1).maybeSingle();
     const basePaymentEvent = {
       tenant_id: tenantId,
       family_id,
@@ -1054,13 +1153,12 @@ export async function POST(req: NextRequest) {
       const insertPayload = offeringType
         ? { ...basePaymentEvent, revenue_category: revenueCategory }
         : basePaymentEvent;
-      const firstRes = await serviceClient.from('payment_events').insert(insertPayload);
-      if (firstRes.error && offeringType && isMissingColumnError(firstRes.error)) {
-        const retryRes = await serviceClient.from('payment_events').insert(basePaymentEvent);
-        paymentEventErr = retryRes.error;
-      } else {
-        paymentEventErr = firstRes.error;
+      let result = await serviceClient.from('payment_events').insert(insertPayload).select('id, created_at').single();
+      if (result.error && offeringType && isMissingColumnError(result.error)) {
+        result = await serviceClient.from('payment_events').insert(basePaymentEvent).select('id, created_at').single();
       }
+      paymentEventErr = result.error;
+      recordedPayment = result.data;
     }
 
     if (paymentEventErr) {
@@ -1068,6 +1166,16 @@ export async function POST(req: NextRequest) {
       // succeeded on Stripe — don't fail the enrollment over a bookkeeping row.
       console.error('[enroll/attach-payment] payment_events insert failed:', paymentEventErr.message);
       if (isMobileEnrollment(req)) return err(500, 'Payment succeeded but its receipt could not be saved. Retry confirmation, not payment.');
+    }
+    if (recordedPayment) {
+      charge = {
+        paymentEventId: recordedPayment.id as string,
+        paymentIntentId: resolvedStripeIntentId,
+        amountCents: capturedAmountCents,
+        taxCents: 0,
+        nextBillingAt: null,
+        paidAt: (recordedPayment.created_at as string | null) ?? new Date().toISOString(),
+      };
     }
   }
 
@@ -1115,6 +1223,13 @@ export async function POST(req: NextRequest) {
     // reset link is best-effort; email still sends
   }
 
+  const welcomeBranding = await resolveEmailBranding(serviceClient, {
+    tenantId,
+    locationId: primaryLocationId,
+    businessNameOverride: businessName,
+    replyToEmailOverride: locationReplyToEmail,
+  });
+
   await sendWelcomeEmail({
     parentEmail: (familyRow as { parent_email: string }).parent_email ?? '',
     parentFirstName: (familyRow as { parent_first_name: string }).parent_first_name ?? '',
@@ -1130,9 +1245,40 @@ export async function POST(req: NextRequest) {
     firstChargeDate: validatedFirstChargeDate,
     cardBrand: cardDetails?.brand ?? null,
     cardLast4: cardDetails?.last4 ?? null,
-    businessName,
+    businessName: welcomeBranding.businessName,
     replyToEmail: locationReplyToEmail,
+    theme: welcomeBranding.theme,
+    logoUrl: welcomeBranding.logoUrl,
+    locationName: welcomeBranding.locationName,
   });
 
-  return NextResponse.json({ ok: true, activated: true });
+  if (!charge || !isMobileEnrollment(req)) return NextResponse.json({ ok: true, activated: true });
+
+  const receipt = await sendEnrollmentReceipt({
+    charge: {
+      payment_event_id: charge.paymentEventId,
+      payment_intent_id: charge.paymentIntentId,
+      amount_cents: charge.amountCents,
+      tax_cents: charge.taxCents,
+      card_brand: cardDetails?.brand ?? null,
+      card_last4: cardDetails?.last4 ?? null,
+      plan_name: planName,
+      plan_type: planType,
+      next_billing_at: charge.nextBillingAt,
+      paid_at: charge.paidAt,
+    },
+    membershipId: membership_id,
+    to: (familyRow as { parent_email: string | null }).parent_email,
+    athleteName: [kidRow?.first_name, kidRow?.last_name].filter(Boolean).join(' '),
+    // Billing contact: the location's email, else the business-wide one.
+    branding: {
+      ...welcomeBranding,
+      replyToEmail: welcomeBranding.replyToEmail
+        || (tenantRow as { contact_email?: string | null } | null)?.contact_email
+        || null,
+    },
+  });
+  return NextResponse.json({ ok: true, activated: true, receipt });
 }
+
+export const POST = ownerRoute(onPOST);

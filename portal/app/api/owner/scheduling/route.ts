@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 import { saveManualLocationCapacity } from '@/app/owner/schedule/actions';
 import { saveSchedulingResource } from '@/app/owner/schedule/resourceActions';
@@ -14,7 +15,7 @@ export const dynamic = 'force-dynamic';
  *   { kind: 'override', locationId, category, start, end, capacity, reason }
  *   { kind: 'remove_override', overrideId, reason }
  */
-export async function POST(req: Request) {
+async function onPOST(req: Request) {
   const body = await req.json().catch(() => null) as Record<string, unknown> | null;
   if (!body) return NextResponse.json({ error: 'Invalid request.' }, { status: 400 });
   const text = (key: string) => typeof body[key] === 'string' ? body[key] as string : '';
@@ -43,3 +44,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'The change was not saved.' }, { status: 403 });
   }
 }
+
+export const POST = ownerRoute(onPOST);

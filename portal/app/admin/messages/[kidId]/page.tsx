@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { notFound, redirect } from "next/navigation";
 import { readAppRole, readTenantId, type AppRole } from "@/lib/auth";
 import { getRequestAuth } from "@/lib/supabase/requestAuth";
@@ -41,7 +42,7 @@ function normalizeVideo(
   };
 }
 
-export default async function AdminMessageThreadPage({
+async function AdminMessageThreadPage({
   params,
 }: {
   params: Promise<{ kidId: string }>;
@@ -149,3 +150,5 @@ export default async function AdminMessageThreadPage({
     </StaffPage>
   );
 }
+
+export default ownerPage(AdminMessageThreadPage);

@@ -10,6 +10,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CheckCircle, ChevronRight } from 'lucide-react-native';
 
+import { SkeletonCards } from '@/components/ui/Skeleton';
 import { useMembership } from '@/hooks/useMembership';
 import { fetchUpgradePlans, type MembershipPlan } from '@/api/membership';
 import { useFamily } from '@/hooks/useFamily';
@@ -64,9 +65,7 @@ export default function UpgradeMembershipScreen() {
   if (state === 'loading') {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}>
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.gold} size="large" />
-        </View>
+        <View style={{ flex: 1, padding: 16 }}><SkeletonCards count={3} lines={3} /></View>
       </SafeAreaView>
     );
   }

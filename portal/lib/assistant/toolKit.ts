@@ -1,4 +1,5 @@
 import type { AssistantContext, AssistantRole } from './context';
+import type { MessageCode, MessageParams } from './userMessages';
 import { todayAt } from './zonedTime';
 
 export type JsonSchema = { type: 'object'; properties: Record<string, unknown>; required?: string[]; additionalProperties?: false };
@@ -17,7 +18,10 @@ export interface AssistantTool {
   run: (ctx: AssistantContext, args: Record<string, unknown>) => Promise<unknown>;
 }
 
-export class ToolInputError extends Error {}
+export class ToolInputError extends Error {
+  /** `user` names the catalog copy for the person when the reason is known. */
+  constructor(message: string, readonly user?: { code: MessageCode; params?: MessageParams }) { super(message); }
+}
 
 export const roles = (...list: AssistantRole[]) => (ctx: AssistantContext) => list.includes(ctx.role);
 export const frontDesk = (ctx: AssistantContext) => ctx.role === 'owner' || ctx.role === 'admin' || (ctx.role === 'coach' && ctx.isStaff);

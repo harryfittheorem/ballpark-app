@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { notFound } from "next/navigation";
 import { isStaffPreset } from "@/lib/auth";
 import { getRequestAuth, getRequestCoachCapabilities } from "@/lib/supabase/requestAuth";
@@ -40,7 +41,7 @@ function normalizeVideo(
   };
 }
 
-export default async function CoachInboxThreadPage({
+async function CoachInboxThreadPage({
   params,
 }: {
   params: Promise<{ kidId: string }>;
@@ -130,3 +131,5 @@ export default async function CoachInboxThreadPage({
     </StaffPage>
   );
 }
+
+export default ownerPage(CoachInboxThreadPage);

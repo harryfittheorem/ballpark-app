@@ -1,18 +1,26 @@
+import { ownerPage } from '@/lib/owner/scope';
+import { stripeAccountsSharedOutsideScope } from '@/lib/owner/sharedAccounts';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
-import { getBillingData, getLocationsStripeStatus } from '@/lib/supabase/ownerQueries';
+import { getBillingData, getFailedPayments, getLocationsStripeStatus } from '@/lib/supabase/ownerQueries';
 import { fetchLocationMrr } from '@/lib/stripe/mrrUtils';
 import { BillingContent } from './BillingContent';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 
 export const dynamic = 'force-dynamic';
 
-export default async function BillingPage() {
+async function BillingPage() {
   const { tenantId } = await requireOwnerContext();
   const supabase = createServiceClient();
 
-  const [data, locations] = await Promise.all([
+  let failedPaymentsError: string | null = null;
+  const [data, locations, failedPayments] = await Promise.all([
     getBillingData(supabase, tenantId),
     getLocationsStripeStatus(supabase, tenantId),
+    getFailedPayments(supabase, tenantId).catch((err) => {
+      console.error('[billing/page] getFailedPayments error:', err);
+      failedPaymentsError = 'Unable to load outstanding payment details. Please retry.';
+      return [];
+    }),
   ]);
 
   // Fetch live MRR from all connected Stripe accounts.
@@ -26,7 +34,10 @@ export default async function BillingPage() {
     l => l.stripe_onboarding_status === 'connected' && l.stripe_account_id,
   );
 
-  const stripeConfigured = Boolean(stripeKey && connectedLocations.length > 0);
+  // A Stripe account shared with a location outside this owner's access cannot
+  // be split, so use the recorded memberships, which are filtered by location.
+  const shared = await stripeAccountsSharedOutsideScope(connectedLocations.map(l => l.stripe_account_id));
+  const stripeConfigured = Boolean(stripeKey && connectedLocations.length > 0 && !shared.size);
   let stripeMrrCents = 0;
   let stripeSubCount = 0;
   let stripeAnySucceeded = false;
@@ -67,5 +78,13 @@ export default async function BillingPage() {
       }
     : data;
 
-  return <BillingContent data={enrichedData} />;
+  return (
+    <BillingContent
+      data={enrichedData}
+      failedPayments={failedPayments}
+      failedPaymentsError={failedPaymentsError}
+    />
+  );
 }
+
+export default ownerPage(BillingPage);

@@ -65,6 +65,7 @@ if (operation === 'seed') {
   };
   const { data: created, error } = await admin.auth.admin.createUser({
     ...instructor, email_confirm: true,
+    app_metadata: { app_role: 'coach', tenant_slug: f.slug },
     user_metadata: { app_role: 'coach', tenant_slug: f.slug, location_id: f.location, first_name: 'R07', last_name: 'Instructor' },
   });
   if (error) throw Error('Could not create synthetic instructor');

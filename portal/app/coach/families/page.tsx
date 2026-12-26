@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { redirect } from "next/navigation";
 import { getRequestAuth, getRequestCoachCapabilities } from "@/lib/supabase/requestAuth";
 import { readTenantId, isStaffPreset } from "@/lib/auth";
@@ -6,7 +7,7 @@ import { StaffFamiliesContent } from "@/components/StaffFamiliesContent";
 
 export const dynamic = "force-dynamic";
 
-export default async function CoachFamiliesPage() {
+async function CoachFamiliesPage() {
   // Shared with the layout for this request: one verified getUser() call.
   const { client: supabase, user, session } = await getRequestAuth();
   if (!user) redirect("/login?reason=unauthenticated");
@@ -21,3 +22,5 @@ export default async function CoachFamiliesPage() {
 
   return <StaffFamiliesContent families={families} />;
 }
+
+export default ownerPage(CoachFamiliesPage);

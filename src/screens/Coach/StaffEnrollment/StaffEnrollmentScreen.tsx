@@ -19,7 +19,9 @@ import {
 } from '@/api/staffEnrollment';
 import { useAuth } from '@/hooks/useAuth';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
+import { SuccessConfirmationModal } from '@/screens/Owner/SuccessConfirmationModal';
 import { colors, fontFamilies, fontSizes, radius, spacing } from '@/theme';
+import { ownerDark } from '@/theme/ownerBright';
 import { errorMessage } from '@/utils/error';
 
 type Props = CoachInboxStackScreenProps<'StaffEnrollment'>;
@@ -450,8 +452,22 @@ export default function StaffEnrollmentScreen({ navigation }: Props) {
   if (paymentReady && draft?.intent && !draft.paid) {
     if (Platform.OS === 'web') return <SafeAreaView style={styles.safe}><View style={styles.content}><Text style={styles.title}>Native build required</Text><Text style={styles.muted}>Secure payment is not supported on web. Open this enrollment in the Clubhouse iOS or Android app.</Text><Pressable onPress={() => setPaymentReady(false)} style={styles.secondaryButton}><Text style={styles.secondaryText}>Return to enrollment</Text></Pressable></View></SafeAreaView>;
     const sheetIntent = draft.billingIntent ?? draft.intent;
-    return <SafeAreaView style={styles.safe}><StripeProvider publishableKey={options?.stripe_publishable_key ?? ''} stripeAccountId={sheetIntent.connected_account_id} urlScheme="ballpark"><SheetPresenter draft={draft} onSuccess={onPaymentSuccess} onCancel={onCancel} onFailure={onPaymentError} /></StripeProvider></SafeAreaView>;
+    return <SafeAreaView style={styles.safe}><StripeProvider publishableKey={options?.stripe_publishable_key ?? ''} stripeAccountId={sheetIntent.connected_account_id || undefined} urlScheme="ballpark"><SheetPresenter draft={draft} onSuccess={onPaymentSuccess} onCancel={onCancel} onFailure={onPaymentError} /></StripeProvider></SafeAreaView>;
   }
+
+  // Reached only after the portal confirmed the payment and activation.
+  const enrollmentRows = () => {
+    const plan = options?.plans.find(item => item.id === fields.plan_id);
+    const rows: Array<[string, string, string | undefined]> = [
+      ['parent', 'Parent', `${fields.parent_first_name} ${fields.parent_last_name}`.trim()],
+      ['athlete', 'Athlete', `${fields.kid_first_name} ${fields.kid_last_name ?? ''}`.trim()],
+      ['plan', 'Membership', plan?.name],
+      ['location', 'Location', options?.locations.find(location => location.id === fields.location_id)?.name],
+      ['amount', 'Plan price', plan ? `$${(plan.amount_cents / 100).toFixed(2)}${plan.plan_type === 'eft' ? '/mo' : ''}` : undefined],
+      ['method', 'Paid with', 'Card'],
+    ];
+    return rows.flatMap(([key, label, value]) => (value ? [{ label, value, testID: `staff-enrollment-success-${key}` }] : []));
+  };
 
   const selectOptions = (kind: 'plans' | 'locations') => {
     const entries = options?.[kind] ?? [];
@@ -466,7 +482,19 @@ export default function StaffEnrollmentScreen({ navigation }: Props) {
 
   return <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
     <View style={styles.header}><Pressable disabled={busy} onPress={() => step > 0 && !createdRef.current ? setStep(step - 1) : navigation.goBack()} style={styles.back}><ChevronLeft size={20} color={colors.gold} /><Text style={styles.link}>{step > 0 && !createdRef.current ? 'Back' : 'Close'}</Text></Pressable><Text style={styles.headerTitle}>New family enrollment</Text><Text style={styles.stepCount}>{completed ? 'Done' : `${Math.min(step + 1, 4)} / 4`}</Text></View>
-    {completed && completedResult ? <View style={styles.content}><View style={styles.successBadge}><Check color={colors.dark} size={30} /></View><Text style={styles.title}>Family enrolled</Text><Text style={styles.muted}>The welcome and password email will be sent to the parent if email delivery succeeds.</Text><View style={styles.summary}><Text style={styles.summaryTitle}>{fields.parent_first_name} {fields.parent_last_name}</Text><Text style={styles.summaryText}>{fields.kid_first_name} {fields.kid_last_name}</Text><Text style={styles.summaryText}>{options?.plans.find(item => item.id === fields.plan_id)?.name}</Text></View>{cleanupError ? <><Text style={styles.error}>{cleanupError}</Text><Pressable onPress={() => void clearCompletedDraft()} style={styles.secondaryButton}><Text style={styles.secondaryText}>Retry saved-draft cleanup</Text></Pressable></> : null}<Pressable onPress={() => navigation.goBack()} style={styles.primary}><Text style={styles.primaryText}>Done</Text></Pressable></View> :
+    {completed && completedResult ? <SuccessConfirmationModal
+      testID="staff-enrollment-success"
+      embedded
+      visible
+      palette={ownerDark}
+      title="Family enrolled"
+      subtitle="The welcome and password email will be sent to the parent if email delivery succeeds."
+      details={enrollmentRows()}
+      dismissOnBackdrop={false}
+      onPrimary={() => navigation.goBack()}
+    >
+      {cleanupError ? <View style={styles.cleanup}><Text style={styles.error}>{cleanupError}</Text><Pressable onPress={() => void clearCompletedDraft()} style={styles.secondaryButton}><Text style={styles.secondaryText}>Retry saved-draft cleanup</Text></Pressable></View> : null}
+    </SuccessConfirmationModal> :
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" scrollEnabled={!signing}>
       <View style={styles.progress}>{steps.map((label, index) => <View key={label} style={[styles.progressMark, (index <= step || createdRef.current) && styles.progressMarkActive]} />)}</View>
       {optionsLoading && !options ? <View style={styles.notice}><ActivityIndicator color={colors.gold} /><Text style={styles.muted}>Loading current plans and waiver…</Text></View> : optionsError && !options ? <View style={styles.notice}><Text style={styles.error}>{optionsError}</Text><Pressable style={styles.secondaryButton} onPress={() => setOptionsRevision(n => n + 1)}><Text style={styles.secondaryText}>Retry</Text></Pressable></View> : null}
@@ -503,6 +531,7 @@ export default function StaffEnrollmentScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  cleanup: { width: '100%', marginTop: spacing.lg },
   safe: { flex: 1, backgroundColor: colors.darkest },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing['3xl'], paddingVertical: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.border },
   back: { flexDirection: 'row', alignItems: 'center', minWidth: 72, gap: 3 },
@@ -562,5 +591,4 @@ const styles = StyleSheet.create({
   summary: { alignSelf: 'stretch', backgroundColor: colors.darker, borderRadius: radius.xl, padding: spacing['2xl'], marginVertical: spacing['3xl'] },
   summaryTitle: { color: colors.textOnDark, fontFamily: fontFamilies.oswaldBold, fontSize: fontSizes.xl },
   summaryText: { color: colors.textLight, fontFamily: fontFamilies.interMedium, fontSize: fontSizes.md, marginTop: spacing.sm },
-  successBadge: { width: 64, height: 64, borderRadius: 32, backgroundColor: colors.success, alignItems: 'center', justifyContent: 'center', marginBottom: spacing['2xl'] },
 });

@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { BackLink, Notice, StaffPage, StaffPageHeader } from "@/components/staff/StaffUI";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -38,7 +39,7 @@ function pickOne<T>(v: T | T[] | null): T | null {
   return Array.isArray(v) ? (v[0] ?? null) : v;
 }
 
-export default async function EditAssignmentPage({
+async function EditAssignmentPage({
   params,
   searchParams,
 }: {
@@ -125,3 +126,5 @@ export default async function EditAssignmentPage({
     </StaffPage>
   );
 }
+
+export default ownerPage(EditAssignmentPage, { ids: { id: 'assignment' } });

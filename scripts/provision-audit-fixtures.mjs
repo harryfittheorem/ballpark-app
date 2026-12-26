@@ -114,6 +114,7 @@ async function createUser(fixture) {
       password,
       email_confirm: true,
       user_metadata: userMeta,
+      app_metadata: { app_role: userMeta.app_role ?? null, tenant_slug: userMeta.tenant_slug },
     }),
   });
   const body = await res.json();

@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -9,7 +10,7 @@ import {
   resolveHomeworkStaffContext,
 } from '@/lib/homeworkRules';
 
-export async function GET() {
+async function onGET() {
   try {
     const ctx = await resolveHomeworkStaffContext();
     if (!ctx.ok) {
@@ -26,7 +27,7 @@ export async function GET() {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   try {
     const ctx = await resolveHomeworkStaffContext();
     if (!ctx.ok) {
@@ -287,3 +288,6 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const GET = ownerRoute(onGET, { tenantWide: 'write' });
+export const POST = ownerRoute(onPOST, { tenantWide: 'write' });

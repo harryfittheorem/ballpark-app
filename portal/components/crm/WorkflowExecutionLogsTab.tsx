@@ -103,6 +103,16 @@ const DETAIL_LABELS: Record<string, string> = {
   deferred_by_window: "Deferred to advance window",
   rendered_subject: "Email subject",
   rendered_body: "Message content",
+  recipient_phone: "Recipient number",
+  matched_contact: "Matched contact",
+  contact_fallback: 'Used "there" fallback',
+  delivery_status: "Delivery status",
+  provider_sid: "Provider SID",
+  warnings: "Warnings",
+  blocked_reasons: "Blocked reason(s)",
+  media_count: "Attachments",
+  inbound_body: "Inbound reply",
+  replied_to_workflow_id: "Replied-to workflow ID",
   skip_reason: "Skip / block reason",
   attempt_id: "Delivery attempt ID",
   channel: "Notification channel",
@@ -249,6 +259,7 @@ export default function WorkflowExecutionLogsTab({
       "advance_window",
       "time_window",
       "trigger_payload",
+      "matched_thread_id",
     ]);
     for (const [k, v] of Object.entries(raw)) {
       if (hiddenKeys.has(k) || v === null || v === undefined || v === "") continue;

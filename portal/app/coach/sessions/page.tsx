@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { redirect } from 'next/navigation';
 import { getRequestAuth } from '@/lib/supabase/requestAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
@@ -8,7 +9,7 @@ import { CoachSessionsBoard, type CoachSession } from './CoachSessionsBoard';
 
 export const dynamic = 'force-dynamic';
 
-export default async function CoachSessionsPage() {
+async function CoachSessionsPage() {
   // Shared with the layout for this request: one verified getUser() call.
   const { client: supabase, user, session } = await getRequestAuth();
   if (!user) redirect('/login?reason=unauthenticated');
@@ -144,3 +145,5 @@ export default async function CoachSessionsPage() {
     </StaffPage>
   );
 }
+
+export default ownerPage(CoachSessionsPage);

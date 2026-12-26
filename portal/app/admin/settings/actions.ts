@@ -7,11 +7,13 @@
  * sanitisation, and fail-loud error paths consistent with other admin actions.
  */
 
+import { ownerAction } from '@/lib/owner/scope';
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/serviceClient";
 import { readAppRole, readTenantId } from "@/lib/auth";
+import { teamScope } from "@/lib/agent/requestScope";
 
 async function requireAdmin() {
   const supabase = await createClient();
@@ -28,7 +30,7 @@ async function requireAdmin() {
   return { supabase, tenantId, role, userId: session.user.id };
 }
 
-export async function saveFacilityId(formData: FormData) {
+export const saveFacilityId = ownerAction({ tenantWide: true, redirectTo: '/admin/settings' }, async function saveFacilityId(formData: FormData) {
   const { supabase, tenantId } = await requireAdmin();
 
   const raw = formData.get("hittrax_facility_id");
@@ -47,9 +49,9 @@ export async function saveFacilityId(formData: FormData) {
 
   revalidatePath("/admin/settings");
   redirect("/admin/settings?saved=1");
-}
+});
 
-export async function toggleCageRental(formData: FormData) {
+export const toggleCageRental = ownerAction({ redirectTo: '/admin/settings' }, async function toggleCageRental(formData: FormData) {
   const { supabase, tenantId, role, userId } = await requireAdmin();
 
   const locationId = formData.get("location_id");
@@ -61,7 +63,10 @@ export async function toggleCageRental(formData: FormData) {
 
   // Admin users may only toggle cage rental for locations assigned to them.
   if (role === "admin") {
-    const { data: staffLoc } = await supabase
+    const team = teamScope();
+    const { data: staffLoc } = team
+      ? { data: team.effectiveLocationIds.includes(locationId) }
+      : await supabase
       .from("staff_locations")
       .select("location_id")
       .eq("user_id", userId)
@@ -101,4 +106,4 @@ export async function toggleCageRental(formData: FormData) {
 
   revalidatePath("/admin/settings");
   redirect("/admin/settings?saved=1");
-}
+});

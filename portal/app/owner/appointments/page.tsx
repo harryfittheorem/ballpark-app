@@ -1,9 +1,10 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { AppointmentsContent } from './AppointmentsContent';
 import { redirectLegacyCalendar } from '@/lib/calendar/go';
 
-export default async function AppointmentsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+async function AppointmentsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   redirectLegacyCalendar('/owner/appointments', await searchParams, 'owner');
   const { tenantId } = await requireOwnerContext();
   const supabase = createServiceClient();
@@ -48,3 +49,5 @@ export default async function AppointmentsPage({ searchParams }: { searchParams:
 
   return <AppointmentsContent appointments={appointments} />;
 }
+
+export default ownerPage(AppointmentsPage);

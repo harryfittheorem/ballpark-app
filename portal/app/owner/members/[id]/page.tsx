@@ -1,10 +1,11 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { notFound, redirect } from 'next/navigation';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { getScopedPlayer } from '@/lib/supabase/playerProfile';
 import { playerHref } from '@/lib/playerLinks';
 
 /** Legacy membership URLs remain valid, but every context uses one player route. */
-export default async function MemberDetailPage({ params, searchParams }: {
+async function MemberDetailPage({ params, searchParams }: {
   params: Promise<{ id: string }>;
   searchParams?: Promise<{ section?: string }>;
 }) {
@@ -22,3 +23,5 @@ export default async function MemberDetailPage({ params, searchParams }: {
   redirect(playerHref({ kidId: membership.kid_id, membershipId: id },
     section === 'payment-history' || section === 'package-history' ? section : undefined)!);
 }
+
+export default ownerPage(MemberDetailPage, { ids: { id: 'membership' } });

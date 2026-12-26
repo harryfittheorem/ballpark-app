@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { z } from 'zod';
 import { json, loadBot, staffContext, type BotParams } from '@/lib/crm/ai-bots/manager';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -6,7 +7,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /** GET -> calendars at the bot's location, for the "Stop when booked" setting. */
-export async function GET(request: Request, { params }: BotParams) {
+async function onGET(request: Request, { params }: BotParams) {
   const ctx = await staffContext(request);
   if (ctx instanceof Response) return ctx;
   const botId = z.string().uuid().safeParse((await params).botId);
@@ -26,3 +27,5 @@ export async function GET(request: Request, { params }: BotParams) {
     return json({ error: 'Calendars could not be loaded.' }, 503);
   }
 }
+
+export const GET = ownerRoute(onGET, { crm: true });

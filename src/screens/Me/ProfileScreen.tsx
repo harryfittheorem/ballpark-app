@@ -40,6 +40,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonDetail, SkeletonList } from '@/components/ui/Skeleton';
 import { deleteAccount } from '@/api/account';
 import { signOut } from '@/api/auth';
 import { getFamilyCoachingRecords } from '@/api/coaching';
@@ -100,7 +101,7 @@ function fmtPb(v: number, digits: number): string {
 
 export default function ProfileScreen({ navigation }: Props) {
   const { user } = useAuth();
-  const { family, kid, kids, setSelectedKid } = useSelectedKid();
+  const { family, kid, kids, setSelectedKid, loading: familyLoading } = useSelectedKid();
   const { data: coachingRecords } = useQuery({
     queryKey: ['family-coaching-records', user?.id, kid?.id],
     queryFn: () => getFamilyCoachingRecords(kid!.id),
@@ -262,6 +263,17 @@ export default function ProfileScreen({ navigation }: Props) {
       ],
     );
   };
+
+  if (familyLoading) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <SkeletonDetail rows={3} action={false} />
+        <View style={{ paddingHorizontal: 16 }}>
+          <SkeletonList rows={4} />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -466,6 +478,13 @@ export default function ProfileScreen({ navigation }: Props) {
             : 'Add game stats and review lessons'}
           subtitleTone="gold"
           onPress={() => navigation.navigate('FamilyCoaching')}
+        />
+        <Row
+          icon={Camera}
+          label="HitTrax sign-in & kiosk QR"
+          subtitle="Connect the athlete and scan the cage QR"
+          subtitleTone="muted"
+          onPress={() => navigation.navigate('ConnectHitTrax')}
         />
         {!!kid?.id && (
           <Row

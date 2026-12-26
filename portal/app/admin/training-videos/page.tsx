@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 /**
  * Admin training videos catalog (v0.7 task #121).
  *
@@ -64,7 +65,7 @@ function buildHref(params: { category?: string; status?: string }): string {
   return qs ? `/admin/training-videos?${qs}` : "/admin/training-videos";
 }
 
-export default async function AdminTrainingVideosPage({
+async function AdminTrainingVideosPage({
   searchParams,
 }: {
   searchParams: Promise<{ error?: string; category?: string; status?: string }>;
@@ -220,3 +221,5 @@ export default async function AdminTrainingVideosPage({
     </StaffPage>
   );
 }
+
+export default ownerPage(AdminTrainingVideosPage);

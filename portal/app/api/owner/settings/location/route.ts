@@ -1,8 +1,10 @@
+import {invalidateScheduleReferences} from '@/lib/scheduleReferences';
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   try {
     const { tenantId } = await requireOwnerContext();
     const body = await req.json() as {
@@ -30,8 +32,11 @@ export async function POST(req: NextRequest) {
       .eq('tenant_id', tenantId);
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  invalidateScheduleReferences();
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Unknown error' }, { status: 500 });
   }
 }
+
+export const POST = ownerRoute(onPOST);

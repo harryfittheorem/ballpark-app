@@ -89,8 +89,16 @@ Deno.serve(async (req) => {
     return json({ error: { code: 'unauthorized', message: 'Invalid token' } }, 401);
   }
 
-  const userRole     = (user.app_metadata?.app_role as string | undefined)
-    ?? (user.user_metadata?.app_role as string | undefined) ?? '';
+  // Never read user_metadata for a role: the account holder can edit it.
+  // getUser() above verified the token, so its hook-issued claim is safe to read.
+  const userRole: string = (() => {
+    try {
+      const payload = JSON.parse(atob(callerToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      return (payload.app_role as string | undefined) ?? (user.app_metadata?.app_role as string | undefined) ?? '';
+    } catch {
+      return (user.app_metadata?.app_role as string | undefined) ?? '';
+    }
+  })();
   // The Custom Access Token Hook injects tenant_id into the JWT payload only —
   // NOT into raw_app_meta_data. Decode the token directly; fall back to
   // app_metadata for environments where the hook is absent.
@@ -170,11 +178,20 @@ Deno.serve(async (req) => {
   // ── Remove Stripe pause ───────────────────────────────────────────────────
   if (mem.stripe_subscription_id) {
     try {
-      await stripeRemovePause(
-        mem.stripe_subscription_id as string,
-        stripeKey,
-        connectedAccountId ?? undefined,
-      );
+      try {
+        await stripeRemovePause(
+          mem.stripe_subscription_id as string,
+          stripeKey,
+        );
+      } catch (platformErr) {
+        const message = platformErr instanceof Error ? platformErr.message : String(platformErr);
+        if (!connectedAccountId || !/no such subscription/i.test(message)) throw platformErr;
+        await stripeRemovePause(
+          mem.stripe_subscription_id as string,
+          stripeKey,
+          connectedAccountId,
+        );
+      }
     } catch (stripeErr) {
       const msg = stripeErr instanceof Error ? stripeErr.message : 'Unknown Stripe error';
       console.error(`[resume-membership] Stripe error: ${msg}`);

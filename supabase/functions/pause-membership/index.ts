@@ -22,7 +22,13 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildEmailSender, sendResendEmail as sendBrandedEmail } from '../_shared/email.ts';
+import {
+  buildEmailSender,
+  renderEmailLayout,
+  resolveEmailBranding,
+  sendResendEmail as sendBrandedEmail,
+  type EmailBranding,
+} from '../_shared/email.ts';
 
 const STRIPE_API_VERSION = '2024-06-20';
 const RESEND_API_KEY     = Deno.env.get('RESEND_API_KEY') ?? '';
@@ -89,63 +95,39 @@ async function sendPauseEmail(
   planName: string,
   pauseStart: string,
   pauseEnd: string,
-  businessName?: string | null,
-  replyToEmail?: string | null,
+  branding: EmailBranding,
 ): Promise<void> {
   if (!RESEND_API_KEY) return;
-  const html = `
-<!DOCTYPE html><html><head><meta charset="utf-8"></head>
-<body style="margin:0;padding:0;background:#f4f4f5;font-family:sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:32px 0;">
-    <tr><td align="center">
-      <table width="560" cellpadding="0" cellspacing="0"
-        style="background:#1a1a1a;border-radius:12px;overflow:hidden;max-width:560px;width:100%;">
-        <tr>
-          <td style="background:#cfab56;padding:20px 28px;">
-            <span style="font-size:18px;font-weight:800;color:#1a1a1a;">⚾ Ballpark</span>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:28px;">
-            <p style="margin:0 0 14px;font-size:15px;font-weight:700;color:#f5f0e8;">Hi ${parentFirst},</p>
-            <p style="margin:0 0 14px;font-size:14px;color:#a0967e;line-height:1.6;">
-              Your <strong style="color:#f5f0e8;">${planName}</strong> has been paused.
-              Here are the details:
-            </p>
-            <table width="100%" cellpadding="0" cellspacing="0"
-              style="background:#252525;border-radius:8px;margin:0 0 16px;">
-              <tr><td style="padding:16px 18px;">
-                <table width="100%" cellpadding="0" cellspacing="0">
-                  <tr>
-                    <td style="font-size:12px;color:#6b6354;padding-bottom:8px;">PAUSED FROM</td>
-                    <td align="right" style="font-size:12px;font-weight:700;color:#f5f0e8;padding-bottom:8px;">${formatDateLong(pauseStart)}</td>
-                  </tr>
-                  <tr>
-                    <td style="font-size:12px;color:#6b6354;">AUTO-RESUMES</td>
-                    <td align="right" style="font-size:12px;font-weight:700;color:#cfab56;">${formatDateLong(pauseEnd)}</td>
-                  </tr>
-                </table>
-              </td></tr>
-            </table>
-            <p style="margin:0 0 14px;font-size:13px;color:#a0967e;line-height:1.6;">
-              No billing charges will occur during the pause window.
-              Your membership will automatically resume on ${formatDateLong(pauseEnd)}.
-            </p>
-            <p style="margin:0;font-size:11px;color:#4a4438;">
-              This is an automated confirmation. Contact the facility if you need to adjust your pause dates.
-            </p>
-          </td>
-        </tr>
-      </table>
-    </td></tr>
-  </table>
-</body></html>`;
+  const startLabel = formatDateLong(pauseStart);
+  const endLabel = formatDateLong(pauseEnd);
+  const html = renderEmailLayout({
+    theme: branding.theme,
+    businessName: branding.businessName,
+    logoUrl: branding.logoUrl,
+    locationName: branding.locationName,
+    eyebrow: 'Membership Paused',
+    heading: `Your ${planName} is paused`,
+    paragraphs: [
+      `Hi ${parentFirst},`,
+      `Your ${planName} has been paused. Here are the details:`,
+    ],
+    details: [
+      { label: 'Plan', value: planName },
+      { label: 'Paused From', value: startLabel },
+      { label: 'Auto-Resumes', value: endLabel, emphasize: true, tone: 'accent' },
+    ],
+    callout: {
+      text: `No billing charges will occur during the pause window. Your membership will automatically resume on ${endLabel}.`,
+      tone: 'info',
+    },
+    footerNote: `This is an automated confirmation. Contact ${branding.businessName} if you need to adjust your pause dates.`,
+  });
 
-  const sender = buildEmailSender({ businessName, replyToEmail });
+  const sender = buildEmailSender({ businessName: branding.businessName, replyToEmail: branding.replyToEmail });
   const result = await sendBrandedEmail({
     to: parentEmail,
-    subject: `Your ${planName} is paused — resumes ${formatDateLong(pauseEnd)}`,
-    text: `Your ${planName} is paused — resumes ${formatDateLong(pauseEnd)}`,
+    subject: `Your ${planName} is paused — resumes ${endLabel}`,
+    text: `Hi ${parentFirst}, your ${planName} is paused from ${startLabel} and will automatically resume on ${endLabel}.`,
     html,
     ...sender,
   });
@@ -205,8 +187,16 @@ Deno.serve(async (req) => {
     return json({ error: { code: 'unauthorized', message: 'Invalid token' } }, 401);
   }
 
-  const userRole = (user.app_metadata?.app_role as string | undefined)
-    ?? (user.user_metadata?.app_role as string | undefined) ?? '';
+  // Never read user_metadata for a role: the account holder can edit it.
+  // getUser() above verified the token, so its hook-issued claim is safe to read.
+  const userRole: string = (() => {
+    try {
+      const payload = JSON.parse(atob(callerToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      return (payload.app_role as string | undefined) ?? (user.app_metadata?.app_role as string | undefined) ?? '';
+    } catch {
+      return (user.app_metadata?.app_role as string | undefined) ?? '';
+    }
+  })();
 
   // Accept any authenticated user. If the role claim is absent (Custom Access
   // Token Hook not running in this environment), we fall back to treating the
@@ -339,15 +329,26 @@ Deno.serve(async (req) => {
   if (mem.stripe_subscription_id) {
     const resumesAtEpoch = Math.floor(pauseEndDate.getTime() / 1000);
     try {
-      await stripePost(
-        `subscriptions/${mem.stripe_subscription_id as string}`,
-        stripeKey,
-        {
-          'pause_collection[behavior]': 'void',
-          'pause_collection[resumes_at]': resumesAtEpoch,
-        },
-        connectedAccountId ?? undefined,
-      );
+      const pauseBody = {
+        'pause_collection[behavior]': 'void',
+        'pause_collection[resumes_at]': resumesAtEpoch,
+      };
+      try {
+        await stripePost(
+          `subscriptions/${mem.stripe_subscription_id as string}`,
+          stripeKey,
+          pauseBody,
+        );
+      } catch (platformErr) {
+        const message = platformErr instanceof Error ? platformErr.message : String(platformErr);
+        if (!connectedAccountId || !/no such subscription/i.test(message)) throw platformErr;
+        await stripePost(
+          `subscriptions/${mem.stripe_subscription_id as string}`,
+          stripeKey,
+          pauseBody,
+          connectedAccountId,
+        );
+      }
     } catch (stripeErr) {
       const msg = stripeErr instanceof Error ? stripeErr.message : 'Unknown Stripe error';
       console.error(`[pause-membership] Stripe error: ${msg}`);
@@ -388,8 +389,15 @@ Deno.serve(async (req) => {
   const resolvedPauseEnd = result.pause_end ?? pauseEndStr;
   const planName = mem.plan_name as string ?? 'your membership';
 
+  const branding = await resolveEmailBranding(supabase, {
+    tenantId: (mem.tenant_id as string | null) ?? null,
+    locationId: fam.primary_location_id,
+    businessNameOverride: businessName,
+    replyToEmailOverride: replyToEmail,
+  });
+
   Promise.allSettled([
-    sendPauseEmail(fam.parent_email, fam.parent_first_name ?? 'there', planName, pauseStartStr, resolvedPauseEnd, businessName, replyToEmail),
+    sendPauseEmail(fam.parent_email, fam.parent_first_name ?? 'there', planName, pauseStartStr, resolvedPauseEnd, branding),
     fetch(`${supabaseUrl}/functions/v1/send-push-notification`, {
       method: 'POST',
       headers: {

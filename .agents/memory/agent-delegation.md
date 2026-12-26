@@ -3,7 +3,7 @@ name: Agent delegation (MCP) rules
 description: Durable authorization and correctness rules for externally connected agents acting for staff
 ---
 
-Delegated agents act with the person's CURRENT authority by re-running existing allow-listed handlers; no Clubhouse confirmation, no risk-based exclusions. Owner-chosen limits are optional narrowing only.
+Delegated agents act with the person's CURRENT authority by re-running existing allow-listed handlers; no risk-based exclusions; critical actions need one bound confirmation (see assistant-mcp-policy.md), everything else runs at once. Owner-chosen limits are optional narrowing only.
 **Why:** the user asked that agents can do everything the owner can; agent-reported approval is audit-only, never authority.
 **How to apply:** expose new capabilities as wrappers over existing handlers, never as new direct DB/Stripe paths.
 
@@ -27,3 +27,11 @@ Delegated sessions must be minted single-flight per grant, and a replaced sessio
 Non-2xx responses from non-replay-safe handlers become `needs_reconciliation` unless the body carries an explicit "nothing was done" flag (`rateLimited: true` or `notPerformed: true`); only then are they `failed`. Never infer "nothing happened" from status code alone.
 **Why:** billing-lock 503s and rate-limit 429s were shown as uncertain in the acceptance run, but a bare 5xx/429 can still follow a partial provider effect.
 **How to apply:** when a handler refuses before any side effect with a 5xx, add `notPerformed: true` to its JSON.
+
+Preserve tenant-wide access for verified existing unassigned owners only. A previously restricted owner remains blocked after the last assignment is removed until reassigned.
+**Why:** the user explicitly distinguished a removed assignment from an owner who was never restricted.
+**How to apply:** keep the distinction per user and tenant across restarts and migrations. Never infer broad access from an empty lookup or error.
+
+Connection expiry: only an explicit empty value means "Never"; missing or malformed is expired. A backend failure must surface as a retryable 503 and release any single-use code or refresh token already claimed.
+**Why:** agents discard a connection on 401/invalid_grant, and retrying a burned refresh token looks like theft and revokes the connection, which is fatal for one meant to last forever.
+**How to apply:** never collapse a query error into "not found" on an authorization path, and never invite a retry after a change has already run.

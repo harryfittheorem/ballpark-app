@@ -28,6 +28,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonBubbles } from '@/components/ui/Skeleton';
 import { sendCoachTextReply } from '@/api/coachMessages';
 
 import type { CoachThreadMessage } from '@/api/coachInbox';
@@ -113,9 +114,7 @@ export default function CoachMessageThreadScreen() {
 
         {/* Message list */}
         {isPending ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={colors.gold} />
-          </View>
+          <View style={{ flex: 1, padding: 16 }}><SkeletonBubbles /></View>
         ) : isError ? (
           <View style={styles.center}>
             <Text style={styles.errorText}>{errorMessage(error)}</Text>

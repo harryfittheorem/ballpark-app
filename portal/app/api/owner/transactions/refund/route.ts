@@ -1,3 +1,5 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/owner/transactions/refund
  *
@@ -31,11 +33,11 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'admin') {
+  if (role !== 'owner' && role !== 'admin' && !agentTarget(session?.user?.id)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) return NextResponse.json({ error: 'No tenant in session' }, { status: 401 });
 
   let body: { transactionId?: string; reason?: string; idempotencyKey?: string };
@@ -134,6 +136,8 @@ async function handlePost(req: NextRequest, hold: IdempotencyHold) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   return withIdempotencyHold((hold) => handlePost(req, hold));
 }
+
+export const POST = ownerRoute(onPOST);

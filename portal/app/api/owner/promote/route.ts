@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 
 import { GROUP_PROMOTE_MESSAGE, staffBookingCategoryAllowed } from '@/lib/groupPromote';
@@ -32,7 +33,7 @@ export type PromoteDeps = {
  * cage rentals still use create_staff_booking. This route does not insert
  * bookings with the service role, and an ordinary group insert stays blocked.
  */
-export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, deps?: PromoteDeps) {
+async function onPOST(req: Request, _ctx?: unknown, lookup?: UserLookup, deps?: PromoteDeps) {
   const auth = await requireOwnerAdmin(req, lookup);
   if (!auth.ok) return NextResponse.json({ error: auth.error, booked: false }, { status: auth.status });
 
@@ -129,3 +130,5 @@ async function bookWithCaller(body: PromoteBody, token: string): Promise<BookRes
   if (!row?.id) throw new Error('The booking was not created. Nobody was added.');
   return { id: row.id };
 }
+
+export const POST = ownerRoute(onPOST);

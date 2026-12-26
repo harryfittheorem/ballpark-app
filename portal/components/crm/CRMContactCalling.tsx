@@ -1,5 +1,6 @@
 "use client";
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Phone, PhoneCall, PhoneOff, RefreshCw } from "lucide-react";
 import { callDisplay,mergeCallEvidence, type CallAgentMode, type CallMethod, type CallingSnapshot, type ContactCall } from "../../lib/crm/calling-types";
@@ -178,7 +179,7 @@ export function CRMCallingProvider({ actorId, locationId, locationName, preview,
     if (blocked && Date.now() < blocked.until) {
       throw new Error(blocked.message);
     }
-    const response = await fetch(queryFor(requestScope, threadId), { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
+    const response = await fetch(queryFor(requestScope, threadId), { signal: AbortSignal.timeout(8000), credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
     const payload = await response.json() as { error?: string; calling?: CallingSnapshot };
     if (response.status === 503) {
       callingUnavailableUntil.set(stampKey, {
@@ -346,8 +347,8 @@ export function CRMCallingProvider({ actorId, locationId, locationName, preview,
     Object.values(voiceSessions).some(session => session.pending_jobs > 0 || session.deletion_pending);
   useEffect(() => {
     if (!shouldPoll) return;
-    const timer = window.setInterval(() => { void refreshRef.current(); voiceSessionRefreshRef.current(); }, 5000);
-    return () => window.clearInterval(timer);
+    const timer = visiblePoll(() => { void refreshRef.current(); voiceSessionRefreshRef.current(); }, 5000);
+    return () => timer();
   }, [stamp, shouldPoll]);
 
   const post = useCallback(async (threadId: string, body: Record<string, unknown>) => {
@@ -634,9 +635,9 @@ export function CRMContactCalling({ threadId, contactName, phone, compact = fals
   const calling = useCalling();
   const [modeSelection, setModeSelection] = useState<{ threadId: string; mode: CallAgentMode }>({ threadId, mode: "off" });
   const mode = modeSelection.threadId === threadId ? modeSelection.mode : "off";
-  const [method, setMethod] = useState<CallMethod>("phone");
+  const [method, setMethod] = useState<CallMethod>("browser");
+  const [methodPickedByUser, setMethodPickedByUser] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [evidence, setEvidence] = useState("");
   const [requestRecording, setRequestRecording] = useState(false);
   const [requestTranscript, setRequestTranscript] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
@@ -644,10 +645,17 @@ export function CRMContactCalling({ threadId, contactName, phone, compact = fals
   const snapshot = calling.threadSnapshots[threadId];
   const thread = snapshot?.thread;
   const busy = calling.readiness !== "ready" || calling.locked || !thread;
-  useEffect(() => { setModeSelection({ threadId, mode: "off" }); setMethod("phone"); setOptionsOpen(false); setEvidence(""); setRequestRecording(false); setRequestTranscript(false); setSelectedVoiceCallId(""); void calling.loadThread(threadId); }, [threadId, calling.loadThread]);
+  useEffect(() => { setModeSelection({ threadId, mode: "off" }); setMethodPickedByUser(false); setOptionsOpen(false); setRequestRecording(false); setRequestTranscript(false); setSelectedVoiceCallId(""); void calling.loadThread(threadId); }, [threadId, calling.loadThread]);
   const phoneReady = snapshot?.methods.phone?.ready === true;
   const browserReady = snapshot?.methods.browser?.ready === true;
-  const methodReady = method === "phone" ? phoneReady : browserReady;
+  const effectiveMethod: CallMethod = methodPickedByUser
+    ? method
+    : browserReady
+      ? "browser"
+      : phoneReady
+        ? "phone"
+        : "browser";
+  const methodReady = effectiveMethod === "phone" ? phoneReady : browserReady;
   const agentReady = snapshot?.agent?.ready === true;
   const calls = snapshot?.calls || [];
   const history = Array.from(new Map<string, ContactCall>(calls.map(call => [call.id, call] as const)).values()).sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at));
@@ -669,22 +677,20 @@ export function CRMContactCalling({ threadId, contactName, phone, compact = fals
   if (compact && calling.readiness === "error" && !snapshot && !calling.pending && !calls.length) return null;
   return <section className="cc-control" aria-label={`Call ${contactName}`}>
     <div className="cc-row">
-      <button type="button" className="cc-call" aria-label={`Call ${contactName} at ${phone || "phone not recorded"}`} disabled={busy || !methodReady || !thread} title={!methodReady ? (method === "phone" ? snapshot?.methods.phone?.reason : snapshot?.methods.browser?.reason) || "Calling is not ready" : undefined} onClick={() => { void calling.start(threadId, mode, method, requestRecording, requestTranscript); setModeSelection({ threadId, mode: "off" }); }}><Phone size={15}/>Call</button>
+      <button type="button" className="cc-call" aria-label={`Call ${contactName} at ${phone || "phone not recorded"}`} disabled={busy || !methodReady || !thread} title={!methodReady ? (effectiveMethod === "phone" ? snapshot?.methods.phone?.reason : snapshot?.methods.browser?.reason) || "Calling is not ready" : undefined} onClick={() => { void calling.start(threadId, mode, effectiveMethod, requestRecording, requestTranscript); setModeSelection({ threadId, mode: "off" }); }}><Phone size={15}/>Call</button>
       <label className="cc-mode"><span className="cc-sr">Agent participation</span><select value={mode} disabled={busy} onChange={event => setModeSelection({ threadId, mode: event.target.value as CallAgentMode })}>
         <option value="off">No agent</option><option value="listen" disabled={!agentReady}>Agent listens (private only)</option><option value="speak" disabled={!agentReady}>Agent can speak (staff-invited)</option>
       </select></label>
       <button className="cc-options-toggle" type="button" aria-expanded={optionsOpen} onClick={() => setOptionsOpen(value => !value)}>Call options</button>
     </div>
-    <p className="cc-status">{calling.error || (calling.readiness === "loading" ? "Checking call availability…" : !methodReady ? (method === "phone" ? snapshot?.methods.phone?.reason : snapshot?.methods.browser?.reason) || "This call method is unavailable." : mode !== "off" && !agentReady ? "Agent participation is unavailable here; choose No agent." : `${method === "phone" ? "My phone · staff-first bridge" : "Browser audio · available"}${!agentReady ? " · Agent unavailable" : ""}`)}</p>
+    <p className="cc-status">{calling.error || (calling.readiness === "loading" ? "Checking call availability…" : !methodReady ? (effectiveMethod === "phone" ? snapshot?.methods.phone?.reason : snapshot?.methods.browser?.reason) || "This call method is unavailable." : mode !== "off" && !agentReady ? "Agent participation is unavailable here; choose No agent." : `${effectiveMethod === "phone" ? "My phone · staff-first bridge" : "Browser audio · ready"}${!agentReady ? " · Ordinary calling enabled" : ""}`)}</p>
     {calling.notice && <p className="cc-status" role="status">{calling.notice}</p>}
     {optionsOpen && <div className="cc-options">
-       {!agentReady && <small><strong>Agent unavailable.</strong> {snapshot?.agent?.reason || "Voice-agent setup and approved processing are required. Ordinary calling remains separate."}</small>}
-       <fieldset className="cc-call-options"><legend>Call method</legend><label><input type="radio" name={`method-${threadId}`} checked={method === "phone"} onChange={() => setMethod("phone")} />My phone</label><label><input type="radio" name={`method-${threadId}`} checked={method === "browser"} disabled={!snapshot?.voice?.capabilities.browser.ready} onChange={() => setMethod("browser")} />Browser audio</label></fieldset>
-       {!browserReady && <small>{snapshot?.methods.browser?.reason || "Browser audio is not available yet."}</small>}
-       {snapshot?.voice && <fieldset className="cc-call-options"><legend>After-call options</legend><label><input type="checkbox" checked={requestRecording} onChange={event => setRequestRecording(event.target.checked)} disabled={!snapshot.voice.capabilities.recording.ready} />Request recording</label><label><input type="checkbox" checked={requestTranscript} onChange={event => setRequestTranscript(event.target.checked)} disabled={!snapshot.voice.capabilities.transcription.ready} />Request transcript</label>{(!snapshot.voice.capabilities.recording.ready || !snapshot.voice.capabilities.transcription.ready) && <small>Recording and transcription permissions are independent; unavailable options stay off.</small>}</fieldset>}
+       <fieldset className="cc-call-options"><legend>Call method</legend><label><input type="radio" name={`method-${threadId}`} checked={effectiveMethod === "browser"} disabled={!snapshot?.voice?.capabilities.browser.ready} onChange={() => { setMethod("browser"); setMethodPickedByUser(true); }} />Browser audio</label><label><input type="radio" name={`method-${threadId}`} checked={effectiveMethod === "phone"} onChange={() => { setMethod("phone"); setMethodPickedByUser(true); }} />My phone</label></fieldset>
+       {effectiveMethod === "phone" && !phoneReady && <small>{snapshot?.methods.phone?.reason || "Add a callback phone on your staff profile to use My phone."}</small>}
+       {effectiveMethod === "browser" && !browserReady && <small>{snapshot?.methods.browser?.reason || "Browser audio is not available yet."}</small>}
+       {snapshot?.voice && <fieldset className="cc-call-options"><legend>After-call options</legend><label><input type="checkbox" checked={requestRecording} onChange={event => setRequestRecording(event.target.checked)} disabled={!snapshot.voice.capabilities.recording.ready} />Request recording</label><label><input type="checkbox" checked={requestTranscript} onChange={event => setRequestTranscript(event.target.checked)} disabled={!snapshot.voice.capabilities.transcription.ready} />Request transcript</label>{(!snapshot.voice.capabilities.recording.ready || !snapshot.voice.capabilities.transcription.ready) && <small>Recording and transcription can be configured later; ordinary calling works without them.</small>}</fieldset>}
        {voiceSetup?.manager && <div className="cc-setup-inline"><span>Facility browser voice · {voiceSetup.enabled ? "enabled" : voiceSetup.state}</span><button type="button" onClick={() => setSetupOpen(true)}>Manage setup</button></div>}
-      {!agentReady && <small>{snapshot?.agent?.reason || "Agent participation is not available yet."}</small>}
-      {thread?.voice_consent ? <p className="cc-consent-note">Voice consent is recorded for this conversation.</p> : <div className="cc-consent"><label>Existing voice consent evidence<input value={evidence} onChange={event => setEvidence(event.target.value)} placeholder="What was confirmed, and when?" /></label><button type="button" disabled={!evidence.trim() || !thread} onClick={() => { void calling.consent(threadId, evidence); setEvidence(""); }}>Record consent only</button><small>Saving voice permission does not start a call or allow recording or AI.</small></div>}
     </div>}
     {!thread && <p className="cc-status">This conversation is still being authorized for calling. <button type="button" className="cc-inline-refresh" onClick={() => { void calling.refresh(); void calling.loadThread(threadId); }}>Refresh call status</button></p>}
     {history.length > 0 && <div className="cc-history"><strong>Call history</strong>{history.map(call => {

@@ -1,8 +1,10 @@
 'use client';
 
-import { useState, useEffect, useRef, useMemo, useTransition } from 'react';
+import { Fragment, useState, useEffect, useRef, useMemo, useTransition } from 'react';
 import { PauseSummary } from './PauseSummary';
+import { RiskSummary } from './RiskSummary';
 import { currentPause, hasPause, type PauseDetails } from '@/lib/owner/pauseDetails';
+import { getRiskDetails } from '@/lib/owner/riskDetails';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { OButton, PageHeader, OPageBody, OCard, Chip, FlashToast, OOverlay } from '@/components/owner/ui';
@@ -18,7 +20,7 @@ import type { OwnerMember } from '@/lib/supabase/ownerQueries';
 import {
   computeMemberDirectoryCounts,
   deriveMemberStatus,
-  filterMemberDirectory,
+  filterMemberGroups,
   findPossibleDuplicateMembers,
   formatCardBrandLabel,
   formatLastSessionLabel,
@@ -27,10 +29,12 @@ import {
   formatPhoneNumber,
   getEffectiveMemberMrr,
   getEngagementBand,
+  groupMembersByAthlete,
   isCardAlreadyExpired,
   isCardExpiringWithin60Days,
   MEMBER_STATUS_META,
-  sortMemberDirectory,
+  sortMemberGroups,
+  type AthleteMemberGroup,
   type MemberColumnId,
   type MemberSortDir,
   type MemberSortKey,
@@ -58,9 +62,29 @@ import {
   XCircle,
   Users,
   AlertCircle,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 
+type Directory = Awaited<ReturnType<typeof import('@/lib/owner/memberPage').memberPage>>;
+async function fetchPage(body: import('@/lib/owner/memberPage').Options, signal?: AbortSignal): Promise<Directory> {
+  const init = {method:'POST', signal, headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+  // This POST is read-only. Retry only the export read, never the download.
+  for (let attempt = 0; ; attempt++) {
+    const canRetry = body.exportAll && attempt === 0;
+    try {
+      const response = await fetch('/api/owner/members/directory', init);
+      if (response.ok) return await response.json();
+      if (!canRetry || ![500, 502, 503, 504].includes(response.status)) throw Error('Directory unavailable');
+    } catch (error) {
+      if (!canRetry || signal?.aborted || !(error instanceof TypeError)) throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
+}
+
 type Props = {
+  initial?: Directory;
   members: OwnerMember[];
   pauses?: Record<string, PauseDetails> | null;
   initialError?: string | null;
@@ -178,13 +202,16 @@ function PaymentCell({ member }: { member: OwnerMember }) {
   );
 }
 
-export function MembersContent({ members: initialMembers, pauses = {}, initialError = null }: Props) {
+export function MembersContent({ members: initialMembers, initial, pauses: providedPauses = {}, initialError = null }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isRefreshing, startRefreshTransition] = useTransition();
 
   const [source, setSource] = useState<OwnerMember[]>(initialMembers);
-  useEffect(() => { setSource(initialMembers); }, [initialMembers]);
+  const [directory,setDirectory] = useState(initial);
+  const pauses = directory ? directory.pauses : providedPauses;
+  const [revision,reload] = useState(0);
+  const [fetching,setFetching] = useState(false);
 
   const [loadError, setLoadError] = useState<string | null>(initialError);
 
@@ -211,8 +238,9 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
   const [colMenuOpen, setColMenuOpen] = useState(false);
   const columnsRef = useRef<HTMLDivElement>(null);
 
-  // Row selection & bulk actions
+  // Row selection (per athlete kidId) & bulk actions
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [expandedKidIds, setExpandedKidIds] = useState<Set<string>>(new Set());
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
   const [bulkSending, setBulkSending] = useState(false);
   const bulkLockRef = useRef(false);
@@ -278,68 +306,77 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
     };
   }, [colMenuOpen]);
 
-  // Single source of truth for header subtitle & filter chip counts
-  const counts = useMemo(() => computeMemberDirectoryCounts(source), [source]);
-
-  const availablePrograms = useMemo(() => {
-    const set = new Set<string>();
-    for (const m of source) {
-      if (m.program) set.add(m.program);
-    }
-    return [...set].sort();
-  }, [source]);
-
-  const filtered = useMemo(
-    () => filterMemberDirectory(source, { statusFilter, programFilter, searchQuery }),
-    [source, statusFilter, programFilter, searchQuery],
-  );
-
-  const sorted = useMemo(
-    () => sortMemberDirectory(filtered, sortKey, sortDir),
-    [filtered, sortKey, sortDir],
-  );
-
-  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
-  const safePage = Math.min(Math.max(1, page), totalPages);
+  const request = useMemo(() => ({page,pageSize,statusFilter,programFilter,searchQuery,sortKey,sortDir}),
+    [page,pageSize,statusFilter,programFilter,searchQuery,sortKey,sortDir]);
+  const candidate = useMemo(() => showAddModal && (form.kidName || form.parentEmail || form.parentPhone) ?
+    {kidName:form.kidName,parentEmail:form.parentEmail,parentPhone:form.parentPhone} : undefined,
+    [showAddModal,form.kidName,form.parentEmail,form.parentPhone]);
+  const firstView = useRef(true);
   useEffect(() => {
-    if (page > totalPages && sorted.length > 0) setPage(totalPages);
-  }, [page, totalPages, sorted.length]);
-
+    if ((!initial && !revision) || (firstView.current && !revision && !candidate && page===1 && pageSize===10 && statusFilter==='all' && programFilter==='all' && !searchQuery && sortKey==='name' && sortDir==='asc')) {
+      setDirectory(initial); setSource(initialMembers); setFetching(false); setLoadError(initialError); return;
+    }
+    firstView.current = false;
+    const ctrl = new AbortController();
+    setFetching(true);
+    const timer = setTimeout(() => {
+      fetchPage({...request,candidate},ctrl.signal).then(data => {
+        if (ctrl.signal.aborted) return;
+        setDirectory(data); setSource(data.members); setLoadError(null);
+      }).catch(() => {
+        if (!ctrl.signal.aborted) setLoadError('Members unavailable. Nothing changed. Please retry.');
+      }).finally(() => { if (!ctrl.signal.aborted) setFetching(false); });
+    },searchQuery || candidate ? 220 : 0);
+    return () => { clearTimeout(timer); ctrl.abort(); };
+  },[initial,initialMembers,initialError,request,candidate,revision]);
+  const groups = useMemo(() => groupMembersByAthlete(source), [source]);
+  const counts = directory?.counts ?? computeMemberDirectoryCounts(source);
+  const availablePrograms = directory?.programs ?? [...new Set(source.map(m=>m.program))].sort();
+  const sortedGroups = directory ? groups : sortMemberGroups(filterMemberGroups(groups,request),sortKey,sortDir);
+  const total = directory?.total ?? sortedGroups.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
   const startIndex = (safePage - 1) * pageSize;
-  const pagedRows = sorted.slice(startIndex, startIndex + pageSize);
-  const showingFrom = sorted.length === 0 ? 0 : startIndex + 1;
-  const showingTo = Math.min(startIndex + pageSize, sorted.length);
-  const pageWindow = getPaginationWindow(safePage, totalPages);
+  const pagedGroups = directory ? groups : sortedGroups.slice(startIndex,startIndex+pageSize);
+  const showingFrom = total === 0 ? 0 : startIndex + 1;
+  const showingTo = Math.min(startIndex + pageSize,total);
+  const pageWindow = getPaginationWindow(safePage,totalPages);
+  const possibleDuplicates = directory?.duplicates ?? findPossibleDuplicateMembers(source,form);
+  const [remembered,remember] = useState<AthleteMemberGroup[]>([]);
+  useEffect(() => {
+    remember(previous => [...previous.filter(g => selectedIds.has(g.kidId) && !groups.some(row=>row.kidId===g.kidId)),
+      ...groups.filter(g=>selectedIds.has(g.kidId))]);
+  },[groups,selectedIds]);
+  const selectedGroups = remembered;
 
-  const possibleDuplicates = useMemo(
-    () => findPossibleDuplicateMembers(source, { kidName: form.kidName, parentEmail: form.parentEmail, parentPhone: form.parentPhone }),
-    [source, form.kidName, form.parentEmail, form.parentPhone],
-  );
-
-  const selectedMembers = useMemo(
-    () => source.filter((m) => selectedIds.has(m.id)),
-    [source, selectedIds],
-  );
-
-  const allOnPageSelected = pagedRows.length > 0 && pagedRows.every((m) => selectedIds.has(m.id));
+  const allOnPageSelected = pagedGroups.length > 0 && pagedGroups.every((g) => selectedIds.has(g.kidId));
 
   const toggleSelectAllOnPage = () => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (allOnPageSelected) {
-        for (const m of pagedRows) next.delete(m.id);
+        for (const g of pagedGroups) next.delete(g.kidId);
       } else {
-        for (const m of pagedRows) next.add(m.id);
+        for (const g of pagedGroups) next.add(g.kidId);
       }
       return next;
     });
   };
 
-  const toggleRowSelect = (id: string) => {
+  const toggleRowSelect = (kidId: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (next.has(kidId)) next.delete(kidId);
+      else next.add(kidId);
+      return next;
+    });
+  };
+
+  const toggleExpandAthlete = (kidId: string) => {
+    setExpandedKidIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(kidId)) next.delete(kidId);
+      else next.add(kidId);
       return next;
     });
   };
@@ -351,7 +388,7 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
     if (nextFilter === 'all') params.delete('filter');
     else params.set('filter', FILTER_TO_URL[nextFilter]);
     const qs = params.toString();
-    router.replace(qs ? `/owner/members?${qs}` : '/owner/members', { scroll: false });
+    window.history.replaceState(null, "", qs ? `/owner/members?${qs}` : '/owner/members');
   };
 
   const handleSort = (key: MemberSortKey) => {
@@ -365,12 +402,14 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
 
   const handleRefresh = () => {
     setLoadError(null);
+    if (initial) { reload(n=>n+1); return; }
     startRefreshTransition(() => {
       router.refresh();
     });
   };
 
-  const handleExport = (rowsToExport: OwnerMember[] = sorted) => {
+  const handleExport = (groupsToExport: AthleteMemberGroup[] = sortedGroups) => {
+    const rowsToExport = groupsToExport.flatMap((g) => g.plans);
     exportCsv(
       `members-${new Date().toISOString().slice(0, 10)}.csv`,
       rowsToExport.map((m) => {
@@ -389,7 +428,7 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
           engagement: m.engagementScore,
           lastSession: formatLastSessionLabel(m.lastSession),
           nextCharge: formatNextChargeLabel(m.nextCharge, derived),
-          mrr: getEffectiveMemberMrr(m),
+          mrr: m.planType === 'otc' ? '' : getEffectiveMemberMrr(m),
         };
       }) as unknown as Record<string, unknown>[],
       [
@@ -409,11 +448,11 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
         { label: 'MRR ($)', key: 'mrr' },
       ],
     );
-    setToast(`Exported ${rowsToExport.length} member${rowsToExport.length === 1 ? '' : 's'} as CSV`);
+    setToast(`Exported ${rowsToExport.length} plan${rowsToExport.length === 1 ? '' : 's'} as CSV`);
   };
 
   const handleBulkSendEmail = async () => {
-    if (bulkLockRef.current || bulkSending || selectedMembers.length === 0) return;
+    if (bulkLockRef.current || bulkSending || selectedGroups.length === 0) return;
     bulkLockRef.current = true;
     setBulkSending(true);
     const idemKey = crypto.randomUUID();
@@ -424,13 +463,13 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
         body: JSON.stringify({
           category: 'at_risk',
           idempotencyKey: idemKey,
-          recipients: selectedMembers.map((m) => ({
-            id: m.id,
-            parentName: formatMemberName(m.parent),
-            parentEmail: m.parentEmail,
-            memberName: formatMemberName(m.name),
-            amount: getEffectiveMemberMrr(m),
-            planName: m.program,
+          recipients: selectedGroups.map((g) => ({
+            id: g.primaryPlan.id,
+            parentName: formatMemberName(g.parent),
+            parentEmail: g.parentEmail,
+            memberName: formatMemberName(g.name),
+            amount: g.mrr,
+            planName: g.plans.length > 1 ? `${g.plans.length} plans` : g.primaryPlan.program,
           })),
         }),
       });
@@ -507,8 +546,9 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
         if (!res.ok || data.error) {
           setToast(data.error ?? 'Could not pause membership.');
         } else {
+          reload(n=>n+1);
           setSource((prev) => prev.map((m) => (m.id === member.id ? { ...m, status: 'paused', mrr: 0, nextCharge: 'Not scheduled' } : m)));
-          setToast(`Paused membership for ${formatMemberName(member.name)}.`);
+          setToast(`Paused ${member.program} for ${formatMemberName(member.name)}.`);
         }
       } else {
         const res = await fetch(`/api/owner/memberships/${member.id}/update`, {
@@ -520,8 +560,9 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
         if (!res.ok || data.error) {
           setToast(data.error ?? 'Could not cancel membership.');
         } else {
-          setSource((prev) => prev.map((m) => (m.id === member.id ? { ...m, status: 'cancelled', mrr: 0, nextCharge: 'Not scheduled' } : m)));
-          setToast(`Cancelled membership for ${formatMemberName(member.name)}.`);
+          reload(n=>n+1);
+          setSource((prev) => prev.map((m) => (m.id === member.id ? { ...m, status: 'cancelled', atRisk: false, mrr: 0, nextCharge: 'Not scheduled' } : m)));
+          setToast(`Cancelled ${member.program} for ${formatMemberName(member.name)}.`);
         }
       }
       setPendingRowAction(null);
@@ -662,6 +703,441 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
     </th>
   );
 
+  const renderPlanRow = (m: OwnerMember, nested: boolean) => {
+                    const derived = deriveMemberStatus(m);
+                    const pause = hasPause(m) ? pauses?.[m.id] ?? currentPause(m, [], pauses === null) : null;
+                    const riskDetails = derived === 'at_risk' ? getRiskDetails(m, { isAtRisk: true }) : null;
+                    const statusMeta = MEMBER_STATUS_META[derived];
+                    const effectiveMrr = getEffectiveMemberMrr(m);
+                    const isInactiveMrr = derived === 'cancelled' || derived === 'paused' || derived === 'pending';
+                    const formattedPhone = formatPhoneNumber(m.parentPhone);
+                    const memberName = formatMemberName(m.name);
+                    const parentName = formatMemberName(m.parent);
+                    const band = getEngagementBand(m.engagementScore);
+                    const barColor = band.tone === 'success' ? brand.success : band.tone === 'warning' ? brand.warning : brand.danger;
+                    const menuOpen = openMenuId === m.id;
+                    const isOneTime = m.planType === 'otc';
+                    const actionName = nested ? `${memberName} — ${m.program}` : memberName;
+                    const checked = selectedIds.has(m.kidId);
+
+                    return (
+                      <tr key={m.id} data-plan-id={m.id} style={nested ? { background: brand.surfaceAlt } : undefined}>
+                        {nested ? (
+                          <>
+                            <td style={{ padding: '12px' }} />
+                            <td style={{ padding: '12px 12px 12px 58px' }}>
+                              <div style={{ fontWeight: 700 }}>{m.program}</div>
+                              <div style={{ fontSize: 12, color: brand.textMuted }}>Plan for {memberName}</div>
+                            </td>
+                          </>
+                        ) : (
+                          <>
+                        <td style={{ padding: '12px' }} onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${memberName}`}
+                            checked={checked}
+                            onChange={() => toggleRowSelect(m.kidId)}
+                          />
+                        </td>
+                        <td style={{ padding: '12px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <div style={{
+                              width: 36, height: 36, borderRadius: 18, background: brand.dark, color: brand.gold,
+                              display: 'flex', alignItems: 'center', justifyContent: 'center',
+                              fontWeight: 700, fontSize: 13, fontFamily: fonts.display, flexShrink: 0,
+                            }}>
+                              {memberName.charAt(0)}
+                            </div>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontWeight: 700 }}>
+                                <PlayerLink name={memberName} reference={{ kidId: m.kidId, membershipId: m.id }} />
+                              </div>
+                              <div style={{ fontSize: 12, color: brand.textMuted }}>
+                                Parent: {parentName}{m.age && m.age !== '—' ? ` · ${m.age}` : ''}
+                              </div>
+                              {formattedPhone && (
+                                <a
+                                  href={`tel:${formattedPhone}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: brand.goldDeep, textDecoration: 'none', marginTop: 2, fontWeight: 600 }}
+                                >
+                                  <Phone size={11} aria-hidden="true" />
+                                  {formattedPhone}
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                          </>
+                        )}
+                        {visibleCols.program && (
+                          <td style={{ padding: '12px' }}>
+                            <div style={{ fontSize: 13, fontWeight: 600, color: brand.text }}>{m.program}</div>
+                            <div style={{ fontSize: 12, color: brand.textMuted }}>
+                              {derived === 'pending'
+                                ? `Pending payment · ${m.planType.toUpperCase()}`
+                                : `${m.planType.toUpperCase()}`}
+                            </div>
+                          </td>
+                        )}
+                        {visibleCols.status && (
+                          <td style={{ padding: '12px' }}>
+                            <div>
+                              {riskDetails && (
+                                <details style={{ fontSize: 12, color: brand.textMuted }}>
+                                  <summary style={{ cursor: 'pointer' }} title={riskDetails.fullText}>
+                                    <Chip color={statusMeta.chipColor} size="sm">{statusMeta.label}</Chip>
+                                    <div style={{ marginTop: 4, maxWidth: 135, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{riskDetails.shortReason}</div>
+                                  </summary>
+                                  <div style={{ marginTop: 6, width: 195 }}><RiskSummary risk={riskDetails} /></div>
+                                </details>
+                              )}
+                              {pause ? (
+                                <details style={{ fontSize: 12, color: brand.textMuted, marginTop: riskDetails ? 6 : 0 }}>
+                                  <summary style={{ cursor: 'pointer' }} title={`${pause.reason} · ${pause.start} – ${pause.end} · ${pause.by || 'Not recorded'}`}>
+                                    <Chip color={pause.scheduled ? 'warning' : statusMeta.chipColor} size="sm">
+                                      {pause.scheduled ? 'Pause scheduled' : statusMeta.label}
+                                    </Chip>
+                                    <div style={{ marginTop: 4, maxWidth: 135, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{pause.shortReason}</div>
+                                  </summary>
+                                  <div style={{ marginTop: 6, width: 195 }}><PauseSummary pause={pause} /></div>
+                                </details>
+                              ) : !riskDetails ? <Chip color={statusMeta.chipColor} size="sm">{statusMeta.label}</Chip> : null}
+                              {derived === 'pending' && (
+                                <div style={{ marginTop: 6 }}>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setResendError(null);
+                                      setPendingActionMember(m);
+                                    }}
+                                    style={{
+                                      fontSize: 12, fontWeight: 700, color: brand.goldDeep,
+                                      background: withAlpha(brand.gold, '18'),
+                                      border: `1px solid ${withAlpha(brand.goldDeep, '55')}`,
+                                      borderRadius: 6, padding: '4px 8px', cursor: 'pointer', whiteSpace: 'nowrap',
+                                    }}
+                                  >
+                                    Complete enrollment / Resend link
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                        )}
+                        {visibleCols.payment && (
+                          <td style={{ padding: '12px' }}>
+                            <PaymentCell member={m} />
+                          </td>
+                        )}
+                        {visibleCols.engagement && (
+                          <td style={{ padding: '12px' }}>
+                            {nested ? null : derived === 'pending' ? (
+                              <span style={{ fontSize: 12, color: brand.textMuted }}>Not scheduled</span>
+                            ) : (
+                              <div style={{ display: 'grid', gap: 4 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                  <div
+                                    role="progressbar"
+                                    aria-label={`Engagement ${m.engagementScore} out of 100 (${band.label})`}
+                                    aria-valuenow={m.engagementScore}
+                                    aria-valuemin={0}
+                                    aria-valuemax={100}
+                                    style={{
+                                      width: 72,
+                                      height: 8,
+                                      background: brand.surfaceAlt,
+                                      border: `1px solid ${brand.border}`,
+                                      borderRadius: 4,
+                                      overflow: 'hidden',
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    <div
+                                      className="gx-grow-x"
+                                      style={{
+                                        width: `${Math.max(m.engagementScore > 0 ? 8 : 0, Math.min(100, m.engagementScore))}%`,
+                                        height: '100%',
+                                        background: barColor,
+                                      }}
+                                    />
+                                  </div>
+                                  <span style={{ fontSize: 12, fontWeight: 700, fontFamily: fonts.mono, color: brand.text, whiteSpace: 'nowrap' }}>
+                                    {m.engagementScore}/100
+                                  </span>
+                                </div>
+                                <span style={{ fontSize: 12, fontWeight: 600, color: brand.textMuted }}>{band.label}</span>
+                              </div>
+                            )}
+                          </td>
+                        )}
+                        {visibleCols.lastSession && (
+                          <td style={{ padding: '12px', fontSize: 12, color: brand.textMuted, whiteSpace: 'nowrap' }}>
+                            {nested ? null : formatLastSessionLabel(m.lastSession)}
+                          </td>
+                        )}
+                        {visibleCols.nextCharge && (
+                          <td style={{ padding: '12px', fontSize: 12, whiteSpace: 'nowrap' }}>
+                            {(() => {
+                              const label = formatNextChargeLabel(m.nextCharge, derived);
+                              return (
+                                <span style={{
+                                  color: label === 'Overdue' ? brand.danger : label === 'Not scheduled' ? brand.textMuted : brand.text,
+                                  fontWeight: label === 'Overdue' ? 700 : 500,
+                                }}>
+                                  {label}
+                                </span>
+                              );
+                            })()}
+                          </td>
+                        )}
+                        {visibleCols.mrr && (
+                          <td style={{
+                            padding: '12px',
+                            textAlign: 'right',
+                            fontFamily: fonts.mono,
+                            fontWeight: 700,
+                            color: isInactiveMrr ? brand.textMuted : brand.text,
+                            opacity: isInactiveMrr ? 0.65 : 1,
+                            whiteSpace: 'nowrap',
+                          }}>
+                            {isOneTime ? '—' : `$${effectiveMrr.toLocaleString()}`}
+                          </td>
+                        )}
+                        <td style={{ padding: '12px', textAlign: 'right' }}>
+                          <RowActions
+                            id={m.id} label={`Actions for ${actionName}`}
+                            open={menuOpen} setOpenId={setOpenMenuId}
+                          >
+                            <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); router.push(`/owner/members/${m.id}`); }} style={menuItemStyle}>
+                              <Eye size={14} aria-hidden="true" /> View
+                            </button>
+                            <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); router.push(`/owner/members/${m.id}?edit=1`); }} style={menuItemStyle}>
+                              <Pencil size={14} aria-hidden="true" /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setMessageMember(m);
+                                setMsgSubject(`Checking in on ${memberName}`);
+                                setMsgBody('');
+                              }}
+                              style={menuItemStyle}
+                            >
+                              <Mail size={14} aria-hidden="true" /> Message parent
+                            </button>
+                            <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); router.push(`/owner/members/${m.id}#payment-method`); }} style={menuItemStyle}>
+                              <CreditCard size={14} aria-hidden="true" /> Update card
+                            </button>
+                            <div style={{ height: 1, background: brand.border, margin: '4px 0' }} />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={derived === 'paused' || derived === 'cancelled'}
+                              onClick={() => { setOpenMenuId(null); setPendingRowAction({ kind: 'pause', member: m }); }}
+                              style={menuItemStyle}
+                            >
+                              <PauseCircle size={14} aria-hidden="true" /> Pause
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={derived === 'cancelled'}
+                              onClick={() => { setOpenMenuId(null); setPendingRowAction({ kind: 'cancel', member: m }); }}
+                              style={{ ...menuItemStyle, color: brand.danger }}
+                            >
+                              <XCircle size={14} aria-hidden="true" /> Cancel
+                            </button>
+                          </RowActions>
+                        </td>
+                      </tr>
+                    );
+  };
+
+  const renderGroupRow = (g: AthleteMemberGroup, expanded: boolean) => {
+    const memberName = formatMemberName(g.name);
+    const parentName = formatMemberName(g.parent);
+    const formattedPhone = formatPhoneNumber(g.parentPhone);
+    const m = g.primaryPlan;
+    const statusMeta = MEMBER_STATUS_META[g.status];
+    const riskPlan = g.atRiskPlans[0];
+    const riskDetails = riskPlan ? getRiskDetails(riskPlan, { isAtRisk: true }) : null;
+    const band = getEngagementBand(g.engagementScore);
+    const barColor = band.tone === 'success' ? brand.success : band.tone === 'warning' ? brand.warning : brand.danger;
+    const nextChargeText = formatNextChargeLabel(g.nextCharge, g.status);
+    const menuId = `athlete-${g.kidId}`;
+
+    return (
+      <tr data-athlete-id={g.kidId}>
+                        <td style={{ padding: '12px' }} onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${memberName}`}
+                            checked={selectedIds.has(g.kidId)}
+                            onChange={() => toggleRowSelect(g.kidId)}
+                          />
+                        </td>
+                        <td style={{ padding: '12px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <div style={{
+                              width: 36, height: 36, borderRadius: 18, background: brand.dark, color: brand.gold,
+                              display: 'flex', alignItems: 'center', justifyContent: 'center',
+                              fontWeight: 700, fontSize: 13, fontFamily: fonts.display, flexShrink: 0,
+                            }}>
+                              {memberName.charAt(0)}
+                            </div>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontWeight: 700 }}>
+                                <PlayerLink name={memberName} reference={{ kidId: g.kidId }} />
+                              </div>
+                              <div style={{ fontSize: 12, color: brand.textMuted }}>
+                                Parent: {parentName}{m.age && m.age !== '—' ? ` · ${m.age}` : ''}
+                              </div>
+                              <button
+                                type="button"
+                                aria-expanded={expanded}
+                                aria-label={`${expanded ? 'Hide' : 'Show'} ${g.plans.length} plans for ${memberName}`}
+                                onClick={() => toggleExpandAthlete(g.kidId)}
+                                style={{
+                                  display: 'flex', alignItems: 'center', gap: 4, marginTop: 4, padding: '3px 8px',
+                                  borderRadius: 999, border: `1px solid ${brand.border}`, background: brand.surface,
+                                  color: brand.text, fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                                }}
+                              >
+                                {expanded ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
+                                {g.plans.length} plans
+                              </button>
+                              {formattedPhone && (
+                                <a
+                                  href={`tel:${formattedPhone}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: brand.goldDeep, textDecoration: 'none', marginTop: 2, fontWeight: 600 }}
+                                >
+                                  <Phone size={11} aria-hidden="true" />
+                                  {formattedPhone}
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        {visibleCols.program && (
+                          <td style={{ padding: '12px' }}>
+                            <div style={{ fontSize: 13, fontWeight: 600, color: brand.text }}>{g.plans.length} plans</div>
+                            <div style={{ fontSize: 12, color: brand.textMuted }}>
+                              {[...new Set(g.plans.map((p) => p.program))].join(', ')}
+                            </div>
+                          </td>
+                        )}
+                        {visibleCols.status && (
+                          <td style={{ padding: '12px' }}>
+                            {riskDetails ? (
+                              <details style={{ fontSize: 12, color: brand.textMuted }}>
+                                <summary style={{ cursor: 'pointer' }} title={riskDetails.fullText}>
+                                  <Chip color={statusMeta.chipColor} size="sm">{statusMeta.label}</Chip>
+                                  <div style={{ marginTop: 4, maxWidth: 135, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{riskDetails.shortReason}</div>
+                                </summary>
+                                <div style={{ marginTop: 6, width: 195 }}><RiskSummary risk={riskDetails} /></div>
+                              </details>
+                            ) : (
+                              <Chip color={statusMeta.chipColor} size="sm">{statusMeta.label}</Chip>
+                            )}
+                          </td>
+                        )}
+                        {visibleCols.payment && (
+                          <td style={{ padding: '12px' }}>
+                            <PaymentCell member={g.paymentPlan} />
+                          </td>
+                        )}
+                        {visibleCols.engagement && (
+                          <td style={{ padding: '12px' }}>
+                            {g.status === 'pending' ? (
+                              <span style={{ fontSize: 12, color: brand.textMuted }}>Not scheduled</span>
+                            ) : (
+                              <div style={{ display: 'grid', gap: 4 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                  <div
+                                    role="progressbar"
+                                    aria-label={`Engagement ${g.engagementScore} out of 100 (${band.label})`}
+                                    aria-valuenow={g.engagementScore}
+                                    aria-valuemin={0}
+                                    aria-valuemax={100}
+                                    style={{
+                                      width: 72,
+                                      height: 8,
+                                      background: brand.surfaceAlt,
+                                      border: `1px solid ${brand.border}`,
+                                      borderRadius: 4,
+                                      overflow: 'hidden',
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    <div
+                                      className="gx-grow-x"
+                                      style={{
+                                        width: `${Math.max(g.engagementScore > 0 ? 8 : 0, Math.min(100, g.engagementScore))}%`,
+                                        height: '100%',
+                                        background: barColor,
+                                      }}
+                                    />
+                                  </div>
+                                  <span style={{ fontSize: 12, fontWeight: 700, fontFamily: fonts.mono, color: brand.text, whiteSpace: 'nowrap' }}>
+                                    {g.engagementScore}/100
+                                  </span>
+                                </div>
+                                <span style={{ fontSize: 12, fontWeight: 600, color: brand.textMuted }}>{band.label}</span>
+                              </div>
+                            )}
+                          </td>
+                        )}
+                        {visibleCols.lastSession && (
+                          <td style={{ padding: '12px', fontSize: 12, color: brand.textMuted, whiteSpace: 'nowrap' }}>
+                            {formatLastSessionLabel(g.lastSession)}
+                          </td>
+                        )}
+                        {visibleCols.nextCharge && (
+                          <td style={{ padding: '12px', fontSize: 12, whiteSpace: 'nowrap', color: nextChargeText === 'Not scheduled' ? brand.textMuted : brand.text }}>
+                            {nextChargeText}
+                          </td>
+                        )}
+                        {visibleCols.mrr && (
+                          <td style={{ padding: '12px', textAlign: 'right', fontFamily: fonts.mono, fontWeight: 700, color: brand.text, whiteSpace: 'nowrap' }}>
+                            {g.hasRecurringPlan ? `$${g.mrr.toLocaleString()}` : '—'}
+                          </td>
+                        )}
+                        <td style={{ padding: '12px', textAlign: 'right' }}>
+                          <RowActions
+                            id={menuId} label={`Actions for ${memberName}`}
+                            open={openMenuId === menuId} setOpenId={setOpenMenuId}
+                          >
+                            <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); router.push(`/owner/players/${g.kidId}`); }} style={menuItemStyle}>
+                              <Eye size={14} aria-hidden="true" /> View athlete
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setMessageMember(m);
+                                setMsgSubject(`Checking in on ${memberName}`);
+                                setMsgBody('');
+                              }}
+                              style={menuItemStyle}
+                            >
+                              <Mail size={14} aria-hidden="true" /> Message parent
+                            </button>
+                            <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); if (!expanded) toggleExpandAthlete(g.kidId); }} style={menuItemStyle}>
+                              <ChevronDown size={14} aria-hidden="true" /> Show plans
+                            </button>
+                          </RowActions>
+                        </td>
+      </tr>
+    );
+  };
+
   return (
     <div>
       <PageHeader
@@ -670,7 +1146,17 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
         actions={
           <>
             <OButton variant="secondary" icon={RefreshCw} loading={isRefreshing} onClick={handleRefresh}>Refresh</OButton>
-            <OButton variant="secondary" icon={Download} onClick={() => handleExport(sorted)}>Export</OButton>
+            <OButton variant="secondary" icon={Download} disabled={!!loadError && !directory} onClick={async () => {
+              setToast(null);
+              try {
+                if (!directory) return handleExport(sortedGroups);
+                const data = await fetchPage({...request,exportAll:true});
+                const all = groupMembersByAthlete(data.members);
+                if (all.length !== data.total) throw Error('Incomplete directory');
+                handleExport(all);
+              }
+              catch { setToast('Export failed. No file created. Please retry.'); }
+            }}>Export</OButton>
             <OButton variant="secondary" icon={Plus} onClick={() => setShowAddModal(true)}>Invite Member</OButton>
             <OButton variant="gold" icon={UserPlus} onClick={() => router.push('/owner/enroll')}>Enroll New Member</OButton>
           </>
@@ -749,8 +1235,8 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
               />
               <input
                 type="search"
-                aria-label="Search by member, parent, email, or phone"
-                placeholder="Search member, parent, email, or phone…"
+                aria-label="Search by member, last name, parent, email, or phone"
+                placeholder="Search member, last name, parent, email, or phone…"
                 value={searchQuery}
                 onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
                 style={{ ...controlStyle, width: '100%', paddingLeft: 30, boxSizing: 'border-box' }}
@@ -861,7 +1347,7 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
               <OButton variant="gold" size="sm" icon={Mail} onClick={() => setBulkConfirmOpen(true)}>
                 Message Selected ({selectedIds.size})
               </OButton>
-              <OButton variant="secondary" size="sm" icon={Download} onClick={() => handleExport(selectedMembers)}>
+              <OButton variant="secondary" size="sm" icon={Download} onClick={() => handleExport(selectedGroups)}>
                 Export Selected
               </OButton>
               <OButton variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>
@@ -881,21 +1367,21 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
             <p style={{ fontSize: 13, color: brand.textMuted, margin: '0 0 14px' }}>{loadError}</p>
             <OButton variant="secondary" size="sm" icon={RefreshCw} onClick={handleRefresh}>Retry</OButton>
           </OCard>
-        ) : isRefreshing && source.length === 0 ? (
+        ) : (fetching && !candidate) || (isRefreshing && source.length === 0) ? (
           <OCard style={{ padding: 32, textAlign: 'center' }}>
             <div role="status" style={{ display: 'inline-flex', alignItems: 'center', gap: 10, color: brand.textMuted, fontSize: 13 }}>
               <span className="gx-spinner" style={{ width: 16, height: 16 }} aria-hidden="true" />
               Loading members…
             </div>
           </OCard>
-        ) : sorted.length === 0 ? (
+        ) : sortedGroups.length === 0 ? (
           <OCard style={{ padding: 36, textAlign: 'center' }}>
             <Users size={36} color={brand.goldDeep} style={{ margin: '0 auto 10px', opacity: 0.75 }} />
             <div style={{ fontSize: 15, fontWeight: 700, color: brand.text, marginBottom: 4 }}>
-              {source.length === 0 ? 'No members enrolled yet' : 'No members match your filters'}
+              {counts.all === 0 ? 'No members enrolled yet' : 'No members match your filters'}
             </div>
             <div style={{ fontSize: 13, color: brand.textMuted, marginBottom: 14 }}>
-              {source.length === 0
+              {counts.all === 0
                 ? 'Enroll your first member or send an invite to get started.'
                 : 'Try switching status filters, choosing another program, or clearing your search.'}
             </div>
@@ -956,234 +1442,14 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
                   </tr>
                 </thead>
                 <tbody>
-                  {pagedRows.map((m) => {
-                    const derived = deriveMemberStatus(m);
-                    const pause = hasPause(m) ? pauses?.[m.id] ?? currentPause(m, [], pauses === null) : null;
-                    const statusMeta = MEMBER_STATUS_META[derived];
-                    const effectiveMrr = getEffectiveMemberMrr(m);
-                    const isInactiveMrr = derived === 'cancelled' || derived === 'paused' || derived === 'pending';
-                    const formattedPhone = formatPhoneNumber(m.parentPhone);
-                    const memberName = formatMemberName(m.name);
-                    const parentName = formatMemberName(m.parent);
-                    const band = getEngagementBand(m.engagementScore);
-                    const barColor = band.tone === 'success' ? brand.success : band.tone === 'warning' ? brand.warning : brand.danger;
-                    const menuOpen = openMenuId === m.id;
-                    const checked = selectedIds.has(m.id);
-
+                  {pagedGroups.map((g) => {
+                    if (g.plans.length === 1) return renderPlanRow(g.primaryPlan, false);
+                    const expanded = expandedKidIds.has(g.kidId);
                     return (
-                      <tr key={m.id}>
-                        <td style={{ padding: '12px' }} onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            aria-label={`Select ${memberName}`}
-                            checked={checked}
-                            onChange={() => toggleRowSelect(m.id)}
-                          />
-                        </td>
-                        <td style={{ padding: '12px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            <div style={{
-                              width: 36, height: 36, borderRadius: 18, background: brand.dark, color: brand.gold,
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              fontWeight: 700, fontSize: 13, fontFamily: fonts.display, flexShrink: 0,
-                            }}>
-                              {memberName.charAt(0)}
-                            </div>
-                            <div style={{ minWidth: 0 }}>
-                              <div style={{ fontWeight: 700 }}>
-                                <PlayerLink name={memberName} reference={{ kidId: m.kidId, membershipId: m.id }} />
-                              </div>
-                              <div style={{ fontSize: 12, color: brand.textMuted }}>
-                                Parent: {parentName}{m.age && m.age !== '—' ? ` · ${m.age}` : ''}
-                              </div>
-                              {formattedPhone && (
-                                <a
-                                  href={`tel:${formattedPhone}`}
-                                  onClick={(e) => e.stopPropagation()}
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: brand.goldDeep, textDecoration: 'none', marginTop: 2, fontWeight: 600 }}
-                                >
-                                  <Phone size={11} aria-hidden="true" />
-                                  {formattedPhone}
-                                </a>
-                              )}
-                            </div>
-                          </div>
-                        </td>
-                        {visibleCols.program && (
-                          <td style={{ padding: '12px' }}>
-                            <div style={{ fontSize: 13, fontWeight: 600, color: brand.text }}>{m.program}</div>
-                            <div style={{ fontSize: 12, color: brand.textMuted }}>
-                              {derived === 'pending'
-                                ? `Pending payment · ${m.planType.toUpperCase()}`
-                                : `${m.planType.toUpperCase()}`}
-                            </div>
-                          </td>
-                        )}
-                        {visibleCols.status && (
-                          <td style={{ padding: '12px' }}>
-                            <div>
-                              {pause ? (
-                                <details style={{ fontSize: 12, color: brand.textMuted }}>
-                                  <summary style={{ cursor: 'pointer' }} title={`${pause.reason} · ${pause.start} – ${pause.end} · ${pause.by || 'Not recorded'}`}>
-                                    <Chip color={pause.scheduled ? 'warning' : statusMeta.chipColor} size="sm">
-                                      {pause.scheduled ? 'Pause scheduled' : statusMeta.label}
-                                    </Chip>
-                                    <div style={{ marginTop: 4, maxWidth: 135, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{pause.shortReason}</div>
-                                  </summary>
-                                  <div style={{ marginTop: 6, width: 195 }}><PauseSummary pause={pause} /></div>
-                                </details>
-                              ) : <Chip color={statusMeta.chipColor} size="sm">{statusMeta.label}</Chip>}
-                              {derived === 'pending' && (
-                                <div style={{ marginTop: 6 }}>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setResendError(null);
-                                      setPendingActionMember(m);
-                                    }}
-                                    style={{
-                                      fontSize: 12, fontWeight: 700, color: brand.goldDeep,
-                                      background: withAlpha(brand.gold, '18'),
-                                      border: `1px solid ${withAlpha(brand.goldDeep, '55')}`,
-                                      borderRadius: 6, padding: '4px 8px', cursor: 'pointer', whiteSpace: 'nowrap',
-                                    }}
-                                  >
-                                    Complete enrollment / Resend link
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          </td>
-                        )}
-                        {visibleCols.payment && (
-                          <td style={{ padding: '12px' }}>
-                            <PaymentCell member={m} />
-                          </td>
-                        )}
-                        {visibleCols.engagement && (
-                          <td style={{ padding: '12px' }}>
-                            {derived === 'pending' ? (
-                              <span style={{ fontSize: 12, color: brand.textMuted }}>Not scheduled</span>
-                            ) : (
-                              <div style={{ display: 'grid', gap: 4 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                  <div
-                                    role="progressbar"
-                                    aria-label={`Engagement ${m.engagementScore} out of 100 (${band.label})`}
-                                    aria-valuenow={m.engagementScore}
-                                    aria-valuemin={0}
-                                    aria-valuemax={100}
-                                    style={{
-                                      width: 72,
-                                      height: 8,
-                                      background: brand.surfaceAlt,
-                                      border: `1px solid ${brand.border}`,
-                                      borderRadius: 4,
-                                      overflow: 'hidden',
-                                      flexShrink: 0,
-                                    }}
-                                  >
-                                    <div
-                                      className="gx-grow-x"
-                                      style={{
-                                        width: `${Math.max(m.engagementScore > 0 ? 8 : 0, Math.min(100, m.engagementScore))}%`,
-                                        height: '100%',
-                                        background: barColor,
-                                      }}
-                                    />
-                                  </div>
-                                  <span style={{ fontSize: 12, fontWeight: 700, fontFamily: fonts.mono, color: brand.text, whiteSpace: 'nowrap' }}>
-                                    {m.engagementScore}/100
-                                  </span>
-                                </div>
-                                <span style={{ fontSize: 12, fontWeight: 600, color: brand.textMuted }}>{band.label}</span>
-                              </div>
-                            )}
-                          </td>
-                        )}
-                        {visibleCols.lastSession && (
-                          <td style={{ padding: '12px', fontSize: 12, color: brand.textMuted, whiteSpace: 'nowrap' }}>
-                            {formatLastSessionLabel(m.lastSession)}
-                          </td>
-                        )}
-                        {visibleCols.nextCharge && (
-                          <td style={{ padding: '12px', fontSize: 12, whiteSpace: 'nowrap' }}>
-                            {(() => {
-                              const label = formatNextChargeLabel(m.nextCharge, derived);
-                              return (
-                                <span style={{
-                                  color: label === 'Overdue' ? brand.danger : label === 'Not scheduled' ? brand.textMuted : brand.text,
-                                  fontWeight: label === 'Overdue' ? 700 : 500,
-                                }}>
-                                  {label}
-                                </span>
-                              );
-                            })()}
-                          </td>
-                        )}
-                        {visibleCols.mrr && (
-                          <td style={{
-                            padding: '12px',
-                            textAlign: 'right',
-                            fontFamily: fonts.mono,
-                            fontWeight: 700,
-                            color: isInactiveMrr ? brand.textMuted : brand.text,
-                            opacity: isInactiveMrr ? 0.65 : 1,
-                            whiteSpace: 'nowrap',
-                          }}>
-                            ${effectiveMrr.toLocaleString()}
-                          </td>
-                        )}
-                        <td style={{ padding: '12px', textAlign: 'right' }}>
-                          <RowActions
-                            id={m.id} label={`Actions for ${memberName}`}
-                            open={menuOpen} setOpenId={setOpenMenuId}
-                          >
-                            <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); router.push(`/owner/members/${m.id}`); }} style={menuItemStyle}>
-                              <Eye size={14} aria-hidden="true" /> View
-                            </button>
-                            <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); router.push(`/owner/members/${m.id}?edit=1`); }} style={menuItemStyle}>
-                              <Pencil size={14} aria-hidden="true" /> Edit
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                setMessageMember(m);
-                                setMsgSubject(`Checking in on ${memberName}`);
-                                setMsgBody('');
-                              }}
-                              style={menuItemStyle}
-                            >
-                              <Mail size={14} aria-hidden="true" /> Message parent
-                            </button>
-                            <button type="button" role="menuitem" onClick={() => { setOpenMenuId(null); router.push(`/owner/members/${m.id}#payment-method`); }} style={menuItemStyle}>
-                              <CreditCard size={14} aria-hidden="true" /> Update card
-                            </button>
-                            <div style={{ height: 1, background: brand.border, margin: '4px 0' }} />
-                            <button
-                              type="button"
-                              role="menuitem"
-                              disabled={derived === 'paused' || derived === 'cancelled'}
-                              onClick={() => { setOpenMenuId(null); setPendingRowAction({ kind: 'pause', member: m }); }}
-                              style={menuItemStyle}
-                            >
-                              <PauseCircle size={14} aria-hidden="true" /> Pause
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              disabled={derived === 'cancelled'}
-                              onClick={() => { setOpenMenuId(null); setPendingRowAction({ kind: 'cancel', member: m }); }}
-                              style={{ ...menuItemStyle, color: brand.danger }}
-                            >
-                              <XCircle size={14} aria-hidden="true" /> Cancel
-                            </button>
-                          </RowActions>
-                        </td>
-                      </tr>
+                      <Fragment key={g.kidId}>
+                        {renderGroupRow(g, expanded)}
+                        {expanded && g.plans.map((plan) => renderPlanRow(plan, true))}
+                      </Fragment>
                     );
                   })}
                 </tbody>
@@ -1199,7 +1465,7 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <span>
-                  Showing <strong style={{ color: brand.text }}>{showingFrom}–{showingTo}</strong> of <strong style={{ color: brand.text }}>{sorted.length}</strong> members
+                  Showing <strong style={{ color: brand.text }}>{showingFrom}–{showingTo}</strong> of <strong style={{ color: brand.text }}>{total}</strong> members
                 </span>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                   <span>Rows per page:</span>
@@ -1250,10 +1516,10 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
         title="Send Check-In Email to Selected Parents?"
         description="Parents already emailed in the last 24 hours are automatically skipped."
         details={[
-          { label: 'Selected members', value: String(selectedMembers.length) },
-          { label: 'With email on file', value: String(selectedMembers.filter((m) => Boolean(m.parentEmail)).length) },
+          { label: 'Selected members', value: String(selectedGroups.length) },
+          { label: 'With email on file', value: String(selectedGroups.filter((g) => Boolean(g.parentEmail)).length) },
         ]}
-        confirmLabel={`Send to ${selectedMembers.length} parent${selectedMembers.length === 1 ? '' : 's'}`}
+        confirmLabel={`Send to ${selectedGroups.length} parent${selectedGroups.length === 1 ? '' : 's'}`}
         loading={bulkSending}
       />
 
@@ -1265,13 +1531,17 @@ export function MembersContent({ members: initialMembers, pauses = {}, initialEr
         title={pendingRowAction?.kind === 'cancel' ? 'Cancel Membership?' : 'Pause Membership?'}
         description={
           pendingRowAction?.kind === 'cancel'
-            ? 'This will cancel the membership and set its active MRR to $0.'
-            : 'This will pause the membership for 1 month and exclude it from active MRR.'
+            ? pendingRowAction.member.planType === 'otc'
+              ? 'This will cancel this one-time plan only.'
+              : 'This will cancel this plan and set its active MRR to $0.'
+            : pendingRowAction?.member.planType === 'otc'
+              ? 'This will pause this one-time plan only, for 1 month.'
+              : 'This will pause this plan for 1 month and exclude it from active MRR.'
         }
         details={pendingRowAction ? [
           { label: 'Member', value: formatMemberName(pendingRowAction.member.name) },
           { label: 'Parent', value: formatMemberName(pendingRowAction.member.parent) },
-          { label: 'Program', value: pendingRowAction.member.program },
+          { label: 'Plan', value: `${pendingRowAction.member.program} (${pendingRowAction.member.planType.toUpperCase()})` },
         ] : undefined}
         confirmLabel={pendingRowAction?.kind === 'cancel' ? 'Cancel Membership' : 'Pause Membership'}
         tone={pendingRowAction?.kind === 'cancel' ? 'danger' : 'primary'}

@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { trainingContext } from '@/lib/training/server';
 import { TrainingError, requireValue, uuid } from '@/lib/training/validation';
@@ -71,7 +72,7 @@ async function handler(req:NextRequest,{params}:Params) {
     return NextResponse.json({error:'Training is temporarily unavailable. Please retry.'},{status:500});
   }
 }
-export const GET=handler;
-export const POST=handler;
-export const PATCH=handler;
-export const DELETE=handler;
+export const GET = ownerRoute(handler);
+export const POST = ownerRoute(handler);
+export const PATCH = ownerRoute(handler);
+export const DELETE = ownerRoute(handler);

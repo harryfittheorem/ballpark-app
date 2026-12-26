@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 /**
  * Admin coaches listing page.
  *
@@ -29,7 +30,7 @@ type CoachWithLocation = Coach & {
   primary_location_name: string | null;
 };
 
-export default async function AdminCoachesPage() {
+async function AdminCoachesPage() {
   const supabase = await createClient();
   const {
     data: { session },
@@ -115,3 +116,5 @@ export default async function AdminCoachesPage() {
     </StaffPage>
   );
 }
+
+export default ownerPage(AdminCoachesPage);

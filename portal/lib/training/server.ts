@@ -1,3 +1,4 @@
+import { activeOwnerScope } from '@/lib/owner/scopeStore';
 import 'server-only';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -19,6 +20,7 @@ async function staffPreset(db:ReturnType<typeof createServiceClient>,tenantId:st
   staffCache.set(key,{value,expires:Date.now()+STAFF_TTL_MS});
   return value;
 }
+/** The playbook is shared by every location, so an owner of some locations learns from it but does not manage it. */
 export async function trainingContext() {
   const auth = await createClient();
   // getClaims verifies the access token signature locally (cached JWKS) instead
@@ -32,7 +34,7 @@ export async function trainingContext() {
   const userId = claims!.sub as string;
   const db=createServiceClient();
   const isStaff = role==='coach' ? await staffPreset(db,tenantId!,userId) : false;
-  return { db, tenantId: tenantId!, userId, email: typeof claims!.email === 'string' ? claims!.email : '', role:role as TrainingRole, isStaff, canManage:role === 'owner' || role === 'admin' };
+  return { db, tenantId: tenantId!, userId, email: typeof claims!.email === 'string' ? claims!.email : '', role:role as TrainingRole, isStaff, canManage: role === 'admin' || (role === 'owner' && !activeOwnerScope()) };
 }
 function readAppRoleClaim(value: unknown) {
   return value === 'owner' || value === 'admin' || value === 'coach' ? value : 'other';

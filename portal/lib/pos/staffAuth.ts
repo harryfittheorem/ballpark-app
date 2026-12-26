@@ -1,6 +1,9 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 import { NextResponse } from 'next/server';
 import { getRequestAuth } from '@/lib/supabase/requestAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
+import { authenticateStaffRequest } from '@/lib/mobileStaffAuth';
+import type { Session, User } from '@supabase/supabase-js';
 
 export type StaffPosAuthResult =
   | { ok: true; userId: string; role: 'owner' | 'admin' | 'super_admin'; tenantId: string }
@@ -8,10 +11,22 @@ export type StaffPosAuthResult =
 
 /**
  * Verifies the caller is an authenticated owner, admin, or super_admin with a valid tenantId.
- * Uses cookie-based getRequestAuth() (single verified getUser() call).
+ * Pass the request so a phone Authorization Bearer token is accepted. Cookie session is used
+ * when the request is omitted or has no Authorization header.
  */
-export async function requireStaffPosAuth(): Promise<StaffPosAuthResult> {
-  const { user, session } = await getRequestAuth();
+export async function requireStaffPosAuth(req?: Request): Promise<StaffPosAuthResult> {
+  let user: User | null = null;
+  let session: Session | null = null;
+
+  if (req) {
+    session = await authenticateStaffRequest(req);
+    user = session?.user ?? null;
+  } else {
+    const cookieAuth = await getRequestAuth();
+    user = cookieAuth.user;
+    session = cookieAuth.session;
+  }
+
   if (!user || !session) {
     return { ok: false, response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
   }
@@ -28,7 +43,7 @@ export async function requireStaffPosAuth(): Promise<StaffPosAuthResult> {
     return { ok: false, response: NextResponse.json({ error: 'Forbidden — staff access required' }, { status: 403 }) };
   }
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) {
     return { ok: false, response: NextResponse.json({ error: 'Missing tenant context' }, { status: 401 }) };
   }

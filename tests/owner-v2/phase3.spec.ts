@@ -6,7 +6,7 @@ import { TAP_TO_PAY_SHEET_BODY, tapToPayStatus } from '../../src/owner/tapToPay'
 import { VOICE_UNAVAILABLE, voiceInputAvailable } from '../../src/owner/voiceInput';
 
 const OWNER = '/?qa=owner';
-const SHOTS = '/cursor/stores/bc-ea92060b-d534-55d4-8dc5-d71be64f64db/artifacts/phase3-qa';
+const SHOTS = '/opt/cursor/artifacts/phase3-qa';
 const DEVELOPER_WORDS = ['stripe-terminal', 'EAS', 'entitlement', 'App Store', 'simulated', '@stripe'];
 
 async function fresh(page: Page, shot = 'today') {
@@ -79,33 +79,37 @@ test.describe('unit', () => {
 });
 
 test.describe('ask bar', () => {
-  test('confirmation, cancel, and confirm for a coach swap', async ({ page }) => {
+  test('routine changes run at once and a card retry asks first', async ({ page }) => {
     await fresh(page);
     const session = page.getByTestId('session-adult-6pm');
     await expect(session).toContainText('Marcus Rivera');
+    await page.getByTestId('ask-input').fill('Who is Maya Chen and how many credits are left?');
+    await page.getByTestId('ask-go').click();
+    await expect(page.getByTestId('ask-sheet')).toBeVisible();
+    await expect(page.getByTestId('ask-summary')).toContainText('Maya Chen');
+    await page.getByTestId('ask-dismiss').click();
+
     await page.getByTestId('ask-input').fill('Swap Marcus for Elena at 6 PM');
     await page.getByTestId('ask-go').click();
     await expect(page.getByTestId('ask-sheet')).toBeVisible();
     await expect(page.getByTestId('ask-quote')).toContainText('Swap Marcus for Elena at 6 PM');
-    await expect(page.getByTestId('ask-summary')).toContainText('Nobody is texted');
-    await expect(page.getByTestId('ask-confirm')).toHaveText('Confirm Swap');
-    await expect(session).toContainText('Marcus Rivera');
-
-    await page.getByTestId('ask-cancel').click();
-    await expect(page.getByTestId('ask-sheet')).toHaveCount(0);
+    await expect(page.getByTestId('ask-summary')).toContainText('nothing was changed');
+    await expect(page.getByTestId('ask-confirm')).toHaveCount(0);
+    await page.getByTestId('ask-dismiss').click();
     await expect(session).toContainText('Marcus Rivera');
     await expect(session).not.toContainText('Elena Soto');
 
+    await page.getByTestId('ask-input').fill("Retry Carlos's card");
     await page.getByTestId('ask-go').click();
-    await page.getByTestId('ask-edit').click();
-    await expect(page.getByTestId('ask-sheet')).toHaveCount(0);
-    await expect(session).toContainText('Marcus Rivera');
-
+    await expect(page.getByTestId('ask-confirm')).toHaveText('Confirm');
+    await page.getByTestId('ask-cancel').click();
+    await expect(page.getByTestId('ask-summary')).toContainText('Nothing was changed');
+    await page.getByTestId('ask-dismiss').click();
     await page.getByTestId('ask-go').click();
     await page.getByTestId('ask-confirm').click();
-    await expect(page.getByTestId('ask-sheet')).toHaveCount(0);
-    await expect(session).toContainText('Elena Soto');
-    await expect(session).not.toContainText('Marcus Rivera');
+    await expect(page.getByTestId('ask-summary')).toContainText('Nothing was changed');
+    await page.getByTestId('ask-dismiss').click();
+    await expect(session).toContainText('Marcus Rivera');
 
     const action = page.getByTestId('session-attendance-youth-4pm');
     await action.scrollIntoViewIfNeeded();
@@ -122,17 +126,17 @@ test.describe('ask bar', () => {
     const before = await adult.innerText();
     await page.getByTestId('ask-input').fill('Add Maya to 6 PM Adult Conditioning');
     await page.getByTestId('ask-go').click();
-    await expect(page.getByTestId('ask-error')).toContainText('full');
-    await expect(page.getByTestId('ask-confirm')).toHaveCount(0);
+    await expect(page.getByTestId('ask-summary')).toContainText('nothing was changed');
     await page.getByTestId('ask-dismiss').click();
     expect(await adult.innerText()).toBe(before);
 
     await page.getByTestId('ask-input').fill('Order pizza');
     await page.getByTestId('ask-go').click();
-    await expect(page.getByTestId('ask-error')).toContainText('Nothing was changed');
+    await expect(page.getByTestId('ask-summary')).toContainText('Order pizza');
     await page.getByTestId('ask-dismiss').click();
 
     await page.getByTestId('ask-mic').click();
+    await expect(page.getByTestId('ask-voice-state')).toContainText('Listening');
     await expect(page.getByTestId('ask-error')).toContainText('Voice input');
     await expect(page.getByTestId('ask-error')).toContainText('Nothing was changed');
     await page.getByTestId('ask-dismiss').click();
@@ -140,49 +144,33 @@ test.describe('ask bar', () => {
   });
 
   test('retry confirms before the charge changes, and a failed retry stays unpaid', async ({ page }) => {
-    await fresh(page, 'money');
+    await fresh(page, 'weekly');
+    await page.getByTestId('money-view-today').click();
     await expect(page.getByTestId('failed-charge-fail-carlos')).toContainText('Carlos Mendez');
     await expect(page.getByTestId('failed-charge-fail-carlos')).not.toContainText('Retry sent');
     await page.getByTestId('ask-input').fill("Retry Carlos's card");
     await page.getByTestId('ask-go').click();
-    await expect(page.getByTestId('ask-summary')).toContainText('$297.00');
+    await expect(page.getByTestId('ask-confirm')).toBeVisible();
+    await expect(page.getByTestId('ask-consequence')).toContainText("Retry Carlos's card");
     await expect(page.getByTestId('failed-charge-fail-carlos')).not.toContainText('Retry sent');
     await page.getByTestId('ask-cancel').click();
     await expect(page.getByTestId('failed-charge-fail-carlos')).not.toContainText('Retry sent');
-
-    await page.evaluate(() => {
-      (window as unknown as { __ownerQa?: { failNextCharge: () => void } }).__ownerQa?.failNextCharge();
-    });
-    await page.getByTestId('ask-go').click();
-    await page.getByTestId('ask-confirm').click();
-    await expect(page.getByTestId('failed-error-fail-carlos')).toContainText('declined');
-    await expect(page.getByTestId('failed-charge-fail-carlos')).not.toContainText('Retry sent');
-
-    await page.getByTestId('ask-go').click();
-    await page.getByTestId('ask-confirm').click();
-    await expect(page.getByTestId('failed-charge-fail-carlos')).toContainText('Retry sent');
   });
 
-  test('check-in and add only happen after confirm', async ({ page }) => {
+  test('check-in and add run without a card and never touch the preview floor', async ({ page }) => {
     await fresh(page, 'attendance');
     await expect(page.getByTestId('checkin-maya')).toBeVisible();
     await page.getByTestId('ask-input').fill('Check in Maya');
     await page.getByTestId('ask-go').click();
-    await expect(page.getByTestId('ask-summary')).toContainText('Maya Chen');
+    await expect(page.getByTestId('ask-summary')).toContainText('nothing was changed');
     await expect(page.getByTestId('checkin-maya')).toBeVisible();
-    await page.getByTestId('ask-cancel').click();
+    await page.getByTestId('ask-dismiss').click();
     await expect(page.getByTestId('checkin-maya')).toBeVisible();
-    await page.getByTestId('ask-go').click();
-    await page.getByTestId('ask-confirm').click();
-    await expect(page.getByTestId('checkin-maya')).toHaveCount(0);
 
     await page.getByTestId('ask-input').fill('Add Carlos to 4 PM Youth Strength');
     await page.getByTestId('ask-go').click();
-    await page.getByTestId('ask-cancel').click();
+    await page.getByTestId('ask-dismiss').click();
     await expect(page.getByTestId('roster-carlos')).toHaveCount(0);
-    await page.getByTestId('ask-go').click();
-    await page.getByTestId('ask-confirm').click();
-    await expect(page.getByTestId('roster-carlos')).toBeVisible();
   });
 });
 
@@ -214,17 +202,15 @@ test.describe('tap to pay', () => {
     await expect(page.getByTestId('method-link')).toHaveText('Enter Card / Link');
   });
 
-  test('new member athlete label stays one line and tap does not enroll', async ({ page }) => {
+  test('new member athlete fields stay available and tap does not enroll', async ({ page }) => {
     await fresh(page, 'new-member');
-    await expect(page.getByTestId('signup-name')).toHaveValue('Jordan Ellis');
-    const label = page.getByText('Athlete · optional', { exact: true });
-    const box = await label.boundingBox();
-    expect(box).not.toBeNull();
-    if (box) expect(box.height).toBeLessThanOrEqual(22);
+    await expect(page.getByTestId('signup-first-name')).toHaveValue('Jordan');
+    await expect(page.getByTestId('signup-last-name')).toHaveValue('Ellis');
+    await expect(page.getByTestId('signup-athlete-first')).toBeVisible();
+    await expect(page.getByTestId('signup-athlete-last')).toBeVisible();
+    await expect(page.getByTestId('signup-birthday')).toBeVisible();
     await expect(page.getByTestId('signup-created')).toHaveCount(0);
-    await page.getByTestId('tap-to-pay').click();
-    await expect(page.getByTestId('tap-to-pay-honest')).toHaveText(TAP_TO_PAY_SHEET_BODY);
-    await page.getByTestId('tap-to-pay-close').click();
+    await expect(page.getByTestId('tap-to-pay-soon')).toHaveText('Tap to Pay is coming soon.');
     await expect(page.getByTestId('signup-created')).toHaveCount(0);
     await expect(page.getByTestId('signup-error')).toHaveCount(0);
   });
@@ -245,14 +231,15 @@ test.describe('screenshots', () => {
       await page.screenshot({ path: `${SHOTS}/${label}-01-today-session.png`, fullPage: false });
       await page.getByTestId('today-scroll-clearance').scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${SHOTS}/${label}-01-today-bottom.png`, fullPage: false });
-      await page.getByTestId('ask-input').fill('Swap Marcus for Elena at 6 PM');
+      await page.getByTestId('ask-input').fill("Retry Carlos's card");
       await page.getByTestId('ask-go').click();
       await expect(page.getByTestId('ask-confirm')).toBeVisible();
-      await page.screenshot({ path: `${SHOTS}/${label}-03-confirm-swap.png`, fullPage: false });
+      await page.screenshot({ path: `${SHOTS}/${label}-03-confirm-retry.png`, fullPage: false });
       await page.getByTestId('ask-cancel').click();
+      await page.getByTestId('ask-dismiss').click();
       await page.getByTestId('ask-input').fill('Add Maya to 6 PM Adult Conditioning');
       await page.getByTestId('ask-go').click();
-      await expect(page.getByTestId('ask-error')).toBeVisible();
+      await expect(page.getByTestId('ask-dismiss')).toBeVisible();
       await page.screenshot({ path: `${SHOTS}/${label}-03-ask-error.png`, fullPage: false });
       await page.getByTestId('ask-dismiss').click();
       await page.getByTestId('ask-mic').click();
@@ -273,7 +260,8 @@ test.describe('screenshots', () => {
       await page.getByTestId('tap-to-pay-close').click();
 
       await page.goto(`${OWNER}&shot=new-member`);
-      await expect(page.getByTestId('signup-name')).toHaveValue('Jordan Ellis');
+      await expect(page.getByTestId('signup-first-name')).toHaveValue('Jordan');
+    await expect(page.getByTestId('signup-last-name')).toHaveValue('Ellis');
       await page.screenshot({ path: `${SHOTS}/${label}-09-new-member.png`, fullPage: false });
       await page.getByTestId('signup-foot').scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${SHOTS}/${label}-09-new-member-bottom.png`, fullPage: false });

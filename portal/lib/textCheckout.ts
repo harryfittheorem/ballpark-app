@@ -7,7 +7,7 @@
  * The email is reported as sent only when the mailer accepts it.
  */
 
-import { buildEmailSender, sendResendEmail } from '@/lib/email';
+import { buildEmailSender, renderEmailLayout, sendResendEmail, type EmailTheme } from '@/lib/email';
 
 export const TEXT_CHECKOUT_SENT =
   'Checkout and waiver link texted. They sign and pay on that page. The waiver is not signed yet and the membership is not active.';
@@ -126,6 +126,7 @@ export async function startTextCheckout(input: {
   store: CheckoutStore;
   text: CheckoutText;
   mailer?: CheckoutMailer;
+  branding?: { theme?: EmailTheme | null; businessName?: string | null; logoUrl?: string | null };
 }): Promise<
   | { ok: true; sent: true; channel: 'sms' | 'email'; record: CheckoutRecord; message: string }
   | { ok: false; status: number; sent: false; message: string }
@@ -135,7 +136,12 @@ export async function startTextCheckout(input: {
   const textPhone = isTestRecipient(phone);
   const textEmail = isTestRecipient(email);
   if (!textPhone && !textEmail) {
-    return { ok: false, status: 422, sent: false, message: TEXT_CHECKOUT_NOT_DELIVERED };
+    return {
+      ok: false,
+      status: 422,
+      sent: false,
+      message: 'Test mode only sends payment + waiver links to a 555 phone number or an @example.com / @ballpark.test email. Nothing was enrolled.',
+    };
   }
   if ((!email && !phone) || !input.body.planId || !input.body.waiverId || !input.body.parentFirst || !input.body.kidFirst) {
     return { ok: false, status: 422, sent: false, message: 'Name, a test phone or email, plan, and waiver are required. Nothing was enrolled.' };
@@ -162,11 +168,23 @@ export async function startTextCheckout(input: {
     await input.store.remove(record.token).catch(() => undefined);
     return { ok: false, status: 502, sent: false, message: TEXT_CHECKOUT_NOT_DELIVERED };
   }
+  const checkoutHtml = renderEmailLayout({
+    theme: input.branding?.theme,
+    businessName: input.branding?.businessName?.trim() || 'Clubhouse',
+    logoUrl: input.branding?.logoUrl,
+    eyebrow: 'Enrollment Checkout',
+    heading: 'Finish checkout and sign your waiver',
+    paragraphs: [
+      `Complete your enrollment for ${record.planName} by reviewing and signing the waiver, then submitting payment.`,
+      'The waiver is not signed yet and the membership is not active.',
+    ],
+    cta: { label: 'Finish Checkout & Sign Waiver', url: record.link },
+  });
   const mailed = await (input.mailer ?? resendCheckoutMail)({
     to: email,
     subject: 'Finish checkout and sign the waiver',
     text: body,
-    html: `<p>Finish checkout and sign the waiver.</p><p><a href="${escapeHtml(record.link)}">${escapeHtml(record.link)}</a></p><p>The waiver is not signed yet and the membership is not active.</p>`,
+    html: checkoutHtml,
   });
   if (!mailed.ok) {
     await input.store.remove(record.token).catch(() => undefined);

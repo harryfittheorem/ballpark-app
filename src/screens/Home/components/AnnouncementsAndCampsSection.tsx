@@ -1,6 +1,8 @@
 import { Calendar, CheckCircle2, ChevronRight, Megaphone, Pin, Sparkles, Users } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { gymWallDate } from '@/utils/gymTime';
+import { useGymZones } from '@/hooks/useGymZones';
 import type {
   AnnouncementCategory,
   FamilyAnnouncement,
@@ -33,10 +35,10 @@ function formatRelativeDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-function formatCampDateRange(camp: FamilyUpcomingCamp): string {
+function formatCampDateRange(camp: FamilyUpcomingCamp, timeZone: string): string {
   if (!camp.days.length) return 'Dates TBA';
-  const first = new Date(camp.days[0].starts_at);
-  const last = new Date(camp.days[camp.days.length - 1].starts_at);
+  const first = gymWallDate(camp.days[0].starts_at, timeZone);
+  const last = gymWallDate(camp.days[camp.days.length - 1].starts_at, timeZone);
   const firstStr = first.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   if (camp.days.length === 1 || first.toDateString() === last.toDateString()) {
     return firstStr;
@@ -50,6 +52,7 @@ export default function AnnouncementsAndCampsSection({
   camps,
   onSelectCamp,
 }: Props) {
+  const zoneOf = useGymZones();
   const campsById = new Map(camps.map((c) => [c.id, c]));
   const hasContent = announcements.length > 0 || camps.length > 0;
 
@@ -104,7 +107,7 @@ export default function AnnouncementsAndCampsSection({
                   <View style={styles.metaChip}>
                     <Calendar size={12} color={colors.gold} />
                     <Text style={styles.metaChipText}>
-                      {formatCampDateRange(camp)} · {camp.days.length}{' '}
+                      {formatCampDateRange(camp, zoneOf(camp.location_id))} · {camp.days.length}{' '}
                       {camp.days.length === 1 ? 'day' : 'days'}
                     </Text>
                   </View>

@@ -1,5 +1,6 @@
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
+import { SkeletonList } from '@/components/ui/Skeleton';
 import { colors, fontFamilies, fontSizes, spacing } from '@/theme';
 
 import { useCoaches } from '../hooks/useCoaches';
@@ -41,9 +42,7 @@ export default function CoachSection({
 
     if (coaches.isPending) {
       return (
-        <View style={styles.state}>
-          <ActivityIndicator color={colors.gold} />
-        </View>
+        <SkeletonList rows={2} />
       );
     }
 

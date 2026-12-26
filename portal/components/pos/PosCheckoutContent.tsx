@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import type { Stripe, Appearance } from '@stripe/stripe-js';
 import {
@@ -29,7 +29,9 @@ import {
   formatUsd,
   type ProductCategory,
 } from '@/lib/pos/calculations';
-import { PosStripeCardForm } from '@/components/pos/PosStripeCardForm';
+import type { SaleSummary } from '@/lib/pos/sale';
+import dynamic from 'next/dynamic';
+const PosStripeCardForm = dynamic(()=>import('@/components/pos/PosStripeCardForm').then(m=>m.PosStripeCardForm), {ssr:false,loading:()=> <p role="status">Loading…</p>});
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -46,6 +48,8 @@ type PosProduct = {
   is_purchasable: boolean;
   inventory_count: number | null;
   is_active: boolean;
+  pack_session_type_id: string | null;
+  pack_sessions: number | null;
 };
 
 type PosLocation = {
@@ -67,6 +71,7 @@ type PosFamily = {
   cardBrand: string | null;
   cardLast4: string | null;
   kidNames: string[];
+  kids: Array<{ id: string; name: string }>;
 };
 
 type PosOrderHistoryRow = {
@@ -74,7 +79,7 @@ type PosOrderHistoryRow = {
   customer_type: 'family' | 'walk_in';
   customer_name: string | null;
   customer_email: string | null;
-  payment_mode: 'saved_card' | 'new_card';
+  payment_mode: 'saved_card' | 'new_card' | 'cash' | 'link' | 'split';
   subtotal_cents: number;
   discount_cents: number;
   tax_cents: number;
@@ -87,6 +92,9 @@ type PosOrderHistoryRow = {
   receipt_sent_at: string | null;
   paid_at: string | null;
   created_at: string;
+  receipt_error: string | null;
+  fulfillment_error: string | null;
+  pos_order_payments?: Array<{ method: string; amount_cents: number; status: string; checkout_url: string | null }>;
   pos_order_items?: Array<{
     id: string;
     name: string;
@@ -108,6 +116,8 @@ type CartItem = {
   unitPriceCents: number;
   quantity: number;
   maxStock: number | null;
+  /** A session pack: needs a family and athlete, and adds session credits. */
+  isPack?: boolean;
 };
 
 type AppliedPromo = {
@@ -130,6 +140,7 @@ type CompletedReceipt = {
   cardLast4: string | null;
   receiptSent: boolean;
   receiptEmail: string | null;
+  problems: string[];
 };
 
 type ProductFormState = {
@@ -143,6 +154,8 @@ type ProductFormState = {
   isRedeemable: boolean;
   inventory: string;
   isActive: boolean;
+  packSessionTypeId: string;
+  packSessions: string;
 };
 
 const EMPTY_PRODUCT_FORM: ProductFormState = {
@@ -156,6 +169,8 @@ const EMPTY_PRODUCT_FORM: ProductFormState = {
   isRedeemable: false,
   inventory: '',
   isActive: true,
+  packSessionTypeId: '',
+  packSessions: '',
 };
 
 const inputStyle: React.CSSProperties = {
@@ -198,6 +213,24 @@ function newIdempotencyKey(): string {
     return `pos-${crypto.randomUUID()}`;
   }
   return `pos-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+const isPackProduct = (p: PosProduct) => p.category === 'sessions' || p.pack_sessions != null;
+const packReady = (p: PosProduct) => Boolean(p.pack_sessions && p.pack_session_type_id);
+
+function paymentLabel(order: PosOrderHistoryRow): string {
+  const card = order.card_last4
+    ? `${(order.card_brand ?? 'CARD').toUpperCase()} ···· ${order.card_last4}`
+    : order.payment_mode === 'saved_card' ? 'Saved Card' : 'Card';
+  if (order.payment_mode === 'cash') return 'Cash';
+  if (order.payment_mode === 'link') return order.card_last4 ? card : 'Card link';
+  if (order.payment_mode === 'split') {
+    return (order.pos_order_payments ?? [])
+      .filter((part) => part.status !== 'cancelled')
+      .map((part) => `${part.method === 'cash' ? 'Cash' : part.method === 'link' ? 'Link' : 'Card'} ${formatUsd(part.amount_cents)}`)
+      .join(' + ') || 'Split';
+  }
+  return card;
 }
 
 // ── Main Component ────────────────────────────────────────────────────────────
@@ -246,7 +279,11 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
   const [receiptEmail, setReceiptEmail] = useState('');
 
   // Checkout state
-  const [idempotencyKey, setIdempotencyKey] = useState<string>(() => newIdempotencyKey());
+  // One key per sale content, so a retry after any failure is the same sale.
+  const saleRef = useRef<{ key: string; content: string } | null>(null);
+  const [kidId, setKidId] = useState('');
+  const [sessionTypes, setSessionTypes] = useState<Array<{ id: string; name: string }>>([]);
+  const [recovering, setRecovering] = useState<string | null>(null);
   const [charging, setCharging] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [pendingIntent, setPendingIntent] = useState<{
@@ -280,6 +317,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
         families?: PosFamily[];
         recentOrders?: PosOrderHistoryRow[];
         stripePublishableKey?: string | null;
+        sessionTypes?: Array<{ id: string; name: string }>;
         error?: string;
       };
       if (!res.ok) {
@@ -291,6 +329,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
       setFamilies(data.families ?? []);
       setRecentOrders(data.recentOrders ?? []);
       setStripePublishableKey(data.stripePublishableKey ?? null);
+      setSessionTypes(data.sessionTypes ?? []);
 
       const locs = data.locations ?? [];
       setLocationId((prev) => {
@@ -321,6 +360,11 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
     () => families.find((f) => f.id === selectedFamilyId) ?? null,
     [families, selectedFamilyId],
   );
+
+  const needsAthlete = cart.some((item) => item.isPack);
+  const athleteId = selectedFamily?.kids.some((kid) => kid.id === kidId)
+    ? kidId
+    : selectedFamily?.kids.length === 1 ? selectedFamily.kids[0]!.id : '';
 
   // Sync receipt email & payment mode when family changes
   useEffect(() => {
@@ -377,11 +421,14 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
     setPendingIntent(null);
     setStripePromise(null);
     setCheckoutError(null);
-    setIdempotencyKey(newIdempotencyKey());
   }, []);
 
   const addCatalogToCart = (p: PosProduct) => {
     if (!p.dollar_price_cents) return;
+    if (isPackProduct(p) && !packReady(p)) {
+      setCheckoutError(`"${p.name}" cannot be sold yet. Edit it in the catalog and set its session type and number of sessions, or change it to Drop-In if it adds no credits.`);
+      return;
+    }
     if (p.inventory_count !== null && p.inventory_count <= 0) return;
     invalidatePendingCheckout();
     setCart((prev) => {
@@ -405,6 +452,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
           unitPriceCents: p.dollar_price_cents!,
           quantity: 1,
           maxStock: p.inventory_count,
+          isPack: isPackProduct(p),
         },
       ];
     });
@@ -466,7 +514,12 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
     setStripePromise(null);
     setCheckoutError(null);
     setCompletedReceipt(null);
-    setIdempotencyKey(newIdempotencyKey());
+    setSelectedFamilyId('');
+    setKidId('');
+    setFamilySearch('');
+    setWalkInName('');
+    setReceiptEmail('');
+    saleRef.current = null;
   };
 
   // ── Promo code validation ─────────────────────────────────────────────────
@@ -522,9 +575,42 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
       setCheckoutError('Select a family or switch to Walk-in Customer.');
       return;
     }
+    if (needsAthlete && customerType !== 'family') {
+      setCheckoutError('Session packs need a family and athlete. Choose Existing Family.');
+      return;
+    }
+    if (needsAthlete && !athleteId) {
+      setCheckoutError(selectedFamily?.kids.length ? 'Choose which athlete the sessions are for.' : 'This family has no athlete on file. Add one before selling a session pack.');
+      return;
+    }
 
     setCharging(true);
     try {
+      const content = JSON.stringify([
+        locationId, customerType, customerType === 'family' ? selectedFamilyId : walkInName.trim(),
+        needsAthlete ? athleteId : '', appliedPromo?.code ?? '',
+        cart.map((item) => [item.productId ?? item.name, item.unitPriceCents, item.quantity]),
+      ]);
+      if (saleRef.current && saleRef.current.content !== content) {
+        // Void the earlier attempt first, so it can never be collected as well.
+        const res = await fetch('/api/owner/pos/sale', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'abandon', sale_key: saleRef.current.key }),
+        });
+        const json = (await res.json()) as { sale?: SaleSummary; error?: string };
+        if (!res.ok) {
+          setCheckoutError(json.error ?? 'Could not check the earlier payment attempt. Nothing new was charged.');
+          return;
+        }
+        saleRef.current = null;
+        if (json.sale && json.sale.collected_cents > 0) {
+          setCheckoutError(`The earlier attempt collected ${formatUsd(json.sale.collected_cents)}. Check Recent POS Sales before charging again.`);
+          loadContext();
+          return;
+        }
+      }
+      saleRef.current ??= { key: newIdempotencyKey(), content };
       const payload = {
         location_id: locationId,
         customer_type: customerType,
@@ -538,7 +624,10 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
         receipt_email: sendReceipt && receiptEmail.trim() ? receiptEmail.trim() : null,
         payment_mode: customerType === 'family' ? paymentMode : 'new_card',
         promo_code: appliedPromo?.code ?? null,
-        idempotency_key: idempotencyKey,
+        idempotency_key: saleRef.current.key,
+        kid_id: needsAthlete ? athleteId : null,
+        send_receipt: sendReceipt,
+        expected_total_cents: totals.totalCents,
         items: cart.map((item) =>
           item.itemType === 'catalog'
             ? { item_type: 'catalog' as const, product_id: item.productId!, quantity: item.quantity }
@@ -572,11 +661,15 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
         tax_cents?: number;
         total_cents?: number;
         error?: string;
+        code?: string;
+        sale?: SaleSummary;
       };
 
       if (!res.ok || !json.ok) {
         setCheckoutError(json.error ?? 'Could not initiate payment');
-        setIdempotencyKey(newIdempotencyKey());
+        // Prices or the catalog moved on: reload them before the next try.
+        if (json.code === 'sale_changed' || res.status === 404 || res.status === 422) loadContext();
+        if (json.code === 'sale_changed') saleRef.current = null;
         return;
       }
 
@@ -600,28 +693,32 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
           cardBrand: json.card_brand ?? selectedFamily?.cardBrand ?? null,
           cardLast4: json.card_last4 ?? selectedFamily?.cardLast4 ?? null,
           receiptSent: Boolean(json.receipt_sent),
-          receiptEmail: sendReceipt && receiptEmail.trim() ? receiptEmail.trim() : null,
+          receiptEmail: json.sale?.receipt_email ?? null,
+          problems: json.sale?.problems ?? [],
         });
         flash('Sale completed and recorded in Billing & Revenue Reports');
         loadContext();
         return;
       }
 
-      if (json.client_secret && json.connected_account_id && json.order_id) {
+      if (json.client_secret && json.order_id) {
         if (!stripePublishableKey) {
           setCheckoutError('Stripe publishable key is not configured for card entry.');
           return;
         }
-        const connectedAcct = json.connected_account_id;
+        const connectedAcct = json.connected_account_id ?? null;
         setStripePromise(
           import('@stripe/stripe-js').then((m) =>
-            m.loadStripe(stripePublishableKey, { stripeAccount: connectedAcct }),
+            m.loadStripe(
+              stripePublishableKey,
+              connectedAcct ? { stripeAccount: connectedAcct } : undefined,
+            ),
           ),
         );
         setPendingIntent({
           orderId: json.order_id,
           clientSecret: json.client_secret,
-          connectedAccountId: connectedAcct,
+          connectedAccountId: connectedAcct ?? '',
           totalCents: json.total_cents ?? totals.totalCents,
         });
       } else {
@@ -656,6 +753,8 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
       isRedeemable: p.is_redeemable,
       inventory: p.inventory_count != null ? String(p.inventory_count) : '',
       isActive: p.is_active,
+      packSessionTypeId: p.pack_session_type_id ?? '',
+      packSessions: p.pack_sessions != null ? String(p.pack_sessions) : '',
     });
     setProductFormError(null);
     setEditingProduct(p);
@@ -705,6 +804,8 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
         is_redeemable: productForm.isRedeemable,
         inventory_count: inventoryCount,
         is_active: productForm.isActive,
+        pack_session_type_id: productForm.category === 'sessions' ? productForm.packSessionTypeId || null : null,
+        pack_sessions: productForm.category === 'sessions' && productForm.packSessions ? parseInt(productForm.packSessions, 10) : null,
       };
 
       const isNew = editingProduct === 'new';
@@ -747,6 +848,33 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
       }
     } catch {
       // ignore
+    }
+  };
+
+  /** Re-check a payment, or redo stock, credits and receipt. Never charges. */
+  const recoverSale = async (orderId: string) => {
+    setRecovering(orderId);
+    try {
+      const res = await fetch('/api/owner/pos/sale', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'retry', order_id: orderId }),
+      });
+      const json = (await res.json()) as { sale?: SaleSummary; error?: string };
+      if (!res.ok || !json.sale) {
+        flash(json.error ?? 'Could not retry. Nothing was charged.');
+        return;
+      }
+      const sale = json.sale;
+      setCompletedReceipt((current) => (current?.orderId === orderId
+        ? { ...current, problems: sale.problems, receiptSent: sale.receipt === 'sent' }
+        : current));
+      flash(sale.problems[0] ?? (sale.status === 'paid' ? 'Sale is complete.' : 'Not paid yet.'));
+      loadContext();
+    } catch {
+      flash('Network error. Nothing was charged.');
+    } finally {
+      setRecovering(null);
     }
   };
 
@@ -1071,6 +1199,11 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                               SKU: {p.sku}
                             </div>
                           )}
+                          {isPackProduct(p) && (
+                            <div style={{ fontSize: 12, color: packReady(p) ? brand.textMuted : brand.danger }}>
+                              {packReady(p) ? `Adds ${p.pack_sessions} session credits` : 'Needs session setup in the catalog'}
+                            </div>
+                          )}
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 'auto', paddingTop: 4 }}>
                             <span style={{ fontSize: 16, fontWeight: 800, fontFamily: fonts.mono, color: brand.gold }}>
                               {formatUsd(p.dollar_price_cents ?? 0)}
@@ -1137,7 +1270,17 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                       <div style={{ fontSize: 12, color: completedReceipt.receiptSent ? brand.success : brand.textMuted, marginTop: 4 }}>
                         {completedReceipt.receiptSent
                           ? `Receipt emailed to ${completedReceipt.receiptEmail}`
-                          : `Receipt email queued/skipped (${completedReceipt.receiptEmail})`}
+                          : `Receipt not sent yet (${completedReceipt.receiptEmail})`}
+                      </div>
+                    )}
+                    {completedReceipt.problems.length > 0 && (
+                      <div role="alert" style={{ fontSize: 12, color: brand.danger, marginTop: 8, fontWeight: 600 }}>
+                        {completedReceipt.problems.map((problem) => <div key={problem}>{problem}</div>)}
+                        <div style={{ marginTop: 6 }}>
+                          <OButton variant="secondary" size="sm" loading={recovering === completedReceipt.orderId} onClick={() => recoverSale(completedReceipt.orderId)}>
+                            Retry without charging
+                          </OButton>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1445,9 +1588,28 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                               </label>
                             </div>
                           )}
+
+                          {needsAthlete && selectedFamily && (
+                            <div>
+                              <label style={labelStyle} htmlFor="pos-athlete">Athlete for the sessions</label>
+                              {selectedFamily.kids.length === 0 ? (
+                                <div style={{ fontSize: 12, color: brand.danger }}>This family has no athlete on file.</div>
+                              ) : (
+                                <select id="pos-athlete" style={inputStyle} value={athleteId} onChange={(e) => { setKidId(e.target.value); invalidatePendingCheckout(); }}>
+                                  <option value="">— Choose an athlete —</option>
+                                  {selectedFamily.kids.map((kid) => <option key={kid.id} value={kid.id}>{kid.name}</option>)}
+                                </select>
+                              )}
+                            </div>
+                          )}
                         </div>
                       ) : (
                         <div>
+                          {needsAthlete && (
+                            <div role="alert" style={{ fontSize: 12, color: brand.danger, marginBottom: 8 }}>
+                              Session packs need a family and athlete. Choose Existing Family.
+                            </div>
+                          )}
                           <label style={labelStyle}>Customer Name (optional)</label>
                           <input
                             style={inputStyle}
@@ -1508,7 +1670,6 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                       totalCents={pendingIntent.totalCents}
                       onCancel={() => {
                         setPendingIntent(null);
-                        setIdempotencyKey(newIdempotencyKey());
                       }}
                       onCompleted={(res) => {
                         setPendingIntent(null);
@@ -1531,7 +1692,8 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                           cardBrand: res.cardBrand,
                           cardLast4: res.cardLast4,
                           receiptSent: res.receiptSent,
-                          receiptEmail: sendReceipt && receiptEmail.trim() ? receiptEmail.trim() : null,
+                          receiptEmail: res.sale?.receipt_email ?? null,
+                          problems: res.sale?.problems ?? [],
                         });
                         flash('Sale completed and recorded in Billing & Revenue Reports');
                         loadContext();
@@ -1656,7 +1818,7 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
               <table className="gx-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr style={{ background: brand.surfaceAlt, borderBottom: `1px solid ${brand.border}` }}>
-                    {['Date', 'Customer', 'Items', 'Card', 'Total', 'Status'].map((h, i) => (
+                    {['Date', 'Customer', 'Items', 'Payment', 'Total', 'Status'].map((h, i) => (
                       <th
                         key={h}
                         style={{
@@ -1711,19 +1873,35 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                           )}
                         </td>
                         <td style={{ padding: '11px 14px', fontSize: 12, fontFamily: fonts.mono, color: brand.textMuted }}>
-                          {order.card_last4
-                            ? `${(order.card_brand ?? 'CARD').toUpperCase()} ···· ${order.card_last4}`
-                            : order.payment_mode === 'saved_card'
-                              ? 'Saved Card'
-                              : 'Card'}
+                          {paymentLabel(order)}
                         </td>
                         <td style={{ padding: '11px 14px', textAlign: 'right', fontSize: 13, fontFamily: fonts.mono, fontWeight: 700, color: brand.gold }}>
                           {formatUsd(order.total_cents)}
                         </td>
                         <td style={{ padding: '11px 14px' }}>
                           <Chip color={order.status === 'paid' ? 'success' : order.status === 'failed' ? 'danger' : 'warning'}>
-                            {order.status.toUpperCase()}
+                            {order.status === 'pending' && order.pos_order_payments?.some((part) => part.status === 'paid')
+                              ? 'PART PAID'
+                              : order.status.toUpperCase()}
                           </Chip>
+                          {[order.fulfillment_error, order.receipt_error && `Receipt not sent: ${order.receipt_error}`].filter(Boolean).map((problem) => (
+                            <div key={problem as string} style={{ fontSize: 12, color: brand.danger, marginTop: 4, maxWidth: 260 }}>{problem}</div>
+                          ))}
+                          <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                            {(order.fulfillment_error || order.receipt_error || (order.status === 'pending' && order.pos_order_payments?.length)) ? (
+                              <OButton variant="secondary" size="sm" loading={recovering === order.id} onClick={() => recoverSale(order.id)}>
+                                {order.status === 'pending' ? 'Check payment' : 'Retry'}
+                              </OButton>
+                            ) : null}
+                            {order.pos_order_payments?.find((part) => part.status === 'pending' && part.checkout_url) && (
+                              <OButton variant="ghost" size="sm" onClick={() => {
+                                const url = order.pos_order_payments!.find((part) => part.status === 'pending' && part.checkout_url)!.checkout_url!;
+                                navigator.clipboard.writeText(url).then(() => flash('Payment link copied'), () => flash(url));
+                              }}>
+                                Copy link
+                              </OButton>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -1795,6 +1973,25 @@ export function PosCheckoutContent({ role }: { role: 'owner' | 'admin' }) {
                   />
                 </div>
               </div>
+
+              {productForm.category === 'sessions' && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div>
+                    <label style={labelStyle} htmlFor="pack-type">Session type</label>
+                    <select id="pack-type" style={inputStyle} value={productForm.packSessionTypeId} onChange={(e) => setProductForm((f) => ({ ...f, packSessionTypeId: e.target.value }))}>
+                      <option value="">— Not set —</option>
+                      {sessionTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label style={labelStyle} htmlFor="pack-sessions">Sessions in pack</label>
+                    <input id="pack-sessions" type="number" min="1" max="52" step="1" style={inputStyle} value={productForm.packSessions} onChange={(e) => setProductForm((f) => ({ ...f, packSessions: e.target.value }))} />
+                  </div>
+                  <div style={{ gridColumn: '1 / -1', fontSize: 12, color: brand.textMuted }}>
+                    A paid pack adds these session credits to the chosen athlete. A pack without both settings cannot be sold. For a single visit fee with no credits, use Drop-In.
+                  </div>
+                </div>
+              )}
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, padding: 12, borderRadius: 8, background: brand.surfaceAlt, border: `1px solid ${brand.border}` }}>
                 <div>

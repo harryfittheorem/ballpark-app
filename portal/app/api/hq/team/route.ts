@@ -1,3 +1,4 @@
+import {forgetActorSessions} from '@/lib/agent/delegatedSession';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -46,6 +47,7 @@ export async function PATCH(req: Request) {
       const err = await res.json().catch(() => ({})) as { msg?: string };
       return NextResponse.json({ error: err.msg ?? 'Failed to ban user' }, { status: 502 });
     }
+    await forgetActorSessions(userId);
     return NextResponse.json({ success: true });
   }
 
@@ -59,6 +61,7 @@ export async function PATCH(req: Request) {
       const err = await res.json().catch(() => ({})) as { msg?: string };
       return NextResponse.json({ error: err.msg ?? 'Failed to unban user' }, { status: 502 });
     }
+    await forgetActorSessions(userId);
     return NextResponse.json({ success: true });
   }
 
@@ -76,11 +79,24 @@ export async function PATCH(req: Request) {
 
     const service = createServiceClient();
 
+    // The business is taken only from server-held records, never from user_metadata.
+    let tenantSlug: string | undefined;
+    if (fromRole === 'coach') {
+      const { data: coach } = await service.from('coaches').select('tenant_id').eq('user_id', userId).maybeSingle();
+      if (coach?.tenant_id) {
+        const { data: tenant } = await service.from('tenants').select('slug').eq('id', coach.tenant_id).maybeSingle();
+        tenantSlug = tenant?.slug ?? undefined;
+      }
+    }
+
     // Update auth metadata first.
     const res = await fetch(`${supabaseUrl}/auth/v1/admin/users/${userId}`, {
       method: 'PUT',
       headers: adminHeaders,
-      body: JSON.stringify({ user_metadata: { app_role: role } }),
+      body: JSON.stringify({
+        user_metadata: { app_role: role },
+        app_metadata: { app_role: role, ...(tenantSlug ? { tenant_slug: tenantSlug } : {}) },
+      }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({})) as { msg?: string };
@@ -101,6 +117,7 @@ export async function PATCH(req: Request) {
       }
     }
 
+    await forgetActorSessions(userId);
     return NextResponse.json({ success: true });
   }
 

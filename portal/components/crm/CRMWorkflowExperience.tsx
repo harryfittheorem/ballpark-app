@@ -1,7 +1,8 @@
 "use client";
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Bell, Briefcase, Check, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Clock, FileText, Film, GitBranch, GripVertical, LogOut, Mail, MessageSquare, Paperclip, Plus, PlusCircle, Search, Tag, Trash2, Upload, User, Workflow, X, XCircle } from "lucide-react";
+import { ArrowLeft, Bell, Briefcase, Check, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Clock, FileText, Film, GitBranch, LogOut, Mail, MessageSquare, Paperclip, Plus, PlusCircle, Search, Tag, Trash2, Upload, User, Workflow, X, XCircle } from "lucide-react";
 import CRMWorkflowListView from "./CRMWorkflowListView";
 import type { CRMState } from "@/lib/crm/types";
 import type { CalendarAppointment, CalendarSnapshot, LeadCalendar } from "@/lib/crm/calendar-types";
@@ -146,6 +147,7 @@ import CRMCustomMerge from "./CRMCustomMerge";
 import WorkflowEmailEditor from "./WorkflowEmailEditor";
 import WorkflowEnrollmentHistoryTab from "./WorkflowEnrollmentHistoryTab";
 import WorkflowExecutionLogsTab from "./WorkflowExecutionLogsTab";
+import WorkflowSmsLivePreview from "./WorkflowSmsLivePreview";
 import {
   buildContactDirectory,
   buildEnrollmentHistoryRows,
@@ -608,6 +610,38 @@ export default function CRMWorkflowExperience(p: Props) {
   const [testSmsResult, setTestSmsResult] = useState<{ ok: boolean; message: string } | null>(null);
   const smsFileInputRef = useRef<HTMLInputElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const canvasStageRef = useRef<HTMLDivElement | null>(null);
+  const [canvasZoom, setCanvasZoom] = useState(1);
+  const clampZoom = (value: number) => Math.min(1.5, Math.max(0.4, Math.round(value * 100) / 100));
+  const zoomIn = () => setCanvasZoom(z => clampZoom(z + 0.1));
+  const zoomOut = () => setCanvasZoom(z => clampZoom(z - 0.1));
+  const resetZoom = () => setCanvasZoom(1);
+  const fitCanvasToWidth = () => {
+    const container = canvasRef.current;
+    const stage = canvasStageRef.current;
+    if (!container || !stage) return;
+    const naturalWidth = stage.scrollWidth;
+    const availableWidth = Math.max(320, container.clientWidth - 40);
+    if (!naturalWidth) return;
+    const ratio = availableWidth / naturalWidth;
+    setCanvasZoom(ratio >= 1 ? 1 : clampZoom(Math.floor(ratio * 20) / 20));
+    container.scrollTo({ left: 0, behavior: "smooth" });
+  };
+  useEffect(() => {
+    const container = canvasRef.current;
+    if (!container || tab !== "Builder") return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        setCanvasZoom(z => clampZoom(z + (event.deltaY < 0 ? 0.1 : -0.1)));
+      } else if (event.shiftKey && Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+        event.preventDefault();
+        container.scrollLeft += event.deltaY;
+      }
+    };
+    container.addEventListener("wheel", onWheel, { passive: false });
+    return () => container.removeEventListener("wheel", onWheel);
+  }, [tab]);
   const smsWordingRef = useRef<HTMLTextAreaElement | null>(null);
   const editorSectionRef = useRef<HTMLElement | null>(null);
   const [editorViewportHeight, setEditorViewportHeight] = useState<number | null>(null);
@@ -629,11 +663,16 @@ export default function CRMWorkflowExperience(p: Props) {
         const containerRect = container.getBoundingClientRect();
         const targetRect = target.getBoundingClientRect();
         const targetTopInScroll = targetRect.top - containerRect.top + container.scrollTop;
+        const targetLeftInScroll = targetRect.left - containerRect.left + container.scrollLeft;
         const desiredTop = Math.max(
           0,
           targetTopInScroll - Math.max(36, (container.clientHeight - targetRect.height) / 2),
         );
-        container.scrollTo({ top: desiredTop, behavior: "smooth" });
+        const desiredLeft = Math.max(
+          0,
+          targetLeftInScroll - Math.max(36, (container.clientWidth - targetRect.width) / 2),
+        );
+        container.scrollTo({ top: desiredTop, left: desiredLeft, behavior: "smooth" });
       }
       setPendingScrollNodeId(null);
     });
@@ -683,7 +722,7 @@ export default function CRMWorkflowExperience(p: Props) {
     facebook_filters: FacebookLeadFormFilterRow[];
     form_filters: FormSubmittedFilterRow[];
     replied_to_workflow_id: string;
-    contains_phrases: string;
+    contains_phrases: string[];
     positive_keywords: string;
     negative_keywords: string;
     reply_intent: "any" | "positive" | "negative";
@@ -693,6 +732,7 @@ export default function CRMWorkflowExperience(p: Props) {
   const conditionBaseline = useRef<WorkflowStep | null>(null);
   const [stageFilterFieldErrors, setStageFilterFieldErrors] = useState<Record<string, string>>({});
   const [apptFilterFieldErrors, setApptFilterFieldErrors] = useState<Record<string, string>>({});
+  const [triggerPendingPhrase, setTriggerPendingPhrase] = useState("");
   const [triggerPendingTag, setTriggerPendingTag] = useState("");
   const [stepPendingTag, setStepPendingTag] = useState("");
   const [saveNotice, setSaveNotice] = useState("");
@@ -931,12 +971,12 @@ export default function CRMWorkflowExperience(p: Props) {
     if (!p.busy) {
       void onRefreshRef.current?.();
     }
-    const timer = window.setInterval(() => {
+    const timer = visiblePoll(() => {
       if (document.visibilityState !== "visible") return;
       if (p.busy) return;
       void onRefreshRef.current?.();
     }, 10000);
-    return () => window.clearInterval(timer);
+    return () => timer();
   }, [tab, p.busy]);
   const savedTimeWindow = (workflow?.time_window ?? (record?.data.time_window as WorkflowTimeWindow | null | undefined)) ?? null;
   const timeWindow = parseTimeWindow(p.value("time_window", ""), savedTimeWindow);
@@ -1078,30 +1118,6 @@ export default function CRMWorkflowExperience(p: Props) {
       });
       return { ...prev, text: next };
     });
-  }
-
-  function beginStepDrag(stepId: string, event: React.PointerEvent<HTMLButtonElement>) {
-    event.preventDefault();
-    event.stopPropagation();
-    const step = p.steps.find(item => item.id === stepId);
-    const originX = step?.canvas_x ?? 0;
-    const originY = step?.canvas_y ?? 0;
-    const startX = event.clientX;
-    const startY = event.clientY;
-    const handle = event.currentTarget;
-    const move = (ev: PointerEvent) => {
-      const next = withCanvasPoint(step || { id: stepId, type: "wait" }, originX + ev.clientX - startX, originY + ev.clientY - startY);
-      p.onSteps(p.steps.map(item => item.id === stepId ? { ...item, canvas_x: next.canvas_x, canvas_y: next.canvas_y } : item));
-    };
-    const end = () => {
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", end);
-      handle.removeEventListener("pointercancel", end);
-    };
-    handle.setPointerCapture(event.pointerId);
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", end);
-    handle.addEventListener("pointercancel", end);
   }
 
   function setDraftWaitValue(step: WorkflowStep, displayVal: number, unit: "minutes" | "hours" | "days") {
@@ -1286,13 +1302,24 @@ export default function CRMWorkflowExperience(p: Props) {
           phone: testSmsPhone,
           text: messageText,
           attachments: draftStep.attachments || [],
+          ...(workflow?.id ? { workflow_id: workflow.id } : {}),
+          step_id: draftStep.id,
+          step_label: draftStep.label || "Send SMS",
         }),
       });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+        matched_contact?: string | null;
+      };
       if (!res.ok || !data.ok) {
         setTestSmsResult({ ok: false, message: data.error || "Test SMS failed to send." });
       } else {
         setTestSmsResult({ ok: true, message: data.message || `Test SMS sent to ${phoneCheck.e164}.` });
+      }
+      if (workflow?.id) {
+        void p.onRefresh?.();
       }
     } catch {
       setTestSmsResult({ ok: false, message: "Could not reach the server to send test SMS." });
@@ -1335,7 +1362,9 @@ export default function CRMWorkflowExperience(p: Props) {
       facebook_filters: getFacebookTriggerFilterRows(t, true),
       form_filters: getFormTriggerFilterRows(t, true),
       replied_to_workflow_id: t.filters?.replied_to_workflow_id || "",
-      contains_phrases: (t.filters?.contains_phrases || []).join(", "),
+      contains_phrases: Array.isArray(t.filters?.contains_phrases)
+        ? t.filters.contains_phrases.map(s => String(s).trim()).filter(Boolean)
+        : [],
       positive_keywords: (t.filters?.positive_keywords || []).join(", "),
       negative_keywords: (t.filters?.negative_keywords || []).join(", "),
       reply_intent: t.filters?.reply_intent === "positive" || t.filters?.reply_intent === "negative" ? t.filters.reply_intent : "any",
@@ -1346,6 +1375,7 @@ export default function CRMWorkflowExperience(p: Props) {
     setDraftStep(null);
     setDraftStepIsNew(false);
     setDrawerError("");
+    setTriggerPendingPhrase("");
     setTriggerPendingTag("");
     setMergePickerOpen(false);
     setDrawerMode("trigger");
@@ -1391,7 +1421,20 @@ export default function CRMWorkflowExperience(p: Props) {
 
   const saveTriggerDrawer = async (): Promise<WorkflowTrigger[] | null> => {
     if (!triggerDraft) return workflowTriggers;
-    const phrases = splitReplyKeywords(triggerDraft.contains_phrases);
+    const rawPendingPhrases = triggerPendingPhrase
+      .split(",")
+      .map(s => s.trim())
+      .filter(Boolean);
+    const seenPhraseLower = new Set<string>();
+    const phrases: string[] = [];
+    for (const item of [...triggerDraft.contains_phrases, ...rawPendingPhrases]) {
+      const cleaned = item.trim();
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seenPhraseLower.has(key)) continue;
+      seenPhraseLower.add(key);
+      phrases.push(cleaned);
+    }
     const positiveKeywords = splitReplyKeywords(triggerDraft.positive_keywords);
     const negativeKeywords = splitReplyKeywords(triggerDraft.negative_keywords);
     const pendingTags = triggerPendingTag
@@ -2261,7 +2304,9 @@ export default function CRMWorkflowExperience(p: Props) {
 
           {tab === "Builder" ? (
             <div className={`cg-wf-workspace${drawerMode !== "none" ? " has-drawer" : ""}`}>
+              <div className="cg-canvas-shell">
               <div className="cg-canvas" ref={canvasRef}>
+                <div className="cg-canvas-stage" ref={canvasStageRef} style={{ zoom: canvasZoom }}>
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center", width: "100%", maxWidth: 780 }}>
                   {workflowTriggers.map((trig, idx) => {
                     const trigLabel = triggers.find(t => t[0] === trig.type)?.[1] || trig.type;
@@ -2454,22 +2499,9 @@ export default function CRMWorkflowExperience(p: Props) {
                             <div
                               key={bStep.id}
                               className={`cg-node-wrap${bIsFork ? " is-fork" : ""}`}
-                              style={{
-                                ...(bIsFork ? {} : { width: "100%" }),
-                                position: "relative",
-                                left: bStep.canvas_x || 0,
-                                top: bStep.canvas_y || 0,
-                              }}
+                              style={bIsFork ? undefined : { width: "100%" }}
                               data-wf-node={bStep.id}
                             >
-                              <button
-                                type="button"
-                                className="cg-node-drag"
-                                aria-label={`Drag ${bDisplay.label || bDisplay.type}`}
-                                onPointerDown={event => beginStepDrag(bStep.id, event)}
-                              >
-                                <GripVertical size={14} />
-                              </button>
                               <button
                                 type="button"
                                 className={`cg-node-card${bSelected ? " selected" : ""}${bErr ? " invalid" : ""}`}
@@ -2517,7 +2549,7 @@ export default function CRMWorkflowExperience(p: Props) {
                               type="button"
                               onClick={() => openStepDrawer(rotStep, false)}
                               style={{
-                                width: "100%",
+                                width: 300,
                                 textAlign: "center",
                                 padding: "10px 12px",
                                 borderRadius: 10,
@@ -2548,7 +2580,7 @@ export default function CRMWorkflowExperience(p: Props) {
                               type="button"
                               onClick={() => openStepDrawer(rotStep, false)}
                               style={{
-                                width: "100%",
+                                width: 300,
                                 textAlign: "center",
                                 padding: "10px 12px",
                                 borderRadius: 10,
@@ -2598,7 +2630,7 @@ export default function CRMWorkflowExperience(p: Props) {
                                 type="button"
                                 onClick={() => openStepDrawer(condStep, false)}
                                 style={{
-                                  width: "100%",
+                                  width: 300,
                                   textAlign: "center",
                                   padding: "10px 12px",
                                   borderRadius: 10,
@@ -2630,7 +2662,7 @@ export default function CRMWorkflowExperience(p: Props) {
                               type="button"
                               onClick={() => openStepDrawer(condStep, false)}
                               style={{
-                                width: "100%",
+                                width: 300,
                                 textAlign: "center",
                                 padding: "10px 12px",
                                 borderRadius: 10,
@@ -2678,16 +2710,7 @@ export default function CRMWorkflowExperience(p: Props) {
                             key={step.id}
                             className={`cg-node-wrap${isFork ? " is-fork" : ""}`}
                             data-wf-node={step.id}
-                            style={{ position: "relative", left: step.canvas_x || 0, top: step.canvas_y || 0 }}
                           >
-                            <button
-                              type="button"
-                              className="cg-node-drag"
-                              aria-label={`Drag ${displayStep.label || displayStep.type}`}
-                              onPointerDown={event => beginStepDrag(step.id, event)}
-                            >
-                              <GripVertical size={14} />
-                            </button>
                             <button
                               type="button"
                               className={`cg-node-card${isSelected ? " selected" : ""}${stepErr ? " invalid" : ""}`}
@@ -2720,6 +2743,46 @@ export default function CRMWorkflowExperience(p: Props) {
                 {!p.steps.length && !(drawerMode === "step" && draftStepIsNew) && (
                   <p className="cg-empty">Click + above to add your first action, then click Save action.</p>
                 )}
+                </div>
+              </div>
+              <div className="cg-canvas-zoom" role="toolbar" aria-label="Canvas zoom controls">
+                <button
+                  type="button"
+                  onClick={zoomOut}
+                  disabled={canvasZoom <= 0.4}
+                  aria-label="Zoom out"
+                  title="Zoom out (Ctrl + scroll)"
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  className="cg-canvas-zoom-pct"
+                  onClick={resetZoom}
+                  aria-label="Reset zoom to 100%"
+                  title="Click to reset zoom to 100%"
+                >
+                  {Math.round(canvasZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={zoomIn}
+                  disabled={canvasZoom >= 1.5}
+                  aria-label="Zoom in"
+                  title="Zoom in (Ctrl + scroll)"
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  className="cg-canvas-zoom-fit"
+                  onClick={fitCanvasToWidth}
+                  aria-label="Fit workflow to canvas width"
+                  title="Fit workflow width"
+                >
+                  Fit
+                </button>
+              </div>
               </div>
 
               {/* Right-Hand Action Picker Drawer (GoHighLevel-style searchable & categorized catalog) */}
@@ -4195,6 +4258,29 @@ export default function CRMWorkflowExperience(p: Props) {
                             ))}
                           </select>
                           <small style={{ color: "var(--cg-muted)" }}>Only fires if the contact is currently enrolled in or replied to this workflow.</small>
+                          {(() => {
+                            const selectedReplyWf = p.snapshot.workflows.find(
+                              w => w.id === triggerDraft.replied_to_workflow_id,
+                            );
+                            if (selectedReplyWf && selectedReplyWf.status !== "published") {
+                              return (
+                                <small
+                                  role="status"
+                                  style={{
+                                    display: "block",
+                                    marginTop: 4,
+                                    color: "#92400e",
+                                    background: "rgba(217, 119, 6, 0.1)",
+                                    padding: "5px 8px",
+                                    borderRadius: 6,
+                                  }}
+                                >
+                                  Note: &ldquo;{selectedReplyWf.name}&rdquo; is currently a draft. Select the published workflow if contacts are replying to live messages from it.
+                                </small>
+                              );
+                            }
+                            return null;
+                          })()}
                         </label>
                         <label>
                           Reply intent
@@ -4213,17 +4299,139 @@ export default function CRMWorkflowExperience(p: Props) {
                           </select>
                           <small style={{ color: "var(--cg-muted)" }}>Positive and negative keywords can also branch later with a Reply intent condition.</small>
                         </label>
-                        <label>
-                          Keywords (comma-separated)
-                          <input
-                            aria-label="Contains phrases"
-                            placeholder="yes, start, interested"
-                            disabled={p.readOnly || p.busy}
-                            value={triggerDraft.contains_phrases}
-                            onChange={e => setTriggerDraft({ ...triggerDraft, contains_phrases: e.target.value })}
-                          />
-                          <small style={{ color: "var(--cg-muted)" }}>Matches any keyword, ignoring case, punctuation, and small typos. Leave every keyword list blank to match any reply, including “yes”.</small>
-                        </label>
+                        <div style={{ display: "grid", gap: 6 }}>
+                          <span style={{ fontSize: 12, fontWeight: 600 }}>
+                            Contains keywords (case-insensitive, matches any)
+                          </span>
+                          {triggerDraft.contains_phrases.length > 0 && (
+                            <div
+                              data-testid="customer-replied-keyword-chips"
+                              style={{ display: "flex", flexWrap: "wrap", gap: 6 }}
+                            >
+                              {triggerDraft.contains_phrases.map(phrase => (
+                                <span
+                                  key={phrase.toLowerCase()}
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 5,
+                                    padding: "3px 8px",
+                                    borderRadius: 999,
+                                    fontSize: 12,
+                                    fontWeight: 500,
+                                    background: "var(--cg-surface-subtle, rgba(0,0,0,0.06))",
+                                    border: "1px solid var(--cg-border)",
+                                  }}
+                                >
+                                  <span>{phrase}</span>
+                                  {!p.readOnly && (
+                                    <button
+                                      type="button"
+                                      aria-label={`Remove keyword ${phrase}`}
+                                      disabled={p.busy}
+                                      onClick={() =>
+                                        setTriggerDraft(prev =>
+                                          prev
+                                            ? {
+                                                ...prev,
+                                                contains_phrases: prev.contains_phrases.filter(
+                                                  k => k.toLowerCase() !== phrase.toLowerCase(),
+                                                ),
+                                              }
+                                            : prev,
+                                        )
+                                      }
+                                      style={{
+                                        border: "none",
+                                        background: "transparent",
+                                        padding: 0,
+                                        cursor: "pointer",
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        color: "var(--cg-muted)",
+                                      }}
+                                    >
+                                      <X size={12} />
+                                    </button>
+                                  )}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          <div style={{ display: "flex", gap: 6 }}>
+                            <input
+                              aria-label="Add keyword"
+                              placeholder="Type a keyword (e.g. yes) and press Enter"
+                              disabled={p.readOnly || p.busy}
+                              value={triggerPendingPhrase}
+                              style={{ flex: 1 }}
+                              onChange={e => setTriggerPendingPhrase(e.target.value)}
+                              onKeyDown={e => {
+                                if (e.key === "Enter" || e.key === ",") {
+                                  e.preventDefault();
+                                  const parts = triggerPendingPhrase
+                                    .split(",")
+                                    .map(s => s.trim())
+                                    .filter(Boolean);
+                                  if (parts.length > 0) {
+                                    setTriggerDraft(prev => {
+                                      if (!prev) return prev;
+                                      const existing = new Set(
+                                        prev.contains_phrases.map(k => k.toLowerCase()),
+                                      );
+                                      const added = parts.filter(k => {
+                                        const lower = k.toLowerCase();
+                                        if (existing.has(lower)) return false;
+                                        existing.add(lower);
+                                        return true;
+                                      });
+                                      return {
+                                        ...prev,
+                                        contains_phrases: [...prev.contains_phrases, ...added],
+                                      };
+                                    });
+                                    setTriggerPendingPhrase("");
+                                  }
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="cg-button"
+                              disabled={p.readOnly || p.busy || !triggerPendingPhrase.trim()}
+                              onClick={() => {
+                                const parts = triggerPendingPhrase
+                                  .split(",")
+                                  .map(s => s.trim())
+                                  .filter(Boolean);
+                                if (parts.length > 0) {
+                                  setTriggerDraft(prev => {
+                                    if (!prev) return prev;
+                                    const existing = new Set(
+                                      prev.contains_phrases.map(k => k.toLowerCase()),
+                                    );
+                                    const added = parts.filter(k => {
+                                      const lower = k.toLowerCase();
+                                      if (existing.has(lower)) return false;
+                                      existing.add(lower);
+                                      return true;
+                                    });
+                                    return {
+                                      ...prev,
+                                      contains_phrases: [...prev.contains_phrases, ...added],
+                                    };
+                                  });
+                                  setTriggerPendingPhrase("");
+                                }
+                              }}
+                            >
+                              + Add
+                            </button>
+                          </div>
+                          <small style={{ color: "var(--cg-muted)" }}>
+                            Fires if the inbound SMS matches any listed keyword regardless of capitalization. Leave empty to match any reply.
+                          </small>
+                        </div>
                         <label>
                           Positive keywords
                           <input
@@ -5164,6 +5372,12 @@ export default function CRMWorkflowExperience(p: Props) {
 
                     {draftStep.type === "sms" && (
                       <div style={{ display: "grid", gap: 12, paddingTop: 4 }}>
+                        <WorkflowSmsLivePreview
+                          locationId={effectiveLocationId}
+                          locationName={p.state.location?.name || "Location"}
+                          preview={Boolean(p.preview)}
+                          text={draftStep.text ?? ""}
+                        />
                         <div style={{ display: "grid", gap: 8 }}>
                           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                             <input

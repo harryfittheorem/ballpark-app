@@ -12,7 +12,6 @@
 import { useNavigation } from '@react-navigation/native';
 import { ArrowLeft } from 'lucide-react-native';
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   RefreshControl,
@@ -22,6 +21,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonList } from '@/components/ui/Skeleton';
 import { useCoachInbox } from '@/hooks/useCoachInbox';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
@@ -60,9 +60,7 @@ export default function CoachInboxScreen() {
       </View>
 
       {isPending ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.gold} />
-        </View>
+        <View style={{ flex: 1, padding: 16 }}><SkeletonList rows={6} /></View>
       ) : isError ? (
         <View style={styles.center}>
           <Text style={styles.errorText}>{errorMessage(error)}</Text>

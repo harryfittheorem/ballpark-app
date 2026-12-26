@@ -1,5 +1,7 @@
 # Web portal speed — before and after
 
+See the [Dec 23 Clubhouse rehearsal and release gates](clubhouse-dec23.md) for the newer measurements.
+
 Measured on 2026-12-02 against a **production build** of the portal
 (`cd portal && npm run build && NODE_ENV=production npx next start -p 5100`),
 with `node scripts/measure-portal-speed.mjs http://localhost:5100 <runs>`.

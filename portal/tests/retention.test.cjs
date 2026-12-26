@@ -14,7 +14,7 @@ function load(file, mocks = {}) {
   vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(
     id => {
       if (Object.hasOwn(mocks, id)) return mocks[id];
-      if (id.startsWith('@/')) return load(id.slice(2) + '.ts', mocks);
+      if (id.startsWith('@/')) return load(id.slice(2) + (fs.existsSync(path.join(root, id.slice(2) + '.ts')) ? '.ts' : '.tsx'), mocks);
       if (id.startsWith('.')) return load(path.relative(root, path.resolve(path.dirname(filename), id)) + '.ts', mocks);
       return require(id);
     }, mod, mod.exports);
@@ -372,10 +372,10 @@ test('owner RetentionContent places Pause Analytics at top, removes Nationwide, 
   assert.match(html, /Cancellation Drop-Off by Membership Month/);
   assert.match(html, /Peak drop-off occurs in/);
   assert.match(html, /Month 2/);
-  // Pause Analytics appears before Lifetime Value, which appears before Drop-Off and Report controls
+  // Report controls (with the date picker) come first, then Pause Analytics, Lifetime Value and Drop-Off
   const pauseIdx = html.indexOf('Pause Analytics');
   const ltvIdx = html.indexOf('Lifetime Value');
   const dropOffIdx = html.indexOf('Cancellation Drop-Off by Membership Month');
   const controlsIdx = html.indexOf('Report controls');
-  assert.ok(pauseIdx > 0 && pauseIdx < ltvIdx && ltvIdx < dropOffIdx && dropOffIdx < controlsIdx);
+  assert.ok(controlsIdx > 0 && controlsIdx < pauseIdx && pauseIdx < ltvIdx && ltvIdx < dropOffIdx);
 });

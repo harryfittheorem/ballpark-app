@@ -7,11 +7,12 @@
 import { useQuery } from '@tanstack/react-query';
 
 import {
-  listAssignmentsForCoach,
+  listAssignmentsForReview,
   type AssignmentStatus,
   type AssignmentWithRefs,
 } from '@/api/assignments';
 
+import { useAuth } from './useAuth';
 import { useCoach } from './useCoach';
 
 export function coachAssignmentsKey(tenantId: string, status?: AssignmentStatus) {
@@ -22,13 +23,14 @@ export function coachAssignmentsKey(tenantId: string, status?: AssignmentStatus)
 
 export function useCoachAssignments(status?: AssignmentStatus) {
   const { coach } = useCoach();
-  const tenantId = coach?.tenant_id ?? null;
+  const { tenantId: jwtTenantId, user } = useAuth();
+  const tenantId = coach?.tenant_id ?? jwtTenantId ?? null;
 
   return useQuery<AssignmentWithRefs[]>({
     queryKey: tenantId
       ? coachAssignmentsKey(tenantId, status)
       : ['coachAssignments', 'anonymous'],
-    queryFn: () => listAssignmentsForCoach(status),
-    enabled: !!tenantId,
+    queryFn: () => listAssignmentsForReview(status),
+    enabled: !!tenantId && !!user,
   });
 }

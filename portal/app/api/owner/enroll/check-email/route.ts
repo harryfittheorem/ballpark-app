@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * POST /api/owner/enroll/check-email
  *
@@ -18,6 +19,7 @@ import { enrollmentAuth } from '@/lib/enrollmentAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import {
   checkMemberEmailAvailability,
+  emailUsedOutsideOwnerScope,
   validateMemberEmailFormat,
 } from '@/lib/memberEmailValidation';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -46,7 +48,7 @@ type FamilyRow = {
   kids?: KidSummary[] | null;
 };
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const { session } = await enrollmentAuth(req);
   if (!session) {
     return NextResponse.json({ available: false, error: 'Unauthorized' }, { status: 401 });
@@ -161,6 +163,13 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  if (await emailUsedOutsideOwnerScope(tenantId, normalized)) {
+    return NextResponse.json(
+      { available: false, error: 'An account with this email already exists in another role or facility.' },
+      { status: 409 },
+    );
+  }
+
   // 2b. Check unconverted CRM leads in THIS tenant by email (or phone if supplied)
   //     so Add New Contact can warn about a matching lead without silently merging.
   let existingLeadContact: Record<string, unknown> | null = null;
@@ -256,3 +265,5 @@ export async function POST(req: NextRequest) {
     existing_contact: existingLeadContact,
   });
 }
+
+export const POST = ownerRoute(onPOST);

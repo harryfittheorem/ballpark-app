@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireOwnerContext } from '@/lib/ownerAccess';
@@ -9,15 +10,48 @@ type TrackingBody = {
   value: boolean;
 };
 
-export async function POST(req: NextRequest) {
-  try {
-    const { tenantId, user } = await requireOwnerContext();
-    const userId = user.id;
-    const body = await req.json() as TrackingBody;
-    const { kidId, type, field, value } = body;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const VALID_FIELDS: Record<'review' | 'referral', ReadonlySet<string>> = {
+  review: new Set(['asked', 'left']),
+  referral: new Set(['asked', 'given']),
+};
 
-    if (!kidId || !type || !field) {
-      return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+async function onPOST(req: NextRequest) {
+  try {
+    let tenantId: string;
+    let user: { id: string; email?: string };
+    if (req.headers.get('authorization') != null) {
+      const { requireOwnerAdmin } = await import('@/lib/mobileStaffAuth');
+      const auth = await requireOwnerAdmin(req);
+      if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+      tenantId = auth.tenantId;
+      user = auth.session.user;
+    } else {
+      ({ tenantId, user } = await requireOwnerContext());
+    }
+    const userId = user.id;
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    }
+    const { kidId, type, field, value } = body as Record<string, unknown>;
+
+    if (typeof kidId !== 'string' || !UUID_RE.test(kidId)) {
+      return NextResponse.json({ error: 'Invalid kidId' }, { status: 400 });
+    }
+    if (type !== 'review' && type !== 'referral') {
+      return NextResponse.json({ error: 'Invalid tracking type' }, { status: 400 });
+    }
+    if (typeof field !== 'string' || !VALID_FIELDS[type].has(field)) {
+      return NextResponse.json({ error: 'Invalid tracking field for type' }, { status: 400 });
+    }
+    if (typeof value !== 'boolean') {
+      return NextResponse.json({ error: 'value must be a boolean' }, { status: 400 });
     }
 
     // Service client without the session cookie: with the cookie attached the
@@ -76,3 +110,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Unknown error' }, { status: 500 });
   }
 }
+
+export const POST = ownerRoute(onPOST);

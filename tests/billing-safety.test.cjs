@@ -1,4 +1,5 @@
 const {test}=require('node:test');
+const ownerScope = require('../portal/tests/helpers/owner-scope-passthrough.cjs');
 const assert=require('node:assert/strict');
 const {createHmac,randomUUID}=require('node:crypto');
 const {load,fixture}=require('./fixtures/billing-runtime.cjs');
@@ -130,6 +131,7 @@ test('invoice write-off and waiver endpoint cannot change ledger or provider',as
   let authorized=true;let dbCalls=0;
   const handler=load('portal/app/api/owner/payments/waive/route.ts',{
     'next/server':{NextResponse:{json:(body,opts)=>Response.json(body,opts)}},
+    ...ownerScope,
     '@/lib/ownerAccess':{requireOwnerContext:async()=>{if(!authorized)throw Error('Forbidden');return{tenantId:randomUUID(),user:{id:randomUUID()}};}},
     '@/lib/supabase/serviceClient':{createServiceClient:()=>{dbCalls++;throw Error('Must not write');}},
   });
@@ -371,6 +373,16 @@ function hideBillingSafetyTables(db) {
     return realFrom(table);
   };
 }
+
+test('missing billing_bind falls back instead of blocking destination charges', async () => {
+  const missing = { rpc: async () => ({ error: { message: 'Could not find the function public.billing_bind(p_membership, p_tenant) in the schema cache' } }) };
+  assert.equal(await core.agreementIfSchemaReady(missing, 'membership', 'tenant'), null);
+  assert.equal(core.missingBillingSafetySchema(new Error('Could not find the function public.billing_bind(p_membership, p_tenant) in the schema cache')), true);
+  const legacy = { rpc: async () => ({ error: { message: 'Legacy merchant ownership requires verified adoption before billing' } }) };
+  await assert.rejects(core.agreementIfSchemaReady(legacy, 'membership', 'tenant'), /Legacy merchant ownership/);
+  const readyDb = { rpc: async () => ({ data: { id: 'agreement' } }) };
+  assert.deepEqual(await core.agreementIfSchemaReady(readyDb, 'membership', 'tenant'), { id: 'agreement' });
+});
 
 function missingTableQuery(table) {
   const error={message:`Could not find the table 'public.${table}' in the schema cache`,code:'PGRST205'};

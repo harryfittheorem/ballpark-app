@@ -45,7 +45,7 @@ async function client() { return (await import('../supabase/serviceClient')).cre
 export async function messagingRPC(ctx: CRMContext, location: string, channel: MessagingChannel, action: string, args = {}) {
   if (ctx.preview) throw new Error('Normal messaging cannot use staging storage');
   const parameters = {
-    p_tenant:ctx.tenantId,p_actor:ctx.userId,p_role:ctx.role,p_location:location,p_channel:channel,p_args:args,
+    p_tenant:ctx.tenantId,p_actor:ctx.userId,p_role:ctx.dbRole??ctx.role,p_location:location,p_channel:channel,p_args:args,
   };
   const {data,error} = action === 'enable'
     ? await (await client()).rpc('crm_messaging_enable', parameters)
@@ -53,9 +53,18 @@ export async function messagingRPC(ctx: CRMContext, location: string, channel: M
   if(error) throw new MessagingPolicyError(['PGRST202','42P01','42883'].includes(error.code)
     ? 'Staff testing and messaging controls need the prepared Clubhouse database release. Engineering setup is required; this is not a provider credential failure.'
     : policyMessages.has(error.message)?error.message:
+    // The SQL requires an explicit staff_locations grant; say so instead of the generic text.
+    error.message==='Location not authorized'?'Your account is not assigned to this location. Ask an owner to add you to it before using SMS or email.':
       'Messaging is not eligible or changed. Review consent, contact hours, limits, connection and channel status.',
     ['PGRST202','42P01','42883'].includes(error.code)?'CHANNEL_RELEASE_REQUIRED':'CHANNEL_POLICY_CONFLICT');
   return data;
+}
+/** SMS routing points Twilio at this URL, so it must be public HTTPS (not localhost or plain http). */
+export function assertPublicSmsCallback(callback: string) {
+  let url: URL;
+  try { url = new URL(callback); } catch { url = new URL('http://invalid'); }
+  if (url.protocol !== 'https:' || ['localhost','127.0.0.1','0.0.0.0','[::1]'].includes(url.hostname))
+    throw new MessagingPolicyError('Texting setup must be done from the portal’s public HTTPS address (https://ih.fittcoaching.ai). Nothing was changed.');
 }
 async function savedTwilio(ctx: CRMContext, location: string) {
   const {data,error}=await (await client()).from('crm_channel_connections').select('revision,info').eq('tenant_id',ctx.tenantId).eq('location_id',location).maybeSingle();
@@ -243,6 +252,8 @@ export function messagingHandlers(resolve:(request:Request)=>Promise<CRMContext>
             const callback=`${applicationOrigin(request)}/api/crm/messaging/callback?location_id=${location}`;
             args.callback_url=callback;
             if(action==='test'||action==='enable') {
+              // Before any provider write: Twilio can only reach a public HTTPS callback.
+              assertPublicSmsCallback(callback);
               if(body.confirm_dedicated!==true || body.confirm_sms_callback!==true || body.confirm_charges!==true ||
                 body.confirm_consent!==true || body.confirm_restrictions!==true)throw new Error('Approve dedicated sender, SMS callback, consent, restrictions and real charges');
               // Reject before any provider write if the form is malformed.

@@ -1,6 +1,8 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
+import { resolveEmailBranding } from '@/lib/email';
 import * as textCheckout from '@/lib/textCheckout';
 import {
   resendCheckoutMail,
@@ -25,7 +27,7 @@ export interface TextLinkDeps {
  * Emails a checkout and waiver link for a test recipient. The membership is
  * created as pending_enrollment and no family_waivers row is written here.
  */
-export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, deps?: TextLinkDeps) {
+async function onPOST(req: Request, _ctx?: unknown, lookup?: UserLookup, deps?: TextLinkDeps) {
   const auth = await requireOwnerAdmin(req, lookup);
   if (!auth.ok) {
     return NextResponse.json({
@@ -63,6 +65,19 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, de
     }, { status: 503 });
   }
 
+  let branding = undefined;
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    try {
+      const { createServiceClient } = await import('@/lib/supabase/serviceClient');
+      branding = await resolveEmailBranding(createServiceClient(), {
+        tenantId: auth.tenantId,
+        locationId: body?.location_id ?? null,
+      });
+    } catch {
+      branding = undefined;
+    }
+  }
+
   const started = await startTextCheckout({
     body: {
       tenantId: auth.tenantId,
@@ -88,6 +103,7 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, de
       age: body?.kid_age,
     })),
     mailer: deps?.mailer ?? resendCheckoutMail,
+    branding,
   });
   if (!started.ok) {
     return NextResponse.json({
@@ -116,3 +132,5 @@ async function defaultStore(origin: string): Promise<CheckoutStore | null> {
   const { createServiceClient } = await import('@/lib/supabase/serviceClient');
   return supabaseCheckoutStore(createServiceClient() as never, origin);
 }
+
+export const POST = ownerRoute(onPOST);

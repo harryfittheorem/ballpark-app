@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 /**
  * /coach/redemptions — staff-coach fulfillment surface.
  *
@@ -14,7 +15,7 @@ import { RedemptionsView, type RedemptionPendingRow, type RedemptionRecentRow } 
 
 export const dynamic = "force-dynamic";
 
-export default async function CoachRedemptionsPage({
+async function CoachRedemptionsPage({
   searchParams,
 }: {
   searchParams?: Promise<{ ok?: string; error?: string }>;
@@ -63,3 +64,5 @@ export default async function CoachRedemptionsPage({
     />
   );
 }
+
+export default ownerPage(CoachRedemptionsPage);

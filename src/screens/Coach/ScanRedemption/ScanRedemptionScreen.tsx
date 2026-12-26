@@ -35,7 +35,9 @@ import { lookupOrderByRedemptionCode, fulfillRedemption } from '@/api/earn';
 import type { OrderWithProduct } from '@/api/earn';
 import { Button } from '@/components/ui/Button';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
+import { leaveCoachTool } from '@/screens/Coach/CoachBackBar';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
+import { useOwnerPalette } from '@/theme/ownerTheme';
 import { errorMessage } from '@/utils/error';
 
 type Props = CoachInboxStackScreenProps<'ScanRedemption'>;
@@ -66,6 +68,7 @@ function extractCode(raw: string): string {
 }
 
 export default function ScanRedemptionScreen({ navigation }: Props) {
+  const palette = useOwnerPalette();
   const [permission, requestPermission] = useCameraPermissions();
   const [state, setState] = useState<ScreenState>({ kind: 'scanning' });
   const [manualCode, setManualCode] = useState('');
@@ -119,7 +122,7 @@ export default function ScanRedemptionScreen({ navigation }: Props) {
   // ── Permission prompt ────────────────────────────────────────────────────
   if (!permission) {
     return (
-      <SafeAreaView style={styles.safe}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: palette.canvas }]}>
         <View style={styles.centered}>
           <ActivityIndicator color={colors.gold} size="large" />
         </View>
@@ -129,7 +132,7 @@ export default function ScanRedemptionScreen({ navigation }: Props) {
 
   if (!permission.granted) {
     return (
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: palette.canvas }]} edges={['top', 'bottom']}>
         <View style={styles.centered}>
           <QrCode size={56} color={colors.gold} style={styles.permIcon} />
           <Text style={styles.permTitle}>Camera access needed</Text>
@@ -152,7 +155,7 @@ export default function ScanRedemptionScreen({ navigation }: Props) {
       ? `${state.order.kid.first_name} ${state.order.kid.last_name}`
       : 'Unknown';
     return (
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: palette.canvas }]} edges={['top', 'bottom']}>
         <ScrollView contentContainerStyle={styles.successContent}>
           <View style={styles.successIcon}>
             <CheckCircle2 size={56} color={colors.gold} />
@@ -186,7 +189,7 @@ export default function ScanRedemptionScreen({ navigation }: Props) {
     const isFulfilling = state.kind === 'fulfilling';
 
     return (
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: palette.canvas }]} edges={['top', 'bottom']}>
         <ScrollView contentContainerStyle={styles.orderContent}>
           <View style={styles.orderHeader}>
             <Text style={styles.orderEyebrow}>Redemption lookup</Text>
@@ -243,7 +246,7 @@ export default function ScanRedemptionScreen({ navigation }: Props) {
   // ── Error ────────────────────────────────────────────────────────────────
   if (state.kind === 'error') {
     return (
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: palette.canvas }]} edges={['top', 'bottom']}>
         <View style={styles.centered}>
           <Text style={styles.errorTitle}>Order not found</Text>
           <Text style={styles.errorMsg}>{state.message}</Text>
@@ -259,7 +262,7 @@ export default function ScanRedemptionScreen({ navigation }: Props) {
   // ── Loading ──────────────────────────────────────────────────────────────
   if (state.kind === 'loading') {
     return (
-      <SafeAreaView style={styles.safe}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: palette.canvas }]}>
         <View style={styles.centered}>
           <ActivityIndicator color={colors.gold} size="large" />
           <Text style={styles.loadingText}>Looking up {state.code}…</Text>
@@ -270,15 +273,15 @@ export default function ScanRedemptionScreen({ navigation }: Props) {
 
   // ── Scanning ─────────────────────────────────────────────────────────────
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: palette.canvas }]} edges={['top', 'bottom']} testID="scan-qr-screen">
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <View style={styles.scanHeader}>
           <Text style={styles.scanTitle}>Scan QR Code</Text>
-          <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={12}>
-            <X size={22} color={colors.textLight} />
+          <TouchableOpacity testID="header-back" accessibilityRole="button" accessibilityLabel="Back" onPress={() => leaveCoachTool(navigation)} hitSlop={12} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}>
+            <Text style={{ color: colors.gold, fontFamily: fontFamilies.interMedium, fontSize: 16 }}>Back</Text>
           </TouchableOpacity>
         </View>
 

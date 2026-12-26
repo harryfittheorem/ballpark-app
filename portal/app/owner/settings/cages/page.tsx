@@ -1,5 +1,8 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { SchedulingToolPage } from '@/components/calendar/SchedulingToolPage';
 
-export default function OwnerCagesSettingsPage() {
+function OwnerCagesSettingsPage() {
   return <SchedulingToolPage tool="cages" roleBase="/owner" />;
 }
+
+export default ownerPage(OwnerCagesSettingsPage);

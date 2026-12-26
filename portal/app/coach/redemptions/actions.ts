@@ -17,6 +17,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { teamScope } from "@/lib/agent/requestScope";
 import { readAppRole, getCoachCapabilities, isStaffPreset } from "@/lib/auth";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -53,7 +54,9 @@ async function fulfill(code: string) {
   // It validates coach role, staff preset, tenant match, payment_method='points',
   // status='ordered', and is idempotent on already-fulfilled orders.
   const { data, error } = await (supabase as SupabaseClient).rpc(
-    "mark_redemption_fulfilled_staff",
+    // The staff function accepts only a coach login. A front desk team token has
+    // passed the same checks above, so it uses the shared one with the same rules.
+    teamScope() ? "mark_redemption_fulfilled" : "mark_redemption_fulfilled_staff",
     { p_code: trimmed },
   );
 

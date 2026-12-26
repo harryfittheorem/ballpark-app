@@ -1,5 +1,6 @@
 "use client";
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { GitCompare, Play, Rocket, Undo2 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
@@ -73,8 +74,8 @@ export function AiBotVersions({ detail, dirty, onChanged, onStartDraft }: Props)
   useEffect(() => { void loadRuns(); }, [loadRuns]);
   useEffect(() => {
     if (!active) return;
-    const timer = setInterval(() => { void loadRuns(); }, POLL_MS);
-    return () => clearInterval(timer);
+    const timer = visiblePoll(() => { void loadRuns(); }, POLL_MS);
+    return () => timer();
   }, [active, loadRuns]);
 
   // Default comparison model: the first active model that differs from the main one.

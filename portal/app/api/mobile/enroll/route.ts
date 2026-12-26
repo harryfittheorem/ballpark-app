@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { type NextRequest, NextResponse } from 'next/server';
 import { POST as enroll } from '@/app/api/owner/enroll/route';
 import {
@@ -8,7 +9,7 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET(req: NextRequest) {
+async function onGET(req: NextRequest) {
   const staff = await mobileStaff(req);
   if (staff instanceof NextResponse) return staff;
   const [{ data: plans, error: planError }, { data: locations, error: locationError }, { data: waiver, error: waiverError }] = await Promise.all([
@@ -28,7 +29,7 @@ export async function GET(req: NextRequest) {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const staff = await mobileStaff(req);
   if (staff instanceof NextResponse) return staff;
   let body: Record<string, string>;
@@ -52,7 +53,11 @@ export async function POST(req: NextRequest) {
   try {
     const existing = await findEnrollment(staff, id);
     if (existing) return NextResponse.json(existing);
-    return await enroll(enrollmentRequest(req, body));
+    const forwarded = {
+      ...body,
+      reuse_existing_customer: body.reuse_existing_customer === 'true',
+    };
+    return await enroll(enrollmentRequest(req, forwarded));
   } catch (error) {
     console.error('[mobile-enroll] create failed', error);
     return enrollmentError(500, 'Could not confirm enrollment. Retry this enrollment; do not start a duplicate.');
@@ -60,3 +65,6 @@ export async function POST(req: NextRequest) {
     await unlockEnrollment(staff, id, token);
   }
 }
+
+export const GET = ownerRoute(onGET);
+export const POST = ownerRoute(onPOST);

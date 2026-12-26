@@ -23,7 +23,7 @@ export type EnrollmentResult = { ok: true; family_id: string; kid_id: string; me
 export type EnrollmentIntent = {
   client_secret: string;
   intent_type: 'setup' | 'payment';
-  connected_account_id: string;
+  connected_account_id: string | null;
   payment_confirmed?: boolean;
   payment_status?: string;
   // A SetupIntent saved a card, but the first invoice still needs payment.

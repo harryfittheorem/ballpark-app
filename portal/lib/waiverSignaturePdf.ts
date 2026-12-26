@@ -463,7 +463,7 @@ export async function buildSignedWaiverPdf(input: SignedWaiverPdfInput): Promise
   spacer(16);
   hr(1, [0.2, 0.2, 0.2]);
   drawLine(
-    `This document was generated on ${new Date().toLocaleString("en-US", { dateStyle: "long", timeStyle: "short" })} and reflects the signed agreement record stored in the Ballpark platform.`,
+    `This document was generated on ${new Date().toLocaleString("en-US", { dateStyle: "long", timeStyle: "short" })} and reflects the signed agreement record stored in the Clubhouse platform.`,
     BODY_SIZE - 1.5,
     false,
     0,

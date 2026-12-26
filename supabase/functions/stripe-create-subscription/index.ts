@@ -20,7 +20,11 @@
 // =============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { agreement, ready, provider, durableCreate, type Merchant } from '../_shared/billing-safety.ts';
+import { agreementIfSchemaReady, ready, provider, durableCreate, type Merchant } from '../_shared/billing-safety.ts';
+import {
+  getRecurringApplicationFeePercent,
+  loadTenantProcessingFeeConfig,
+} from '../_shared/processing-fees.ts';
 
 const STRIPE_API_VERSION = '2024-06-20';
 
@@ -72,8 +76,16 @@ async function stripePost(
 
   const data = await res.json() as Record<string, unknown>;
   if (!res.ok) {
-    const err = data.error as { message?: string } | undefined;
-    throw new Error(err?.message ?? `Stripe error ${res.status}`);
+    const err = data.error as { message?: string; type?: string; code?: string } | undefined;
+    const error = new Error(err?.message ?? `Stripe error ${res.status}`) as Error & {
+      stripeType?: string;
+      stripeCode?: string;
+      status?: number;
+    };
+    error.stripeType = err?.type;
+    error.stripeCode = err?.code;
+    error.status = res.status;
+    throw error;
   }
   return data;
 }
@@ -169,14 +181,19 @@ async function handleRequest(req: Request): Promise<Response> {
     return json({ error: { code: 'forbidden', message: 'No tenant in token — re-authenticate' } }, 403);
   }
 
-  let body: { membership_id?: string; stripe_promotion_code_id?: string; first_charge_date?: string };
+  let body: {
+    membership_id?: string;
+    stripe_promotion_code_id?: string;
+    first_charge_date?: string;
+    idempotency_key?: string;
+  };
   try {
     body = await req.json();
   } catch {
     return json({ error: { code: 'bad_json', message: 'Invalid request body' } }, 400);
   }
 
-  const { membership_id, stripe_promotion_code_id, first_charge_date } = body;
+  const { membership_id, stripe_promotion_code_id, first_charge_date, idempotency_key } = body;
   if (!membership_id) {
     return json({ error: { code: 'missing_param', message: 'membership_id required' } }, 422);
   }
@@ -215,7 +232,7 @@ async function handleRequest(req: Request): Promise<Response> {
     .select(`
       id, plan_name, plan_type, status, amount_cents, billing_anchor_day,
       stripe_subscription_id, stripe_price_id, tenant_id, family_id, kid_id, staff_enrollment_request_id,
-      families!inner(id, stripe_connected_customer_id, primary_location_id),
+      families!inner(id, stripe_customer_id, stripe_connected_customer_id, primary_location_id),
       kids(first_name, last_name)
     `)
     .eq('id', membership_id)
@@ -237,30 +254,35 @@ async function handleRequest(req: Request): Promise<Response> {
     return json({ error: { code: 'not_applicable', message: 'Subscriptions only apply to EFT memberships' } }, 422);
   }
 
-  // stripe_connected_customer_id is the connected-account customer (separate from
-  // stripe_customer_id which is the platform-account customer for store checkout).
-  const fam = mem.families as unknown as { id: string; stripe_connected_customer_id: string | null; primary_location_id: string };
+  // Destination Charges: recurring subscriptions use the PLATFORM customer
+  // (`families.stripe_customer_id`) and route funds to the location via
+  // `transfer_data[destination]` + `on_behalf_of`.
+  const fam = mem.families as unknown as {
+    id: string;
+    stripe_customer_id: string | null;
+    stripe_connected_customer_id: string | null;
+    primary_location_id: string;
+  };
   const kid = mem.kids as unknown as { first_name: string; last_name: string | null };
   let merchant: Merchant | null = null;
   if (Deno.env.get('BILLING_SAFETY_ENABLED') === 'true') {
-    merchant = await agreement(supabase, membership_id, callerTenantId);
-    fam.primary_location_id = merchant.location_id;
-    fam.stripe_connected_customer_id = merchant.stripe_customer_id;
-    await ready(provider(stripeKey), merchant.stripe_account_id);
+    merchant = await agreementIfSchemaReady(supabase, membership_id, callerTenantId);
+    if (merchant) {
+      fam.primary_location_id = merchant.location_id;
+      fam.stripe_customer_id = merchant.stripe_customer_id ?? fam.stripe_customer_id;
+      await ready(provider(stripeKey), merchant.stripe_account_id);
+    }
   }
 
-  if (!fam.stripe_connected_customer_id) {
-    return json({ error: { code: 'no_payment_method', message: 'Family has no saved payment method on the connected account. Use stripe-setup-intent first.' } }, 422);
+  const platformCustomerId = fam.stripe_customer_id;
+  if (!platformCustomerId) {
+    return json({ error: { code: 'no_payment_method', message: 'Family has no saved payment method on file. Use stripe-setup-intent first.' } }, 422);
   }
 
-  // ── Load location stripe account (must come before any Stripe calls) ────────
-  // Resolves connectedAccountId, which is required for all subsequent Stripe API
-  // requests. No tenant_id filter needed — location is looked up via the family's
-  // primary_location_id which was itself validated through the tenant-scoped
-  // membership query above.
+  // ── Load location stripe account (destination for Destination Charges) ────
   const { data: location, error: locErr } = await supabase
     .from('locations')
-    .select('id, stripe_account_id, stripe_onboarding_status')
+    .select('id, name, stripe_account_id, stripe_onboarding_status')
     .eq('id', fam.primary_location_id)
     .single();
 
@@ -273,20 +295,19 @@ async function handleRequest(req: Request): Promise<Response> {
   }
 
   const connectedAccountId = merchant?.stripe_account_id ?? location.stripe_account_id as string;
+  // Destination Charges run on the platform account (stripeScopeAccount = undefined).
+  // When BILLING_SAFETY_ENABLED is true (`merchant` is set), keep all Stripe
+  // calls scoped to `merchant.stripe_account_id` to match `durableCreate`.
+  const stripeScopeAccount = merchant?.stripe_account_id;
 
-  // ── Verify customer has at least one usable payment method ─────────────────
-  // stripe_connected_customer_id is created during setup-intent flow but the
-  // card is only attached after the SetupIntent confirms. Attempting subscription
-  // creation with no attached card produces an immediate Stripe error — we surface
-  // an actionable message instead of letting that propagate as a generic failure.
-  // connectedAccountId must be resolved before this call (done above).
+  // ── Verify customer has at least one usable card ──────────────────────────
   {
     const pmRes = await fetch(
-      `https://api.stripe.com/v1/customers/${fam.stripe_connected_customer_id}/payment_methods?type=card&limit=1`,
+      `https://api.stripe.com/v1/customers/${platformCustomerId}/payment_methods?type=card&limit=1`,
       {
         headers: {
           Authorization: `Bearer ${stripeKey}`,
-          'Stripe-Account': connectedAccountId,
+          ...(stripeScopeAccount ? { 'Stripe-Account': stripeScopeAccount } : {}),
           'Stripe-Version': STRIPE_API_VERSION,
         },
       },
@@ -297,19 +318,18 @@ async function handleRequest(req: Request): Promise<Response> {
     }
     const pmData = await pmRes.json() as { data: unknown[] };
     if (!pmData.data || pmData.data.length === 0) {
-      return json({ error: { code: 'no_payment_method', message: 'The customer has no attached card. Ask the family to add a payment method in the Ballpark app (Me → Payment Method) before activating billing.' } }, 422);
+      return json({ error: { code: 'no_payment_method', message: 'The customer has no attached card. Ask the family to add a payment method in the Clubhouse app (Me → Payment Method) before activating billing.' } }, 422);
     }
   }
 
-  // Idempotency: recover the same subscription and its first invoice. An
-  // incomplete subscription is not success and must not be replaced.
+  // Idempotency: recover the same subscription and its first invoice.
   let existingMobileSubscription: Record<string, unknown> | undefined;
   if (mem.stripe_subscription_id) {
     try {
       const existing = await stripeGet(
         `subscriptions/${mem.stripe_subscription_id}?expand[]=latest_invoice.payment_intent`,
         stripeKey,
-        connectedAccountId,
+        stripeScopeAccount,
       );
       const subStatus = existing.status as string;
       if (subStatus === 'active' || subStatus === 'trialing') {
@@ -318,56 +338,39 @@ async function handleRequest(req: Request): Promise<Response> {
           subscription_id: existing.id,
           status: subStatus,
           current_period_end: existing.current_period_end,
+          next_billing_at: typeof existing.current_period_end === 'number'
+            ? new Date(existing.current_period_end * 1000).toISOString()
+            : null,
         });
       }
       if (subStatus === 'incomplete' || subStatus === 'past_due' || mem.staff_enrollment_request_id || merchant) {
         existingMobileSubscription = existing;
       }
     } catch (e) {
-      if (merchant) throw e; // missing/unknown does not authorize replacement billing
-      // Subscription doesn't exist on Stripe; fall through to create a new one
+      if (merchant) throw e;
     }
   }
 
-  // Load tenant royalty config for application_fee_percent.
-  // For subscriptions, Stripe requires application_fee_percent (a percentage)
-  // so it can apply the platform fee on every renewal invoice automatically.
-  // (PaymentIntents use application_fee_amount in cents; subscriptions use percent.)
-  const { data: tenant } = await supabase
-    .from('tenants')
-    .select('royalty_config')
-    .eq('id', mem.tenant_id)
-    .single();
+  // Load tenant Option A blended processing fee config for recurring subscriptions.
+  // Replaces the old 6% per-transaction royalty deduction (default: 3.50% flat).
+  const feeConfig = await loadTenantProcessingFeeConfig(supabase, mem.tenant_id);
+  const applicationFeePct = getRecurringApplicationFeePercent(feeConfig);
 
-  const royaltyConfig = (tenant?.royalty_config as Record<string, unknown> | null) ?? {};
-  const applicationFeePct = (royaltyConfig.fee_percent as number | undefined) ?? 6;
-
-  // ── Canonical Price ID: plan-level lookup-or-create ──────────────────────
-  // One canonical Stripe Price per (plan_name + amount_cents + connected account).
-  // On first activation for a given plan, we create the Price and store it on
-  // the membership row. Subsequent memberships on the SAME plan look up an
-  // existing price from another row with the same plan_name + amount_cents +
-  // primary_location_id, avoiding price sprawl across members on identical plans.
+  // ── Canonical Price ID ────────────────────────────────────────────────────
   let canonicalPriceId: string = (mem as unknown as Record<string, unknown>).stripe_price_id as string ?? '';
 
   if (canonicalPriceId) {
-    // Verify the stored Price still exists and is active on the connected account
     try {
-      const existingPrice = await stripeGet(`prices/${canonicalPriceId}`, stripeKey, connectedAccountId);
+      const existingPrice = await stripeGet(`prices/${canonicalPriceId}`, stripeKey, stripeScopeAccount);
       if (existingPrice.active !== true) {
-        canonicalPriceId = ''; // Price archived — fall through to plan-level lookup
+        canonicalPriceId = '';
       }
     } catch {
-      canonicalPriceId = ''; // Price not found on Stripe — fall through
+      canonicalPriceId = '';
     }
   }
 
   if (!canonicalPriceId) {
-    // Plan-level lookup: find another membership at the SAME LOCATION (connected account)
-    // that already has a stripe_price_id. Filtering on primary_location_id ensures we only
-    // reuse Prices that belong to the same connected Stripe account — a Price on account A
-    // cannot be used on account B, so cross-account siblings would always fail validation
-    // and cause unnecessary fallback price creation (price sprawl).
     const { data: siblingWithPrice } = await supabase
       .from('memberships')
       .select('stripe_price_id, families!inner(primary_location_id)')
@@ -381,25 +384,23 @@ async function handleRequest(req: Request): Promise<Response> {
       .maybeSingle();
 
     if (siblingWithPrice?.stripe_price_id) {
-      // Validate the sibling's price is still active on the connected account
       try {
         const sibPrice = await stripeGet(
           `prices/${siblingWithPrice.stripe_price_id}`,
           stripeKey,
-          connectedAccountId,
+          stripeScopeAccount,
         );
         if (sibPrice.active === true) {
           canonicalPriceId = siblingWithPrice.stripe_price_id as string;
           console.log(`[stripe-create-subscription] reusing plan-level price=${canonicalPriceId} for plan=${mem.plan_name}`);
         }
       } catch {
-        // Sibling price not found or not active — create fresh below
+        // Sibling price not found — create fresh below
       }
     }
   }
 
   if (!canonicalPriceId) {
-    // Create a new canonical Price on the connected account for this plan.
     const newPrice = await stripePost('prices', stripeKey, {
       unit_amount: mem.amount_cents,
       currency: 'usd',
@@ -409,34 +410,38 @@ async function handleRequest(req: Request): Promise<Response> {
         tenant_id: mem.tenant_id,
         plan_name: mem.plan_name,
       },
-    }, connectedAccountId);
+    }, stripeScopeAccount);
 
     canonicalPriceId = newPrice.id as string;
-    console.log(`[stripe-create-subscription] created plan-level price=${canonicalPriceId} plan=${mem.plan_name}`);
+    console.log(`[stripe-create-subscription] created platform plan-level price=${canonicalPriceId} plan=${mem.plan_name}`);
   }
 
-  // Persist the canonical Price ID on this membership row (enables plan-level
-  // reuse for the next member on this same plan).
   await supabase
     .from('memberships')
     .update({ stripe_price_id: canonicalPriceId, updated_at: new Date().toISOString() })
     .eq('id', membership_id)
     .eq('tenant_id', callerTenantId);
 
-  // Build subscription params.
-  // application_fee_percent lets Stripe apply the platform royalty percentage
-  // to every renewal invoice automatically. on_behalf_of is intentionally
-  // omitted — the subscription is already created directly on the connected
-  // account via the Stripe-Account header; setting on_behalf_of to the same
-  // account causes Stripe to reject with "cannot be set to your own account".
+  // Build Destination Charge subscription params on the PLATFORM account.
+  // `on_behalf_of` + `transfer_data[destination]` route net proceeds to the
+  // location's connected account while collecting `application_fee_percent`
+  // (the tenant's configured recurring blended processing rate).
+  // When BILLING_SAFETY_ENABLED is true (`merchant` is set), `durableCreate`
+  // uses Stripe-Account directly, so omit on_behalf_of / transfer_data.
   const subParams: Record<string, unknown> = {
-    customer: fam.stripe_connected_customer_id,
+    customer: platformCustomerId,
     'items[0][price]': canonicalPriceId,
     'off_session': 'true',
     'payment_behavior': 'default_incomplete',
+    'payment_settings[payment_method_types][0]': 'card',
     'application_fee_percent': applicationFeePct,
+    ...(!merchant ? {
+      'on_behalf_of': connectedAccountId,
+      'transfer_data[destination]': connectedAccountId,
+    } : {}),
     'metadata[membership_id]': mem.id,
     'metadata[tenant_id]': mem.tenant_id,
+    'metadata[location_id]': fam.primary_location_id,
     'metadata[kid_name]': [kid.first_name, kid.last_name].filter(Boolean).join(' '),
     'expand[0]': 'latest_invoice.payment_intent',
   };
@@ -476,8 +481,8 @@ async function handleRequest(req: Request): Promise<Response> {
   let recoveredSubscription = existingMobileSubscription;
   if (mem.staff_enrollment_request_id && !recoveredSubscription) {
     const existing = await stripeGet(
-      `subscriptions?customer=${encodeURIComponent(fam.stripe_connected_customer_id)}&status=all&limit=100`,
-      stripeKey, connectedAccountId,
+      `subscriptions?customer=${encodeURIComponent(platformCustomerId)}&status=all&limit=100`,
+      stripeKey,
     );
     recoveredSubscription = (existing.data as Array<Record<string, unknown>> | undefined)?.find(
       subscription => (subscription.metadata as Record<string, unknown> | undefined)?.membership_id === mem.id,
@@ -485,16 +490,22 @@ async function handleRequest(req: Request): Promise<Response> {
     if (recoveredSubscription) {
       recoveredSubscription = await stripeGet(
         `subscriptions/${recoveredSubscription.id}?expand[]=latest_invoice.payment_intent`,
-        stripeKey, connectedAccountId,
+        stripeKey,
       );
     }
   }
+  const stripeIdempotencyKey = typeof idempotency_key === 'string' && idempotency_key.trim()
+    ? idempotency_key.trim().slice(0, 255)
+    : mem.staff_enrollment_request_id || merchant
+      ? `mobile-enroll-subscription-${mem.id}`
+      : `subscription-create-${mem.id}`;
+
   let subscription = recoveredSubscription ?? (merchant
     ? await durableCreate(supabase, provider(stripeKey), merchant, 'subscriptions',
       Object.fromEntries(new URLSearchParams(encodeFormBody(subParams))))
     : await stripePost(
-    'subscriptions', stripeKey, subParams, connectedAccountId,
-    mem.staff_enrollment_request_id || merchant ? `mobile-enroll-subscription-${mem.id}` : undefined,
+    'subscriptions', stripeKey, subParams, undefined,
+    stripeIdempotencyKey,
   ));
 
   // ── Confirm the first invoice's PaymentIntent (off-session) ────────────────
@@ -514,7 +525,7 @@ async function handleRequest(req: Request): Promise<Response> {
   // further, exactly as documented below for post-creation states.
   const latestInvoice = subscription.latest_invoice as {
     id: string;
-    payment_intent?: { id: string; status: string } | string | null;
+    payment_intent?: { id: string; status: string; setup_future_usage?: string | null } | string | null;
   } | undefined;
   const latestInvoicePaymentIntent = latestInvoice?.payment_intent;
   const paymentIntentId = typeof latestInvoicePaymentIntent === 'string'
@@ -523,32 +534,46 @@ async function handleRequest(req: Request): Promise<Response> {
   const paymentIntentStatus = typeof latestInvoicePaymentIntent === 'object'
     ? latestInvoicePaymentIntent?.status
     : undefined;
+  const paymentIntentSetupFutureUsage = typeof latestInvoicePaymentIntent === 'object'
+    ? latestInvoicePaymentIntent?.setup_future_usage
+    : undefined;
 
   if (paymentIntentId && paymentIntentStatus === 'requires_confirmation') {
     // No `payment_method` param — Stripe uses the invoice's default payment
     // method, which falls back to the customer's `invoice_settings.default_payment_method`
     // (the card saved during the SetupIntent step). Same resolution Stripe uses
     // for automatic renewal charges, so this mirrors real renewal behavior.
+    //
+    // Stripe rejects `off_session=true` when `setup_future_usage` is already set
+    // on the PaymentIntent (which Stripe sets automatically when
+    // `payment_settings[save_default_payment_method] = 'on_subscription'`).
+    const confirmParams: Record<string, unknown> = {};
+    if (!paymentIntentSetupFutureUsage && !mem.staff_enrollment_request_id) {
+      confirmParams.off_session = 'true';
+    }
     try {
       await stripePost(
         `payment_intents/${paymentIntentId}/confirm`,
         stripeKey,
-        { off_session: 'true' },
-        connectedAccountId,
+        confirmParams,
+        stripeScopeAccount,
       );
     } catch (confirmErr) {
-      // Confirmation failure (decline, requires_action, etc.) is a legitimate
-      // outcome — do not throw. Re-fetch the subscription below to pick up the
-      // resulting Stripe-reported status (e.g. `past_due`/`incomplete`) so the DB
-      // write below reflects reality; invoice.payment_failed will also fire.
-      console.log(`[stripe-create-subscription] initial confirm failed (expected for declines): ${(confirmErr as Error).message}`);
+      const err = confirmErr as Error & { stripeType?: string; stripeCode?: string; status?: number };
+      if (err.stripeType === 'card_error') {
+        console.log(`[stripe-create-subscription] initial confirm card_error (${err.stripeCode ?? 'decline'}): ${err.message}`);
+      } else {
+        console.error(
+          `[stripe-create-subscription] initial confirm Stripe error (type=${err.stripeType ?? 'unknown'} code=${err.stripeCode ?? 'none'} status=${err.status ?? 'unknown'}): ${err.message}`,
+        );
+      }
     }
 
-    // Re-fetch the subscription to get the post-confirm status/period-end.
+    // Re-fetch the subscription to get post-confirm status.
     subscription = await stripeGet(
       `subscriptions/${subscription.id}?expand[0]=latest_invoice.payment_intent`,
       stripeKey,
-      connectedAccountId,
+      stripeScopeAccount,
     ).catch(() => subscription);
   }
 
@@ -562,11 +587,9 @@ async function handleRequest(req: Request): Promise<Response> {
     subscription.latest_invoice as { payment_intent?: { id?: string; status?: string } } | undefined
   )?.payment_intent;
   if (invoicePayment?.id && invoicePayment.status === 'requires_payment_method') {
-    // The replacement card collected on the existing invoice must remain
-    // reusable for renewals, including when the app is interrupted afterwards.
     await stripePost(`payment_intents/${invoicePayment.id}`, stripeKey, {
       setup_future_usage: 'off_session',
-    }, connectedAccountId);
+    }, stripeScopeAccount);
   }
 
   // Map Stripe subscription status → DB membership status.
@@ -616,7 +639,7 @@ async function handleRequest(req: Request): Promise<Response> {
       payment_intent_status: (
         (subscription.latest_invoice as { payment_intent?: { status?: string } } | undefined)?.payment_intent
       )?.status ?? null,
-      connected_account_id: connectedAccountId,
+      connected_account_id: merchant ? connectedAccountId : null,
     } : {}),
   });
 }

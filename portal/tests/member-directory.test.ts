@@ -7,8 +7,11 @@ import {
   computeMemberDirectoryCounts,
   deriveMemberStatus,
   filterMemberDirectory,
+  filterMemberGroups,
   findPossibleDuplicateMembers,
   formatCardBrandLabel,
+  formatLastSessionLabel,
+  groupMembersByAthlete,
   formatMemberName,
   formatNextChargeLabel,
   formatPhoneNumber,
@@ -48,18 +51,17 @@ const mkMember = (overrides: Partial<OwnerMember>): OwnerMember => ({
 
 const SAMPLE: OwnerMember[] = [
   mkMember({ id: 'm1', name: 'jake martinez', mrr: 280, engagementScore: 85, status: 'active' }),
-  mkMember({ id: 'm2', name: 'tyler johnson', parent: 'brad johnson', parentPhone: '3125550102', mrr: 450, engagementScore: 42, status: 'active', cardExpMonth: 7, cardExpYear: 2026 }),
-  mkMember({ id: 'm3', name: 'ryan chen', parent: 'david chen', program: '8-Pack Lessons', planType: 'otc', mrr: 0, engagementScore: 30, status: 'active', nextCharge: '—' }),
-  mkMember({ id: 'm4', name: 'owen murphy', parent: 'patrick murphy', mrr: 450, engagementScore: 20, status: 'paused', nextCharge: '—' }),
-  mkMember({ id: 'm5', name: 'carter simmons', parent: 'gina simmons', mrr: 280, engagementScore: 0, status: 'cancelled', nextCharge: '—' }),
-  mkMember({ id: 'm6', name: 'maya patel', parent: 'raj patel', mrr: 280, engagementScore: 0, status: 'pending_enrollment', nextCharge: '—' }),
+  mkMember({ id: 'm2', kidId: 'k2', atRisk: true, name: 'tyler johnson', parent: 'brad johnson', parentPhone: '3125550102', mrr: 450, engagementScore: 42, status: 'active', cardExpMonth: 7, cardExpYear: 2026 }),
+  mkMember({ id: 'm3', kidId: 'k3', name: 'ryan chen', parent: 'david chen', program: '8-Pack Lessons', planType: 'otc', mrr: 0, engagementScore: 30, status: 'active', nextCharge: '—' }),
+  mkMember({ id: 'm4', kidId: 'k4', name: 'owen murphy', parent: 'patrick murphy', mrr: 450, engagementScore: 20, status: 'paused', nextCharge: '—' }),
+  mkMember({ id: 'm5', kidId: 'k5', name: 'carter simmons', parent: 'gina simmons', mrr: 280, engagementScore: 0, status: 'cancelled', nextCharge: '—' }),
+  mkMember({ id: 'm6', kidId: 'k6', name: 'maya patel', parent: 'raj patel', mrr: 280, engagementScore: 0, status: 'pending_enrollment', nextCharge: '—' }),
 ];
 
-test('data logic: At Risk includes only active paying members with low engagement; Cancelled & Paused excluded from MRR', () => {
+test('data logic: At Risk follows the shared flag, not engagement or price; inactive plans excluded from MRR', () => {
   assert.equal(deriveMemberStatus(SAMPLE[0]), 'active');
-  // Active paying member with low engagement -> at_risk
   assert.equal(deriveMemberStatus(SAMPLE[1]), 'at_risk');
-  // Active OTC non-paying member (mrr=0) with low engagement -> NOT at_risk
+  // Low engagement alone never flags a member
   assert.equal(deriveMemberStatus(SAMPLE[2]), 'active');
   // Paused / Cancelled / Pending -> never at_risk and MRR === 0
   assert.equal(deriveMemberStatus(SAMPLE[3]), 'paused');
@@ -129,14 +131,14 @@ test('MembersContent wires separated Program dropdown, bulk actions, row menu, c
   for (const required of [
     'computeMemberDirectoryCounts',
     'Filter by program',
-    'Search by member, parent, or phone',
+    'Search by member, last name, parent, email, or phone',
     'Show / Hide Columns',
     'Message Selected',
     'Message parent',
     'Update card',
     'Possible duplicate detected',
     'Parent: {',
-    'Not scheduled',
+    'groupMembersByAthlete',
     'Showing',
   ]) {
     assert.ok(src.includes(required), `MembersContent.tsx missing "${required}"`);
@@ -153,4 +155,61 @@ test('Member Directory header, Active chip and Active filter share one rule (at-
   const source = fs.readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), '../app/owner/members/MembersContent.tsx'), 'utf8');
   assert.match(source, /\$\{counts\.active\} active/);
   assert.match(source, /label: 'Active',\s+count: counts\.active/);
+});
+
+const ALL = { statusFilter: 'all' as const, programFilter: 'all', searchQuery: '' };
+
+test('grouping: several plans make one athlete; siblings and same-named athletes stay separate', () => {
+  const plans = [
+    mkMember({ id: 'p1', kidId: 'a', program: 'Unlimited Monthly', mrr: 280 }),
+    mkMember({ id: 'p2', kidId: 'a', program: '8-Pack Lessons', planType: 'otc', mrr: 300, atRisk: true }),
+    mkMember({ id: 'p3', kidId: 'a', program: 'Cage Monthly', mrr: 40, status: 'paused' }),
+    mkMember({ id: 'p4', kidId: 'sibling', name: 'mia martinez' }),
+    mkMember({ id: 'p5', kidId: 'same-name' }),
+  ];
+  const groups = groupMembersByAthlete(plans);
+  assert.equal(groups.length, 3);
+  const athlete = groups.find((g) => g.kidId === 'a')!;
+  assert.equal(athlete.plans.length, 3);
+  assert.equal(athlete.status, 'at_risk');
+  assert.equal(athlete.mrr, 280); // one-time and paused plans add nothing
+  const counts = computeMemberDirectoryCounts(plans, NOW);
+  assert.equal(counts.all, 3);
+  assert.equal(counts.active, 3);
+  assert.equal(counts.at_risk, 1);
+  assert.equal(counts.paused, 1);
+  assert.equal(counts.totalActiveMrr, 840);
+});
+
+test('grouping: status precedence is At Risk, Active, Pending, Paused, Cancelled', () => {
+  const statusOf = (...rows: Partial<OwnerMember>[]) =>
+    groupMembersByAthlete(rows.map((r, i) => mkMember({ id: `p${i}`, ...r })))[0].status;
+  assert.equal(statusOf({ status: 'cancelled' }, { status: 'paused' }), 'paused');
+  assert.equal(statusOf({ status: 'paused' }, { status: 'pending_enrollment' }), 'pending');
+  assert.equal(statusOf({ status: 'pending_enrollment' }, {}), 'active');
+  assert.equal(statusOf({}, { atRisk: true }), 'at_risk');
+});
+
+test('filtering: an athlete shows when any one plan matches the status and program filters', () => {
+  const groups = groupMembersByAthlete([
+    mkMember({ id: 'p1', program: 'Unlimited Monthly' }),
+    mkMember({ id: 'p2', program: 'Cage Monthly', status: 'paused' }),
+  ]);
+  assert.equal(filterMemberGroups(groups, { ...ALL, statusFilter: 'paused' }, NOW).length, 1);
+  assert.equal(filterMemberGroups(groups, { ...ALL, programFilter: 'Cage Monthly' }, NOW).length, 1);
+  assert.equal(filterMemberGroups(groups, { ...ALL, statusFilter: 'cancelled' }, NOW).length, 0);
+  assert.equal(filterMemberGroups(groups, ALL, NOW)[0].plans.length, 2);
+});
+
+test('one-time plans carry no MRR, even when the row still has a price', () => {
+  const otc = mkMember({ planType: 'otc', mrr: 400 });
+  assert.equal(getEffectiveMemberMrr(otc), 0);
+  const [group] = groupMembersByAthlete([otc]);
+  assert.equal(group.hasRecurringPlan, false);
+  assert.equal(group.mrr, 0);
+});
+
+test('a member who never attended reads "None yet"', () => {
+  for (const raw of [null, '', 'Never', 'Not scheduled', 'None yet']) assert.equal(formatLastSessionLabel(raw), 'None yet');
+  assert.equal(formatLastSessionLabel('3d ago'), '3d ago');
 });

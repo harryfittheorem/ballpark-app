@@ -1,4 +1,5 @@
 const test = require('node:test');
+const ownerScope = require('../portal/tests/helpers/owner-scope-passthrough.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -167,6 +168,7 @@ function loadPortalTs(relPath) {
   const mod = { exports: {} };
   modules[full] = mod.exports;
   const req = (spec) => {
+    if (ownerScope[spec]) return ownerScope[spec];
     if (spec === 'next/server') return { NextRequest, NextResponse };
     if (spec === '@/lib/supabase/serviceClient') return { createServiceClient: () => serviceClient };
     if (spec === '@/lib/supabase/server') {
@@ -196,6 +198,16 @@ function loadPortalTs(relPath) {
       return {
         buildEmailSender: () => ({ from: 'noreply@ballpark.test' }),
         sendResendEmail: async () => ({ ok: true }),
+        resolveEmailBranding: async (_sb, opts = {}) => ({
+          theme: 'light',
+          businessName: opts.businessNameOverride || opts.fallbackBusinessName || 'Clubhouse',
+          logoUrl: null,
+          locationName: null,
+          replyToEmail: opts.replyToEmailOverride || null,
+        }),
+        renderEmailLayout: (opts = {}) => `<html><body><h1>${opts.heading || ''}</h1>${opts.cta ? `<a href="${opts.cta.url}">${opts.cta.label}</a>` : ''}</body></html>`,
+        escapeEmailHtml: (s) => String(s),
+        getEmailPalette: () => ({ accent: '#8a5f14', text: '#181614', textMuted: '#524e4a', textSubtle: '#57534e', border: '#ddd9ce' }),
       };
     }
     if (spec.startsWith('@/')) {

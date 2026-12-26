@@ -1,4 +1,5 @@
 const { test } = require('node:test');
+const ownerScope = require('../portal/tests/helpers/owner-scope-passthrough.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -24,6 +25,7 @@ function load(file) {
   cache.set(filename, mod.exports);
   vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(
     (id) => {
+      if (ownerScope[id]) return ownerScope[id];
       if (id.startsWith('@/')) return load(`${id.slice(2)}.ts`);
       if (id.startsWith('.')) {
         const resolved = path.resolve(path.dirname(filename), id);
@@ -44,7 +46,14 @@ function loadSrc(file) {
   }).outputText;
   const mod = { exports: {} };
   vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename })(
-    () => { throw new Error('src module should not import'); },
+    (id) => {
+      if (id.startsWith('./')) {
+        const resolved = path.join(path.dirname(filename), id);
+        const withTs = resolved.endsWith('.ts') ? resolved : `${resolved}.ts`;
+        return loadSrc(path.relative(repo, withTs));
+      }
+      throw new Error('src module should not import');
+    },
     mod,
     mod.exports,
   );

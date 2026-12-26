@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { crmContext } from '@/lib/crm/context';
 import { assertUUID, localSQL } from '@/lib/crm/local';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -10,6 +11,7 @@ import {
   type LeadConversionOpportunityInput,
   type LeadConversionThreadInput,
 } from '@/lib/crm/lead-conversion';
+import { loadLeadConversionInputs } from '@/lib/crm/lead-conversion-data';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -50,7 +52,7 @@ function csvCell(value: unknown): string {
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
-export async function GET(request: Request) {
+async function onGET(request: Request) {
   try {
     const ctx = await crmContext(request);
     const url = new URL(request.url);
@@ -110,101 +112,14 @@ export async function GET(request: Request) {
     } else {
       const service = createServiceClient();
 
-      const [locRes, threadsRes, oppsRes, bookingsRes, callsRes] = await Promise.all([
-        service
-          .from('locations')
-          .select('timezone')
-          .eq('id', locationId)
-          .eq('tenant_id', ctx.tenantId)
-          .maybeSingle(),
-        service
-          .from('crm_threads')
-          .select('id, created_at, family_id, kid_id, phone, data')
-          .eq('location_id', locationId)
-          .eq('tenant_id', ctx.tenantId)
-          .limit(5000),
-        service
-          .from('crm_suite_records')
-          .select('external_key, data')
-          .eq('location_id', locationId)
-          .eq('kind', 'opportunity')
-          .limit(5000),
-        service
-          .from('bookings')
-          .select('id, crm_prospect_id, kid_id, status, created_at, scheduled_start, coach_id')
-          .eq('location_id', locationId)
-          .eq('tenant_id', ctx.tenantId)
-          .limit(5000),
-        service
-          .from('crm_voice_calls')
-          .select('id, thread_id, actor_id, method, phase, customer_status, customer_joined, created_at, ended_at')
-          .eq('location_id', locationId)
-          .eq('tenant_id', ctx.tenantId)
-          .limit(5000),
-      ]);
-
-      if (locRes.data?.timezone) timezone = String(locRes.data.timezone);
-      if (threadsRes.error) throw new Error(threadsRes.error.message);
-
-      threads = (threadsRes.data ?? []) as LeadConversionThreadInput[];
-      opportunities = ((oppsRes.data ?? []) as Array<{ external_key: string | null; data: Record<string, unknown> | null }>)
-        .filter((r) => Boolean(r.external_key))
-        .map((r) => ({
-          thread_id: String(r.external_key),
-          source: typeof r.data?.source === 'string' ? r.data.source : null,
-          stage: typeof r.data?.stage === 'string' ? r.data.stage : null,
-          owner: typeof r.data?.owner === 'string' ? r.data.owner : null,
-          loss_reason: typeof r.data?.loss_reason === 'string' ? r.data.loss_reason : null,
-        }));
-
-      appointments = ((bookingsRes.data ?? []) as Array<Record<string, unknown>>).map((b) => ({
-        id: String(b.id),
-        thread_id: typeof b.crm_prospect_id === 'string' ? b.crm_prospect_id : null,
-        kid_id: typeof b.kid_id === 'string' ? b.kid_id : null,
-        status: String(b.status || 'confirmed'),
-        created_at: typeof b.created_at === 'string' ? b.created_at : null,
-        scheduled_start: typeof b.scheduled_start === 'string' ? b.scheduled_start : null,
-        coach_id: typeof b.coach_id === 'string' ? b.coach_id : null,
-      }));
-
-      if (callsRes.error) {
-        dataNotes.push('CRM voice calling records were unavailable; calling stats show 0 until CRM calling is active.');
-      } else {
-        calls = (callsRes.data ?? []) as LeadConversionCallInput[];
-      }
-
-      // Fetch memberships for linked families/kids in this cohort
-      const familyIds = Array.from(new Set(threads.map((t) => t.family_id).filter((v): v is string => Boolean(v))));
-      const kidIds = Array.from(new Set(threads.map((t) => t.kid_id).filter((v): v is string => Boolean(v))));
-      const memQueries: PromiseLike<{ data: unknown[] | null }>[] = [];
-      if (familyIds.length > 0) {
-        memQueries.push(
-          service
-            .from('memberships')
-            .select('id, family_id, kid_id, status, started_at, created_at')
-            .eq('tenant_id', ctx.tenantId)
-            .in('family_id', familyIds.slice(0, 1000))
-        );
-      }
-      if (kidIds.length > 0) {
-        memQueries.push(
-          service
-            .from('memberships')
-            .select('id, family_id, kid_id, status, started_at, created_at')
-            .eq('tenant_id', ctx.tenantId)
-            .in('kid_id', kidIds.slice(0, 1000))
-        );
-      }
-      if (memQueries.length > 0) {
-        const memResults = await Promise.all(memQueries);
-        const deduped = new Map<string, LeadConversionMembershipInput>();
-        for (const res of memResults) {
-          for (const row of (res.data ?? []) as LeadConversionMembershipInput[]) {
-            deduped.set(row.id, row);
-          }
-        }
-        memberships = Array.from(deduped.values());
-      }
+      const loaded = await loadLeadConversionInputs(service, ctx.tenantId, locationId);
+      if (loaded.timezone) timezone = loaded.timezone;
+      threads = loaded.threads;
+      opportunities = loaded.opportunities;
+      appointments = loaded.appointments;
+      calls = loaded.calls;
+      memberships = loaded.memberships;
+      dataNotes.push(...loaded.notes);
 
       // Resolve display names for staff who placed calls or own leads (coaches + owners/admins)
       const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -317,3 +232,5 @@ export async function GET(request: Request) {
     return Response.json({ error: message }, { status, headers: NO_STORE });
   }
 }
+
+export const GET = ownerRoute(onGET, { crm: true });

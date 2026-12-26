@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import CRMAppointmentReschedule from '@/components/crm/CRMAppointmentReschedule';
 import { getSchedulingOptions, searchSchedulingAthletes } from '@/app/owner/schedule/actions';
 import { applyAppointmentOutcome } from '@/components/calendar/outcome';
+import { fetchCheckInInstructors } from '@/app/admin/check-in/actions';
 import { MemberEntitlementMeta, MemberStatusBadge } from '@/components/calendar/MemberStatusBadge';
 import {
   formatPortalBookingError,
@@ -11,7 +12,8 @@ import {
   type AthleteMembershipSummary,
   type SchedulingAthlete,
 } from '@/lib/bookingEntitlement';
-import { displayStaff, formatDay, MEMBER_CALENDAR_ID, statusLabel, type GridEvent, type StaffChoice } from '@/lib/calendar/grid';
+import { zonedWallTimeToUtc } from '@/lib/assistant/zonedTime';
+import { canUndoNoShow, displayStaff, formatDay, MEMBER_CALENDAR_ID, statusLabel, type GridEvent, type StaffChoice } from '@/lib/calendar/grid';
 import type { CalendarAppointment, CalendarSnapshot, PublicCalendar } from '@/lib/crm/calendar-types';
 
 export interface BookableCalendar {
@@ -50,15 +52,15 @@ function toAppointment(event: GridEvent): CalendarAppointment {
     thread_id: threadIdFrom(event.conversationHref),
     parent: event.title,
     athlete: '',
-    starts_at: event.start,
-    ends_at: event.end,
+    starts_at: event.startsAt,
+    ends_at: event.endsAt,
     host: event.staff,
     status: event.status,
   };
 }
 
 export function AppointmentPanel({
-  mode, locationId, event, start, calendars, staff, snapshot, fixtures, onClose, onSaved, onSnapshot,
+  mode, locationId, event, start, calendars, staff, snapshot, timeZone, fixtures, onClose, onSaved, onSnapshot,
 }: {
   mode: 'create' | 'detail';
   locationId: string;
@@ -67,6 +69,8 @@ export function AppointmentPanel({
   calendars: BookableCalendar[];
   staff: StaffChoice[];
   snapshot: CalendarSnapshot | null;
+  /** The location's zone: typed and clicked times are gym time. */
+  timeZone?: string;
   fixtures?: AppointmentFixtures;
   onClose: () => void;
   onSaved: () => void;
@@ -78,7 +82,7 @@ export function AppointmentPanel({
         key={`${locationId}:${event.id}:${event.status}`}
         event={event}
         locationId={locationId}
-        snapshot={snapshot}
+        timeZone={timeZone}
         onClose={onClose}
         onSaved={onSaved}
         onSnapshot={onSnapshot}
@@ -92,6 +96,7 @@ export function AppointmentPanel({
       calendars={calendars}
       staff={staff}
       snapshot={snapshot}
+      timeZone={timeZone}
       fixtures={fixtures}
       onClose={onClose}
       onSaved={onSaved}
@@ -99,36 +104,70 @@ export function AppointmentPanel({
   );
 }
 
-function Detail({ event, locationId, snapshot, onClose, onSaved, onSnapshot }: {
+function Detail({ event, locationId, timeZone, onClose, onSaved, onSnapshot }: {
   event: GridEvent;
   locationId: string;
-  snapshot: CalendarSnapshot | null;
+  timeZone?: string;
   onClose: () => void;
   onSaved: () => void;
   onSnapshot: (snapshot: CalendarSnapshot) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [credit, setCredit] = useState('');
+  const [askWho, setAskWho] = useState(false);
   const [status, setStatus] = useState(event.status);
   const open = status === 'confirmed' || status === 'pending';
   const appointment = toAppointment({ ...event, status });
-  const when = new Date(event.start).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const timeFormat: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+  const when = new Date(event.start).toLocaleString(undefined, timeFormat);
+  const lead = !!event.leadAppointmentId;
+  // Member check-in opens 24 hours ahead; lead outcomes are recorded from the start time.
+  const leadTime = lead ? 0 : 86_400_000;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const early = nowMs < Date.parse(event.startsAt) - leadTime;
+  const [instructorId, setInstructorId] = useState('');
+  const [instructorRefused, setInstructorRefused] = useState(false);
+  const [instructors, setInstructors] = useState<{ id: string; first_name: string; last_name: string | null }[]>([]);
+  const needsInstructor = !lead && (instructorRefused || (!event.coachId && event.sessionTypeCategory !== 'cage'));
+  const chooseInstructor = open && !early && needsInstructor;
 
-  async function outcome(next: 'completed' | 'no_show' | 'cancelled') {
+  useEffect(() => {
+    if (!open) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [open]);
+
+  useEffect(() => {
+    if (!chooseInstructor) return;
+    let active = true;
+    fetchCheckInInstructors(locationId)
+      .then(rows => { if (active) setInstructors(rows); })
+      .catch(() => { if (active) setError('Instructors could not be loaded.'); });
+    return () => { active = false; };
+  }, [chooseInstructor, locationId]);
+
+  async function outcome(next: 'completed' | 'no_show' | 'cancelled' | 'undo_no_show', cancelledBy?: 'gym' | 'member') {
     setBusy(true);
     setError('');
+    setCredit('');
+    setAskWho(false);
     try {
-      await applyAppointmentOutcome({
+      const result = await applyAppointmentOutcome({
+        cancelledBy,
         locationId,
         leadAppointmentId: event.leadAppointmentId,
         bookingId: event.bookingId,
         status: next,
-        actualCoachId: event.coachId ?? undefined,
+        actualCoachId: needsInstructor ? instructorId || undefined : event.coachId ?? undefined,
       });
-      setStatus(next === 'completed' ? 'completed' : next);
+      setStatus(next === 'undo_no_show' ? 'confirmed' : next);
+      if (result) setCredit(result.creditRestored ? '1 session credit was returned.' : 'No session credit was returned.');
       onSaved();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The appointment was not updated.');
+      const message = cause instanceof Error ? cause.message : 'The appointment was not updated.';
+      if (/instructor/i.test(message)) setInstructorRefused(true);
+      setError(message);
     } finally {
       setBusy(false);
     }
@@ -147,22 +186,42 @@ function Detail({ event, locationId, snapshot, onClose, onSaved, onSnapshot }: {
         <div><dt>Calendar</dt><dd>{event.calendarName}</dd></div>
         <div><dt>Staff</dt><dd>{displayStaff(event.staff)}</dd></div>
         <div><dt>Time</dt><dd>{when}</dd></div>
-        <div><dt>Status</dt><dd>{statusLabel(status)}</dd></div>
+        <div><dt>Status</dt><dd>{statusLabel(status, lead || !!event.isLead)}</dd></div>
       </dl>
       <p className="ui-helper">{event.phone || 'No phone'} · {event.email || 'No email'}</p>
       {error && <p role="alert">{error}</p>}
+      {credit && <p className="ui-helper" role="status">{credit}</p>}
+      {open && early && (
+        <p className="ui-helper" role="status">
+          {lead ? 'Check In and No-show open' : 'Check-in opens'} {new Date(Date.parse(event.start) - leadTime).toLocaleString(undefined, timeFormat)}.
+        </p>
+      )}
+      {chooseInstructor && (
+        <label className="ui-field">
+          <span className="ui-label">Who taught this lesson?</span>
+          <select className="ui-input" aria-label="Who taught this lesson?" value={instructorId} disabled={busy} onChange={change => setInstructorId(change.target.value)}>
+            <option value="">Choose instructor</option>
+            {instructors.map(person => <option key={person.id} value={person.id}>{[person.first_name, person.last_name].filter(Boolean).join(' ')}</option>)}
+          </select>
+        </label>
+      )}
       <div className="cal-sheet-actions">
         {event.conversationHref && <a className="ui-btn ui-btn--secondary ui-btn--sm" href={event.conversationHref}>Open conversation</a>}
+        {canUndoNoShow({ ...event, status }, nowMs, timeZone) && <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" disabled={busy} onClick={() => void outcome('undo_no_show')}>Undo no-show</button>}
+        {askWho && <p className="ui-helper">Gym cancelled returns the session credit. Member asked follows the cancellation cut-off.</p>}
         {open && <>
-          <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" disabled={busy} onClick={() => void outcome('completed')}>Showed</button>
-          <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" disabled={busy} onClick={() => void outcome('no_show')}>No-show</button>
-          <button type="button" className="ui-btn ui-btn--danger ui-btn--sm" disabled={busy} onClick={() => void outcome('cancelled')}>Cancel</button>
+          {!early && <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" disabled={busy || (needsInstructor && !instructorId)} onClick={() => void outcome('completed')}>Check In</button>}
+          {!(early && lead) && <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" disabled={busy} onClick={() => void outcome('no_show')}>No-show</button>}
+          {askWho ? <>
+            <button type="button" className="ui-btn ui-btn--danger ui-btn--sm" disabled={busy} onClick={() => void outcome('cancelled', 'gym')}>Gym cancelled</button>
+            <button type="button" className="ui-btn ui-btn--danger ui-btn--sm" disabled={busy} onClick={() => void outcome('cancelled', 'member')}>Member asked</button>
+            <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={() => setAskWho(false)}>Keep booking</button>
+          </> : <button type="button" className="ui-btn ui-btn--danger ui-btn--sm" disabled={busy} onClick={() => lead || event.isLead || event.leadAppointmentId ? void outcome('cancelled') : setAskWho(true)}>Cancel</button>}
         </>}
       </div>
-      {event.leadAppointmentId && snapshot && (
+      {event.leadAppointmentId && locationId && (
         <CRMAppointmentReschedule
           appointment={appointment}
-          snapshot={snapshot}
           locationId={locationId}
           live
           onSaved={next => { onSnapshot(next); onSaved(); }}
@@ -172,12 +231,13 @@ function Detail({ event, locationId, snapshot, onClose, onSaved, onSnapshot }: {
   );
 }
 
-function Create({ locationId, start, calendars, staff, snapshot, fixtures, onClose, onSaved }: {
+function Create({ locationId, start, calendars, staff, snapshot, timeZone, fixtures, onClose, onSaved }: {
   locationId: string;
   start: Date;
   calendars: BookableCalendar[];
   staff: StaffChoice[];
   snapshot: CalendarSnapshot | null;
+  timeZone?: string;
   fixtures?: AppointmentFixtures;
   onClose: () => void;
   onSaved: () => void;
@@ -281,19 +341,26 @@ function Create({ locationId, start, calendars, staff, snapshot, fixtures, onClo
     return leadHits.filter(item => item.name.toLowerCase().includes(term)).slice(0, 8);
   }, [leadHits, contactName]);
 
-  const zone = snapshot?.calendars.find(item => item.id === calendarId)?.timezone;
+  const zone = snapshot?.calendars.find(item => item.id === calendarId)?.timezone || timeZone;
+  /** The typed gym time as an instant; null while incomplete. */
+  const typedInstant = () => {
+    const [date, time] = when.split('T');
+    if (!date || !time) return null;
+    const instant = timeZone ? zonedWallTimeToUtc(date, time, timeZone) : new Date(when);
+    return Number.isFinite(instant.getTime()) ? instant : null;
+  };
   const memberBlockReason = !lead
     ? getAthleteBookingBlockReason(
         member?.membership,
-        when && Number.isFinite(Date.parse(when)) ? [new Date(when).toISOString()] : [],
+        typedInstant() ? [typedInstant()!.toISOString()] : [],
       )
     : null;
 
   async function saveMember(event: React.FormEvent) {
     event.preventDefault();
     if (busy || !member || !selectedType || !locationId || memberBlockReason) return;
-    const startAt = new Date(when);
-    if (!Number.isFinite(startAt.getTime()) || startAt <= new Date()) { setError('Choose a future date and time.'); return; }
+    const startAt = typedInstant();
+    if (!startAt || startAt <= new Date()) { setError('Choose a future date and time.'); return; }
     const payload = {
       kid_id: member.id,
       location_id: locationId,

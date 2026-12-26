@@ -1,4 +1,5 @@
 const { test, beforeEach } = require('node:test');
+const ownerScope = require('./helpers/owner-scope-passthrough.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -19,6 +20,7 @@ const { createRoot } = require('react-dom/client');
 let auth, provider, deliveries;
 const load = Module._load;
 Module._load = function (id, ...args) {
+  if (ownerScope[id]) return ownerScope[id];
   if (id === '@/lib/supabase/requestAuth') return { getRequestAuth: async () => auth };
   if (id === 'next/navigation') return { useRouter: () => ({}), useSearchParams: () => new URLSearchParams() };
   if (id.startsWith('@/')) id = path.resolve(__dirname, '..', id.slice(2));

@@ -102,6 +102,8 @@ test('new customer: family, athlete and pack are created together; kids get no t
   assert.equal(db.tables.memberships.length, 1);
   assert.equal(db.tables.memberships[0].kid_id, db.tables.kids[0].id);
   assert.equal(db.tables.memberships[0].plan_name, '5-Pack: Hitting');
+  // A date-only start would sort behind plans added earlier the same day.
+  assert.match(db.tables.memberships[0].started_at, /T\d{2}:\d{2}:\d{2}/);
 });
 
 test('a failed pack insert returns 500 and leaves no orphan family or athlete', async () => {

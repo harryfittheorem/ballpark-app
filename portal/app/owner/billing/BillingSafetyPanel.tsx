@@ -71,9 +71,9 @@ export function BillingSafetyPanel() {
     setPending(draft); void submit(draft);
   }
   return <OCard>
-    <SectionHeader title="Payment safety and adjustments" />
-    <div className="gx-card-body">
-      <p>Refunds preserve the original gross collection. Invoice voids, write-offs, credits, fee reimbursement and refund entitlement are separate financial decisions. Undefined policies are blocked.</p>
+    <SectionHeader title="Refunds" />
+    <div id="billing-adjustments" className="gx-card-body">
+      <p>Staff refund a payment from this billing page. The original charge stays in the ledger. Invoice voids, write-offs, and fee reimbursement stay separate.</p>
       {message && <p role="status">{message}</p>}
       {data && <>
         <label>Payment to refund
