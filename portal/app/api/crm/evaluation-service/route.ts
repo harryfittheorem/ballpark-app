@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { crmContext } from "@/lib/crm/context";
 import { setEvaluationService } from "@/lib/crm/evaluation-service";
 import { assertUUID } from "@/lib/crm/local";
@@ -21,7 +22,7 @@ async function authorizedLocation(request: Request, locationId: string) {
   return { ctx, location };
 }
 
-export async function GET(request: Request) {
+async function onGET(request: Request) {
   try {
     const locationId = new URL(request.url).searchParams.get("location_id") || "";
     const { ctx, location } = await authorizedLocation(request, locationId);
@@ -50,7 +51,7 @@ export async function GET(request: Request) {
   } catch (error) { return fail(error); }
 }
 
-export async function POST(request: Request) {
+async function onPOST(request: Request) {
   try {
     const body = await request.json() as { location_id?: string; session_type_id?: string };
     const { ctx, location } = await authorizedLocation(request, body.location_id || "");
@@ -64,3 +65,6 @@ export async function POST(request: Request) {
     return Response.json({ service }, { headers: noStore });
   } catch (error) { return fail(error); }
 }
+
+export const GET = ownerRoute(onGET, { crm: true });
+export const POST = ownerRoute(onPOST, { crm: true });

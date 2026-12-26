@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
@@ -26,7 +27,7 @@ export interface TextLinkDeps {
  * Emails a checkout and waiver link for a test recipient. The membership is
  * created as pending_enrollment and no family_waivers row is written here.
  */
-export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, deps?: TextLinkDeps) {
+async function onPOST(req: Request, _ctx?: unknown, lookup?: UserLookup, deps?: TextLinkDeps) {
   const auth = await requireOwnerAdmin(req, lookup);
   if (!auth.ok) {
     return NextResponse.json({
@@ -131,3 +132,5 @@ async function defaultStore(origin: string): Promise<CheckoutStore | null> {
   const { createServiceClient } = await import('@/lib/supabase/serviceClient');
   return supabaseCheckoutStore(createServiceClient() as never, origin);
 }
+
+export const POST = ownerRoute(onPOST);

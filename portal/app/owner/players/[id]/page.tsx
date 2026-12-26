@@ -1,9 +1,11 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { Fragment } from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { getScopedPlayer } from '@/lib/supabase/playerProfile';
 import { getMemberDetail, getBookingFormOptions, getPlayerCoachingHistory, type CoachLessonDetail } from '@/lib/supabase/ownerQueries';
+import { scopedCoachingHistory } from '@/lib/owner/scopedCoaching';
 import { getPaymentAdjustments, formatDisputeBadgeLabel } from '@/lib/billing/adjustments';
 import { MemberDetailContent, ZeroMembershipPlayerView } from '../../members/[id]/MemberDetailContent';
 import { playerHref } from '@/lib/playerLinks';
@@ -14,7 +16,7 @@ import { resolvePlayerTabFromSearchParams } from './playerTabUtils';
 
 export const metadata = { title: 'Player profile — Clubhouse by Infinite Hitting' };
 
-export default async function PlayerPage({ params, searchParams }: {
+async function PlayerPage({ params, searchParams }: {
   params: Promise<{ id: string }>;
   searchParams: Promise<{ membership?: string; paymentsPage?: string; lessonsPage?: string; section?: string }>;
 }) {
@@ -39,7 +41,7 @@ export default async function PlayerPage({ params, searchParams }: {
   const [detail, bookingOptions, lessonHistory, payments, siblingsRes] = await Promise.all([
     selected ? getMemberDetail(historyClient, tenantId, selected.id, true) : Promise.resolve(null),
     getBookingFormOptions(historyClient, tenantId),
-    getPlayerCoachingHistory(client, id, lessonsPage),
+    scopedCoachingHistory(id, lessonsPage).then(scoped => scoped ?? getPlayerCoachingHistory(client, id, lessonsPage)),
     player.memberships.length ? historyClient.from('payment_events')
       .select('id, membership_id, created_at, amount_cents, payment_method, status', { count: 'exact' })
       .eq('tenant_id', tenantId).in('membership_id', player.memberships.map(m => m.id))
@@ -301,3 +303,5 @@ function lessonStatusLabel(status: string): string {
   if (status === 'cancelled') return 'Cancelled';
   return status || 'Not recorded';
 }
+
+export default ownerPage(PlayerPage, { ids: { id: 'kid', membership: 'membership' } });

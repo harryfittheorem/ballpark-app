@@ -16,8 +16,12 @@ export interface GridEvent {
   calendarId: string;
   calendarName: string;
   staff: string;
+  /** Gym wall-clock time, for drawing: local date getters read the gym's clock. */
   start: string;
   end: string;
+  /** The real instants, for saving and for comparing with now. */
+  startsAt: string;
+  endsAt: string;
   status: string;
   phone: string | null;
   email: string | null;
@@ -25,6 +29,8 @@ export interface GridEvent {
   conversationHref: string | null;
   contactHref: string | null;
   leadAppointmentId: string | null;
+  /** True for any lead booking, including ones with no appointment record. */
+  isLead?: boolean;
   bookingId: string | null;
   coachId?: string | null;
   actualCoachId?: string | null;
@@ -41,6 +47,7 @@ export interface StaffChoice {
 interface BookingSource {
   locationId?: string;
   locationName?: string;
+  timeZone?: string;
   id: string;
   kidName: string;
   attending?: string | null;
@@ -76,6 +83,28 @@ interface AppointmentSource {
   status: string;
 }
 
+/**
+ * The same clock reading as at the gym, expressed in this device's zone, so
+ * ordinary local date code shows gym time. Never save the result.
+ */
+export function wallDate(value: string | number | Date, timeZone?: string): Date {
+  const instant = new Date(value);
+  if (!timeZone || Number.isNaN(instant.getTime())) return instant;
+  try {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }).formatToParts(instant).map(part => [part.type, part.value]));
+    return new Date(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+  } catch {
+    return instant;
+  }
+}
+
+function wallIso(value: string, timeZone?: string): string {
+  const date = wallDate(value, timeZone);
+  return Number.isNaN(date.getTime()) ? value : date.toISOString();
+}
+
 export function calendarHue(id: string): number {
   let hash = 2166136261;
   for (let index = 0; index < id.length; index += 1) {
@@ -85,15 +114,23 @@ export function calendarHue(id: string): number {
   return CALENDAR_HUES[(hash >>> 0) % CALENDAR_HUES.length];
 }
 
-export function statusLabel(status: string): string {
+/** A completed lead appointment is a sales outcome (“Showed”); a member booking was checked in. */
+export function statusLabel(status: string, lead: boolean): string {
   switch (status.toLowerCase()) {
     case 'no_show': return 'No-show';
     case 'confirmed': return 'Confirmed';
     case 'pending': return 'Pending';
     case 'cancelled': return 'Cancelled';
-    case 'completed': return 'Showed';
+    case 'completed': return lead ? 'Showed' : 'Checked in';
     default: return status.replaceAll('_', ' ');
   }
+}
+
+/** A member’s no-show can be undone until the session’s day ends at the gym. The database decides. */
+export function canUndoNoShow(event: Pick<GridEvent, 'status' | 'startsAt' | 'bookingId' | 'leadAppointmentId' | 'isLead'>, nowMs: number, timeZone?: string): boolean {
+  if (event.status !== 'no_show' || !event.bookingId || event.leadAppointmentId || event.isLead) return false;
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  return day.format(nowMs) <= day.format(new Date(event.startsAt));
 }
 
 export function isCancelled(status: string): boolean {
@@ -245,8 +282,10 @@ export function bookingToEvent(booking: BookingSource): GridEvent {
     calendarId: booking.calendarId || (lead ? 'leads' : MEMBER_CALENDAR_ID),
     calendarName: booking.calendarName || (lead ? 'Lead calendar' : 'Member sessions'),
     staff,
-    start: booking.scheduledStart,
-    end: booking.scheduledEnd || booking.scheduledStart,
+    start: wallIso(booking.scheduledStart, booking.timeZone),
+    end: wallIso(booking.scheduledEnd || booking.scheduledStart, booking.timeZone),
+    startsAt: booking.scheduledStart,
+    endsAt: booking.scheduledEnd || booking.scheduledStart,
     status: booking.status,
     phone: booking.contactPhone ?? null,
     email: booking.contactEmail ?? null,
@@ -254,6 +293,7 @@ export function bookingToEvent(booking: BookingSource): GridEvent {
     conversationHref: booking.conversationHref ?? null,
     contactHref: booking.contactHref ?? null,
     leadAppointmentId: booking.leadAppointmentId ?? null,
+    isLead: lead,
     bookingId: booking.id,
     coachId: booking.coachId ?? null,
     actualCoachId: booking.actualCoachId ?? null,
@@ -263,7 +303,7 @@ export function bookingToEvent(booking: BookingSource): GridEvent {
   };
 }
 
-export function appointmentToEvent(appointment: AppointmentSource, roleBase: string): GridEvent {
+export function appointmentToEvent(appointment: AppointmentSource, roleBase: string, timeZone?: string): GridEvent {
   const contact = leadContact({
     parent: appointment.parent,
     athlete: appointment.athlete,
@@ -276,8 +316,10 @@ export function appointmentToEvent(appointment: AppointmentSource, roleBase: str
     calendarId: appointment.calendar_id || 'leads',
     calendarName: appointment.calendar_name || 'Lead calendar',
     staff: appointment.host || '',
-    start: appointment.starts_at,
-    end: appointment.ends_at || appointment.starts_at,
+    start: wallIso(appointment.starts_at, timeZone),
+    end: wallIso(appointment.ends_at || appointment.starts_at, timeZone),
+    startsAt: appointment.starts_at,
+    endsAt: appointment.ends_at || appointment.starts_at,
     status: appointment.status,
     phone: contact.phone,
     email: contact.email,
@@ -285,6 +327,7 @@ export function appointmentToEvent(appointment: AppointmentSource, roleBase: str
     conversationHref: contact.conversationHref,
     contactHref: contact.contactHref,
     leadAppointmentId: appointment.id,
+    isLead: true,
     bookingId: null,
   };
 }

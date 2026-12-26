@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { jsonError, noStore, requireOwnerVideoApi, requireScopedPlayer } from '@/lib/playerVideos/access';
 import { getPlayerVideo } from '@/lib/playerVideos/queries';
 import { parsePatchVideoBody, parseUuid, PlayerVideoError } from '@/lib/playerVideos/validation';
@@ -5,7 +6,7 @@ import { parsePatchVideoBody, parseUuid, PlayerVideoError } from '@/lib/playerVi
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function PATCH(req: Request, ctx: { params: Promise<{ id: string; videoId: string }> }) {
+async function onPATCH(req: Request, ctx: { params: Promise<{ id: string; videoId: string }> }) {
   try {
     const auth = await requireOwnerVideoApi();
     if (!auth.ok) return auth.response;
@@ -35,7 +36,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string; v
   }
 }
 
-export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string; videoId: string }> }) {
+async function onDELETE(_req: Request, ctx: { params: Promise<{ id: string; videoId: string }> }) {
   try {
     const auth = await requireOwnerVideoApi();
     if (!auth.ok) return auth.response;
@@ -61,3 +62,6 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string;
     return jsonError(err);
   }
 }
+
+export const PATCH = ownerRoute(onPATCH, { ids: { id: 'kid', video_id: 'player_video' } });
+export const DELETE = ownerRoute(onDELETE, { ids: { id: 'kid', video_id: 'player_video' } });

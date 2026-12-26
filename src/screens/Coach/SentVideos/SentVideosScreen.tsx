@@ -18,7 +18,6 @@
 import { Send } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   RefreshControl,
   Text,
@@ -27,6 +26,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonList } from '@/components/ui/Skeleton';
 import { useSentCoachMessages } from '@/hooks/useSentCoachMessages';
 import { colors } from '@/theme';
 import { errorMessage } from '@/utils/error';
@@ -60,9 +60,7 @@ export default function SentVideosScreen() {
   if (isPending) {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}>
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.gold} size="large" />
-        </View>
+        <View style={{ flex: 1, padding: 16 }}><SkeletonList rows={6} /></View>
       </SafeAreaView>
     );
   }

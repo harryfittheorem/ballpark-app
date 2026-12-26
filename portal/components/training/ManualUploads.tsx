@@ -73,7 +73,7 @@ export function ManualUploads({ overview, onSaved }: { overview: TrainingOvervie
     } finally { lock.current = false; setBusy(false); }
   }
   return <section className={styles.stack}>
-    <div><h2>Bring your training files into Ballpark</h2><p className={styles.muted}>Upload original files and videos, review each verified asset, then create unpublished course drafts. Nothing is automatically published.</p></div>
+    <div><h2>Bring your training files into Clubhouse</h2><p className={styles.muted}>Upload original files and videos, review each verified asset, then create unpublished course drafts. Nothing is automatically published.</p></div>
     <div className={`${styles.panel} ${styles.stack}`}>
       <h3>1. Upload files & videos</h3>
       <p className={styles.muted}>PDF, Word, Excel, PowerPoint, ZIP, plain text, CSV, JPG/PNG/GIF/WebP images, MP4, WebM and MP3 · up to 250 MB per file. Each file uploads privately and is confirmed separately. Originals are retained as attachments; uploading does not convert documents or unpack ZIP archives into lessons.</p>
@@ -126,7 +126,7 @@ export function DriveSource({ onSaved }: { onSaved: () => Promise<void> }) {
   const [title, setTitle] = useState('');
   const [batchId, setBatchId] = useState('');
   const action = useAction();
-  return <section className={`${styles.panel} ${styles.stack}`}><h2>Files shared through Google Drive?</h2><p className={styles.muted}>For now, download the original files from Drive and upload them here. A private Drive link requires authorized access from its owner. Ballpark does not sync Drive or copy media from a registered link.</p>
+  return <section className={`${styles.panel} ${styles.stack}`}><h2>Files shared through Google Drive?</h2><p className={styles.muted}>For now, download the original files from Drive and upload them here. A private Drive link requires authorized access from its owner. Clubhouse does not sync Drive or copy media from a registered link.</p>
     <details><summary className="cursor-pointer text-sm text-gold">Optional: register a Drive source for follow-up</summary>
       <form className={`${styles.stack} mt-4`} onSubmit={event => { event.preventDefault(); void action.run(async () => {
         const parsed = new URL(url.trim());

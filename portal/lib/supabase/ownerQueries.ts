@@ -35,7 +35,13 @@ import {
   type TimelineEventStatus,
   type MemberTimelineCrmThreadEvent,
 } from '@/lib/owner/member-timeline';
-import { evaluateMemberRisk } from '@/lib/owner/riskDetails';
+import {
+  AT_RISK_NO_SESSION_DAYS,
+  FAILED_PAYMENT_WINDOW_DAYS,
+  evaluateMemberRisk,
+  isAtRiskMembership,
+} from '@/lib/owner/riskDetails';
+import { formatShortTxId } from '@/lib/transactionsTableUtils';
 
 export type {
   BookingStatus,
@@ -63,26 +69,7 @@ function relativeTime(ts: string | null): string {
 
 // ─── Shared member definitions ──────────────────────────────────────────────
 
-/** A member is at risk after this many days without a completed session. */
-export const AT_RISK_NO_SESSION_DAYS = 21;
-/** A failed payment within this many days makes a member at risk. */
-export const FAILED_PAYMENT_WINDOW_DAYS = 30;
-
-/**
- * The one at-risk rule for the overview count, the retention follow-up list
- * and every tool that reports them: an active or paused membership (never
- * cancelled or pending) with no completed session in the last
- * AT_RISK_NO_SESSION_DAYS days, or a failed payment in the last
- * FAILED_PAYMENT_WINDOW_DAYS days.
- */
-export function isAtRiskMembership(input: {
-  status: string;
-  hasRecentSession: boolean;
-  hasRecentFailedPayment: boolean;
-}): boolean {
-  if (input.status !== 'active' && input.status !== 'paused') return false;
-  return !input.hasRecentSession || input.hasRecentFailedPayment;
-}
+export { AT_RISK_NO_SESSION_DAYS, FAILED_PAYMENT_WINDOW_DAYS, isAtRiskMembership };
 
 /** The one cancelled-member rule: a membership whose status is cancelled. */
 export const CANCELLED_MEMBERSHIP_STATUS = 'cancelled';
@@ -364,7 +351,7 @@ export async function getOwnerKPIs(supabase: SupabaseClient, tenantId: string, s
     // overview count and the retention follow-up list cannot drift apart.
     supabase
       .from('memberships')
-      .select('id, status, kid_id, kids!inner(id), families!inner(id)')
+      .select('id, status, kid_id, started_at, kids!inner(id), families!inner(id)')
       .eq('tenant_id', tenantId)
       .in('status', ['active', 'paused']),
   ]);
@@ -428,11 +415,12 @@ export async function getOwnerKPIs(supabase: SupabaseClient, tenantId: string, s
   const churnedMtd = churnedRows.length;
   const churnedMrrImpact = churnedRows.reduce((s, m) => s + (m.amount_cents ?? 0), 0) / 100;
 
-  const atRiskCount = ((atRiskEligibleRes.data ?? []) as { id: string; status: string; kid_id: string }[])
+  const atRiskCount = ((atRiskEligibleRes.data ?? []) as { id: string; status: string; kid_id: string; started_at?: string | null }[])
     .filter(m => isAtRiskMembership({
       status: m.status,
       hasRecentSession: atRiskSignals.recentSessionKids.has(m.kid_id),
       hasRecentFailedPayment: atRiskSignals.failedMembershipIds.has(m.id),
+      startedAt: m.started_at ?? null,
     })).length;
 
   return {
@@ -460,8 +448,19 @@ export async function getOwnerKPIs(supabase: SupabaseClient, tenantId: string, s
 
 // ─── Members ────────────────────────────────────────────────────────────────
 
-export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string, strict = false): Promise<OwnerMember[]> {
-  const { data: rows, error } = await supabase
+// Keep the risk/sort projection complete past PostgREST's default row cap.
+async function directoryRows<T>(query:{range:(from:number,to:number)=>PromiseLike<{data:T[]|null;error:unknown}>}) {
+  const rows:T[]=[];
+  for(let offset=0;;offset+=500){
+    const {data,error}=await query.range(offset,offset+499);
+    if(error || !data) throw Error('Member follow-up data is unavailable. Please retry.');
+    rows.push(...data);
+    if(data.length<500) return {data:rows,error:null};
+  }
+}
+
+export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string, strict = false, directoryIndex = false, selectedIds?: string[]): Promise<OwnerMember[]> {
+  const memberships = () => supabase
     .from('memberships')
     .select(`
       id,
@@ -484,8 +483,11 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       families!inner(parent_first_name, parent_last_name, parent_email, parent_phone, card_last4, card_brand, card_exp_month, card_exp_year, last_active_at)
     `)
     .eq('tenant_id', tenantId)
-    .order('started_at', { ascending: false });
+    .order('started_at', { ascending: false }).order('id');
 
+  if (selectedIds?.length === 0) return [];
+  const query = selectedIds ? memberships().in('id',selectedIds) : memberships();
+  const {data:rows,error} = directoryIndex ? await directoryRows(query) : await query;
   if (error || !rows) {
     if (strict) throw new Error('Member follow-up data is unavailable. Please retry.');
     console.error('[getOwnerMembers] query error:', error?.message, '| tenantId:', tenantId);
@@ -495,49 +497,71 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
   const kidIds = [...new Set(rows.map(r => r.kid_id))];
   const membershipIds = rows.map(r => r.id);
 
+  if (!rows.length) return [];
   // The database returns at most 1000 rows per response. Read every page so a busy tenant's
   // last-session dates and lifetime totals are not silently cut off.
   const allPages = async <T,>(build: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>) => {
     const res = await pagedRows<T>(build);
     return { data: res.rows, error: res.error ? { message: 'Could not read every page.' } : null };
   };
-  const [memberReads, atRiskSignals] = await Promise.all([Promise.all([
-    allPages<{ kid_id: string; scheduled_start: string }>((from, to) => supabase
+  // Keep URL filters short. Each child/plan belongs to a single batch so
+  // most-recent-first evidence ordering is preserved within every group.
+  async function evidence<T>(ids:string[], build:(batch:string[])=>PromiseLike<{data:T[]|null;error:unknown}> & {
+    range:(from:number,to:number)=>PromiseLike<{data:T[]|null;error:unknown}>
+  }) {
+    if (!directoryIndex) return allPages<T>((from, to) => build(ids).range(from, to));
+    const data:T[]=[];
+    for(let i=0;i<ids.length;i+=120){
+      const page=await directoryRows(build(ids.slice(i,i+120)));
+      data.push(...page.data);
+    }
+    return {data,error:null};
+  }
+  const [memberReads, globalRisk] = await Promise.all([Promise.all([
+    evidence(kidIds,ids=>supabase
       .from('bookings')
       .select('kid_id, scheduled_start')
       .eq('tenant_id', tenantId)
       .eq('status', 'completed')
-      .in('kid_id', kidIds)
-      .order('scheduled_start', { ascending: false })
-      .order('id')
-      .range(from, to)),
-    allPages<{ membership_id: string | null; amount_cents: number; status: string }>((from, to) => supabase
+      .in('kid_id', ids)
+      .order('scheduled_start', { ascending: false }).order('id')),
+    directoryIndex ? {data:[],error:null} : allPages<{ membership_id: string | null; amount_cents: number; status: string }>((from, to) => supabase
       .from('payment_events')
       .select('membership_id, amount_cents, status')
       .eq('tenant_id', tenantId)
       .eq('status', 'paid')
       .order('id')
       .range(from, to)),
-    supabase
+    evidence(membershipIds,ids=>supabase
       .from('payment_events')
       .select('membership_id, error_code')
       .eq('tenant_id', tenantId)
       .eq('status', 'failed')
-      .in('membership_id', membershipIds)
+      .in('membership_id', ids)
       .gte('created_at', new Date(Date.now() - 30 * 86_400_000).toISOString())
-      .order('created_at', { ascending: false }),
-    supabase
+      .order('created_at', { ascending: false }).order('id')),
+    evidence(kidIds,ids=>supabase
       .from('coaching_measurements')
       .select('kid_id, recorded_on')
       .eq('tenant_id', tenantId)
-      .in('kid_id', kidIds)
-      .order('recorded_on', { ascending: false }),
-    supabase
+      .in('kid_id', ids)
+      .order('recorded_on', { ascending: false }).order('id')),
+    evidence(kidIds,ids=>supabase
       .from('kid_review_tracking')
       .select('kid_id, review_left')
       .eq('tenant_id', tenantId)
-      .in('kid_id', kidIds),
-  ]), loadAtRiskSignals(supabase, tenantId)]);
+      .in('kid_id', ids).order('kid_id')),
+  ]), directoryIndex ? null : loadAtRiskSignals(supabase, tenantId)]);
+  // Directory evidence is fully paged for the selected plans. Avoid a second
+  // tenant-wide scan for the same completed sessions and failed payments.
+  const now = Date.now();
+  const atRiskSignals = globalRisk ?? {
+    error:false, failedMembershipIds:new Set<string>(),
+    recentSessionKids:new Set((memberReads[0].data ?? []).filter(b=>{
+      const time = Date.parse(b.scheduled_start);
+      return time <= now && time > now - (AT_RISK_NO_SESSION_DAYS+1)*86_400_000;
+    }).map(b=>b.kid_id)),
+  };
   if (strict && (memberReads.some(result => result.error) || atRiskSignals.error)) throw new Error('Member follow-up data is unavailable. Please retry.');
   const [{ data: bookings }, { data: payments }, { data: recentFailed }, { data: recentMeasurements }, { data: reviewData }] = memberReads;
 
@@ -585,7 +609,8 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
     };
     const lastTs = lastBookingByKid[r.kid_id] ?? null;
     const days = daysSince(lastTs);
-    const hasFailedPayment = failedMembershipSet.has(r.id);
+    const hasRecentSession = atRiskSignals.recentSessionKids.has(r.kid_id);
+    const hasFailedPayment = atRiskSignals.failedMembershipIds.has(r.id) || failedMembershipSet.has(r.id);
     const lastReevalDate = lastReevalByKid[r.kid_id] ?? null;
     const reviewLeft = reviewLeftByKid[r.kid_id] ?? false;
 
@@ -598,6 +623,8 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       lastReevalDate,
       reviewLeft,
       lastActiveAt: fam.last_active_at,
+      startedAt: r.started_at ?? null,
+      hasRecentSession,
     });
 
     const planType = r.plan_type as 'eft' | 'otc';
@@ -617,19 +644,15 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
       status: riskEval.memberStatus,
       engagementScore: riskEval.engagementScore,
       churnRisk: riskEval.churnRisk,
-      lastSession: lastTs ? relativeTime(lastTs) : 'Not scheduled',
+      lastSession: lastTs ? relativeTime(lastTs) : 'None yet',
       daysSinceLastSession: lastTs ? days : null,
       nextCharge: nextChargeRaw === '—' ? 'Not scheduled' : nextChargeRaw,
-      mrr: isInactiveStatus ? 0 : r.amount_cents / 100,
+      mrr: isInactiveStatus || planType === 'otc' ? 0 : r.amount_cents / 100,
       lifetime: (lifetimeByMembership[r.id] ?? 0) / 100,
       joinedDate: formatJoinDate(r.started_at),
       riskReason: riskEval.riskReason,
       riskReasons: riskEval.riskReasons,
-      atRisk: isAtRiskMembership({
-        status: r.status,
-        hasRecentSession: atRiskSignals.recentSessionKids.has(r.kid_id),
-        hasRecentFailedPayment: atRiskSignals.failedMembershipIds.has(r.id),
-      }),
+      atRisk: riskEval.atRisk,
       cardLast4: fam.card_last4 ?? null,
       cardBrand: fam.card_brand ?? null,
       cardExpMonth: fam.card_exp_month ?? null,
@@ -653,7 +676,7 @@ export async function getOwnerMembers(supabase: SupabaseClient, tenantId: string
 
 // ─── Coaches ────────────────────────────────────────────────────────────────
 
-export async function getOwnerCoaches(supabase: SupabaseClient, tenantId: string): Promise<OwnerCoach[]> {
+export async function getOwnerCoaches(supabase: SupabaseClient, tenantId: string, limit?: LimitCoachHours): Promise<OwnerCoach[]> {
   const { data: coaches, error } = await supabase
     .from('coaches')
     .select('id, user_id, first_name, last_name, specialty, is_active, created_at, capabilities')
@@ -672,7 +695,7 @@ export async function getOwnerCoaches(supabase: SupabaseClient, tenantId: string
       .eq('tenant_id', tenantId)
       .in('actual_coach_id', coachIds)
       .gte('scheduled_start', ninetyDaysAgo),
-    getCoachHours(supabase, tenantId, ninetyDaysAgo.slice(0,10), new Date().toISOString().slice(0,10)),
+    getCoachHours(supabase, tenantId, ninetyDaysAgo.slice(0,10), new Date().toISOString().slice(0,10), limit),
   ]);
   if (bookingsRes.error || lessonReport === null) throw new Error('Coach lesson performance is unavailable. Please retry.');
 
@@ -808,13 +831,16 @@ export type StaffFamilyContact = {
 export async function getStaffFamilyDirectory(
   supabase: SupabaseClient,
   tenantId: string,
+  locationIds?:string[],
 ): Promise<StaffFamilyContact[]> {
-  const { data: families, error } = await supabase
+  if(locationIds&&!locationIds.length)return [];
+  const directory = supabase
     .from('families')
     .select('id, parent_first_name, parent_last_name, parent_phone, parent_email')
     .eq('tenant_id', tenantId)
     .order('parent_last_name');
-
+  const {data:families,error}=await (locationIds?directory.in('primary_location_id',locationIds):directory);
+  if(error&&locationIds)throw new Error('Member search unavailable.');
   if (error || !families) return [];
 
   const familyIds = families.map(f => f.id);
@@ -925,7 +951,7 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
   const { data: orderFailures, error: ordersError } = await supabase
     .from('orders')
     .select(`
-      id, amount_paid_cents, created_at, failure_reason,
+      id, amount_paid_cents, created_at,
       kid_id,
       kids!inner(first_name, last_name),
       families!inner(parent_first_name, parent_last_name, parent_email),
@@ -937,13 +963,11 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
     .order('created_at', { ascending: false });
 
   if (membershipError) throw new Error('Unable to load failed payment history. Please retry.');
-  // ordersError is non-fatal — store orders table may not have payment_method/products columns yet
-  if (ordersError) console.warn('[getFailedPayments] orders query skipped:', ordersError.message);
+  if (ordersError) throw new Error('Store payment history could not be loaded. Nothing changed. Retry the request.');
   const orderRows: FailedPayment[] = (orderFailures ?? []).map((row) => {
     const kid = row.kids as unknown as { first_name: string; last_name: string | null };
     const fam = row.families as unknown as { parent_first_name: string; parent_last_name: string | null; parent_email?: string | null };
     const product = row.products as unknown as { name: string };
-    const rowWithReason = row as unknown as { failure_reason?: string | null };
     const failedDate = new Date(row.created_at);
     const nextAttempt = new Date(failedDate.getTime() + 3 * 86_400_000);
 
@@ -958,7 +982,7 @@ export async function getFailedPayments(supabase: SupabaseClient, tenantId: stri
       package: product.name,
       failedDate: `${months[failedDate.getMonth()]} ${failedDate.getDate()}`,
       failedAt: row.created_at,
-      reason: rowWithReason.failure_reason ?? 'Card declined',
+      reason: 'Card declined',
       attempts: 1,
       nextAttempt: `${months[nextAttempt.getMonth()]} ${nextAttempt.getDate()}`,
       source: 'store_order' as const,
@@ -1122,7 +1146,7 @@ export async function getMissingInAction(supabase: SupabaseClient, tenantId: str
   const parse = (rel: string): number => {
     if (rel === 'Today') return 0;
     const m = rel.match(/^(\d+)d ago$/);
-    return m ? parseInt(m[1]) : (rel === 'Never' ? 9999 : 0);
+    return m ? parseInt(m[1]) : (rel === 'Never' || rel === 'None yet' ? 9999 : 0);
   };
 
   return {
@@ -1801,6 +1825,7 @@ export { getRetentionDataset } from '@/lib/retention/queries';
 export type ScheduleBooking = {
   locationName?: string;
   locationId?: string;
+  timeZone?: string;
   seriesId?: string;
   occurrenceNumber?: number;
   isCampBooking?: boolean;
@@ -1905,9 +1930,13 @@ export type RecentPaymentAdjustment = {
 export type RecentPaymentEvent = {
   id: string;
   date: string;
+  createdAt?: string;
   amount: number;
   status: 'paid' | 'failed' | 'refunded';
   method: string;
+  plan?: string;
+  reference?: string;
+  errorCode?: string | null;
   refundedAmount?: number;
   disputeState?: string | null;
   disputedAmount?: number;
@@ -2003,6 +2032,8 @@ export type MemberDetail = OwnerMember & {
   pointsBalance: number;
   timeline: TimelineEvent[];
   recentPayments: RecentPaymentEvent[];
+  paymentHistory?: RecentPaymentEvent[];
+  rawStatus?: string;
   stripeSubscriptionId: string | null;
   subscriptionStatus: 'active' | 'past_due' | 'payment_overdue' | 'cancelled' | 'paused' | 'none';
   nextBillingAt: string | null;
@@ -2058,6 +2089,37 @@ export type MemberDetail = OwnerMember & {
   homeworkTotal?: number;
   messageHistory?: MemberMessageRecord[];
 };
+
+function toPaymentEvent(
+  e: { id: string; amount_cents: number; payment_method: string | null; status: string; created_at: string; error_code?: string | null; stripe_payment_intent_id?: string | null },
+  adjSummary: Awaited<ReturnType<typeof getPaymentAdjustments>>['byPaymentId'] extends Map<string, infer V> ? V | undefined : never,
+  dateLabel: (iso: string) => string,
+  planName: string,
+): RecentPaymentEvent {
+  return {
+    id: e.id,
+    date: dateLabel(e.created_at),
+    createdAt: e.created_at,
+    amount: e.amount_cents / 100,
+    plan: planName,
+    reference: formatShortTxId(e.id, e.stripe_payment_intent_id ?? null),
+    status: e.status as 'paid' | 'failed' | 'refunded',
+    method: (e.payment_method ?? 'eft').toUpperCase(),
+    errorCode: e.error_code ?? null,
+    refundedAmount: adjSummary?.refundedDollars ?? 0,
+    disputeState: adjSummary?.disputeState ?? null,
+    disputedAmount: adjSummary?.disputedDollars ?? 0,
+    adjustments: (adjSummary?.items ?? []).map(item => ({
+      id: item.id,
+      kind: item.kind,
+      amount: item.amount,
+      state: item.state,
+      reason: item.reason,
+      date: dateLabel(item.updatedAt || item.createdAt),
+      createdAt: item.createdAt,
+    })),
+  };
+}
 
 export async function getMemberDetail(
   supabase: SupabaseClient,
@@ -2161,7 +2223,7 @@ export async function getMemberDetail(
     // Payment events — up to 50 for timeline + last 3 for billing card
     supabase
       .from('payment_events')
-      .select('id, amount_cents, payment_method, status, created_at, error_code')
+      .select('id, amount_cents, payment_method, status, created_at, error_code, stripe_payment_intent_id')
       .eq('tenant_id', tenantId)
       .eq('membership_id', membershipId)
       .order('created_at', { ascending: false })
@@ -2510,28 +2572,9 @@ export async function getMemberDetail(
     crmActivity: crmActivityRows,
   });
 
-  const recentPayments: RecentPaymentEvent[] = (paymentsRes.data ?? []).slice(0, 3).map(e => {
-    const adjSummary = memberAdjustments.byPaymentId.get(e.id as string);
-    return {
-      id: e.id,
-      date: dateLabel(e.created_at),
-      amount: e.amount_cents / 100,
-      status: e.status as 'paid' | 'failed' | 'refunded',
-      method: (e.payment_method ?? 'eft').toUpperCase(),
-      refundedAmount: adjSummary?.refundedDollars ?? 0,
-      disputeState: adjSummary?.disputeState ?? null,
-      disputedAmount: adjSummary?.disputedDollars ?? 0,
-      adjustments: (adjSummary?.items ?? []).map(item => ({
-        id: item.id,
-        kind: item.kind,
-        amount: item.amount,
-        state: item.state,
-        reason: item.reason,
-        date: dateLabel(item.updatedAt || item.createdAt),
-        createdAt: item.createdAt,
-      })),
-    };
-  });
+  const allPayments = (paymentsRes.data ?? []).map(e => toPaymentEvent(e, memberAdjustments.byPaymentId.get(e.id as string), dateLabel, (mem.plan_name as string | null) ?? 'Membership'));
+  const recentPayments: RecentPaymentEvent[] = allPayments.slice(0, 3);
+
 
   const now = Date.now();
   const lastBookingTs = lastBookingRes.data?.[0]?.scheduled_start ?? null;
@@ -2544,6 +2587,9 @@ export async function getMemberDetail(
     e => e.status === 'failed' && new Date(e.created_at).getTime() >= failedCutoffMs,
   );
   const hasFailedPayment = Boolean(recentFailedPayment);
+  const sessionCutoffMs = now - (AT_RISK_NO_SESSION_DAYS + 1) * 86_400_000;
+  const lastBookingMs = lastBookingTs ? new Date(lastBookingTs).getTime() : NaN;
+  const hasRecentSession = !Number.isNaN(lastBookingMs) && lastBookingMs > sessionCutoffMs && lastBookingMs <= now;
   const riskEval = evaluateMemberRisk({
     rawStatus,
     lastSessionAt: lastBookingTs,
@@ -2552,11 +2598,10 @@ export async function getMemberDetail(
     lastReevalDate: lastMeasurementOn,
     reviewLeft: reviewRow?.review_left ?? false,
     lastActiveAt: fam.last_active_at,
+    startedAt: (mem.started_at as string | null) ?? null,
+    hasRecentSession,
     now,
   });
-  const sessionCutoffMs = now - (AT_RISK_NO_SESSION_DAYS + 1) * 86_400_000;
-  const lastBookingMs = lastBookingTs ? new Date(lastBookingTs).getTime() : NaN;
-  const hasRecentSession = !Number.isNaN(lastBookingMs) && lastBookingMs > sessionCutoffMs && lastBookingMs <= now;
 
   // Subscription billing fields (Phase 3 + Task #240 pause)
   const stripeSubscriptionId = (mem.stripe_subscription_id as string | null) ?? null;
@@ -2633,18 +2678,14 @@ export async function getMemberDetail(
     status: riskEval.memberStatus,
     engagementScore: riskEval.engagementScore,
     churnRisk: riskEval.churnRisk,
-    lastSession: relativeTime(lastBookingTs),
+    lastSession: lastBookingTs ? relativeTime(lastBookingTs) : 'None yet',
     nextCharge: resolvedNextCharge,
-    mrr: isDetailPendingEnrollment ? 0 : mem.amount_cents / 100,
+    mrr: isDetailPendingEnrollment || planType === 'otc' ? 0 : mem.amount_cents / 100,
     lifetime,
     joinedDate: formatJoinDate(mem.started_at),
     riskReason: riskEval.riskReason,
     riskReasons: riskEval.riskReasons,
-    atRisk: isAtRiskMembership({
-      status: rawStatus,
-      hasRecentSession,
-      hasRecentFailedPayment: hasFailedPayment,
-    }),
+    atRisk: riskEval.atRisk,
     noReeval: riskEval.noReeval,
     daysSinceReeval: riskEval.daysSinceReeval,
     lastReevalDate: lastMeasurementOn,
@@ -2653,6 +2694,8 @@ export async function getMemberDetail(
     pointsBalance: kid.points_balance,
     timeline,
     recentPayments,
+    paymentHistory: allPayments,
+    rawStatus,
     stripeSubscriptionId,
     subscriptionStatus,
     nextBillingAt,
@@ -2861,6 +2904,8 @@ export type CoachHoursRow = {
   lessons: CoachLessonDetail[];
 };
 
+export type LimitCoachHours = (rows: CoachHoursRow[]) => Promise<CoachHoursRow[] | null>;
+
 export type CoachLessonDetail = {
   id: string; kid_name: string; scheduled_start: string; scheduled_end: string;
   actual_coach_name: string | null; scheduled_coach_name?: string | null;
@@ -2909,6 +2954,8 @@ export async function getCoachHours(
   tenantId: string,
   startDate: string,
   endDate: string,
+  /** Limits the report to the caller's locations. See lib/owner/scopedCoaching. */
+  limit?: LimitCoachHours,
 ): Promise<CoachHoursRow[] | null> {
   const { data, error } = await supabase
     .rpc('get_coaching_report', {
@@ -2921,7 +2968,7 @@ export async function getCoachHours(
     return null;
   }
 
-  return (data ?? []).map((r: Record<string, unknown>) => ({
+  const rows: CoachHoursRow[] = (data ?? []).map((r: Record<string, unknown>) => ({
     coach_id:        r.coach_id as string,
     coach_name:      r.coach_name as string,
     completed_count: Number(r.completed_count ?? 0),
@@ -2935,6 +2982,7 @@ export async function getCoachHours(
     first_anniversary: r.first_anniversary as string | null,
     lessons: (r.lessons ?? []) as CoachLessonDetail[],
   }));
+  return limit ? limit(rows) : rows;
 }
 
 // ─── Revenue Transactions (real payment_events for the report page) ───────────

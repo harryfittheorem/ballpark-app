@@ -1,3 +1,4 @@
+import PortalVitals from '@/components/PortalVitals';
 import { redirect } from "next/navigation";
 import { getRequestAuth, getSessionHint } from "@/lib/supabase/requestAuth";
 import { createServiceClient } from "@/lib/supabase/serviceClient";
@@ -17,7 +18,7 @@ export default async function HQLayout({ children }: { children: ReactNode }) {
   const superAdminRow = async (userId: string) =>
     await serviceClient.from("super_admins").select("id").eq("user_id", userId).maybeSingle();
   const hint = await getSessionHint();
-  const early = hint.userId ? superAdminRow(hint.userId) : null;
+  const early = hint.userId && hint.role === 'super_admin' ? superAdminRow(hint.userId) : null;
   early?.catch(() => {});
 
   const { user, session } = await getRequestAuth();
@@ -42,5 +43,5 @@ export default async function HQLayout({ children }: { children: ReactNode }) {
     redirect("/login?reason=unauthorized");
   }
 
-  return <HQShell email={user.email ?? ""}>{children}</HQShell>;
+  return <HQShell email={user.email ?? ""}>{process.env.REPLIT_DEPLOYMENT==='1' && <PortalVitals/>}{children}</HQShell>;
 }

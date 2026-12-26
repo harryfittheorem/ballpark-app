@@ -2,17 +2,19 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { OwnerTodayStackParamList } from '@/navigation/types';
 import { creditDetail, formatClock } from '@/owner/format';
-import { activeRoster, isUndoAvailable } from '@/owner/logic';
+import { activeRoster, awaitingStart, isNoShowUndoAvailable, isUndoAvailable } from '@/owner/logic';
 import { useOwner } from '@/owner/workspace';
 import type { RosterPerson } from '@/owner/types';
 import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
 import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
+import { useAttendanceActions, useTodayRefresh } from './attendanceActions';
+import { BookContactSearchSheet } from './BookContactSearchSheet';
 import { Avatar, BackHeader, OwnerPage, Pill, Sheet, useOwnerFrame } from './chrome';
 
 export default function AttendanceScreen() {
@@ -23,17 +25,33 @@ export default function AttendanceScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<OwnerTodayStackParamList, 'Attendance'>>();
   const route = useRoute<RouteProp<OwnerTodayStackParamList, 'Attendance'>>();
   const session = owner.session(route.params.sessionId);
-  const [memberId, setMemberId] = useState<string | null>(route.params.openMemberId ?? null);
+  // Picked by booking: siblings share a member id.
+  const [bookingId, setBookingId] = useState<string | null>(
+    () => session?.roster.find((row) => row.memberId === route.params.openMemberId)?.bookingId ?? null,
+  );
   const [draft, setDraft] = useState<number | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
   const [bookOpen, setBookOpen] = useState(false);
-  const person = session?.roster.find((row) => row.memberId === memberId && row.status !== 'cancelled') ?? null;
+  const person = session?.roster.find((row) => row.bookingId === bookingId && row.status !== 'cancelled') ?? null;
   const credits = person ? (draft ?? person.credits) : null;
   const delta = person && person.credits != null && credits != null ? credits - person.credits : 0;
   const timezone = owner.today?.timezone;
+  const attendance = useAttendanceActions();
+  const pull = useTodayRefresh(attendance.refreshFailed);
+  const open = person?.status === 'expected';
+  const early = !!person && !!session && awaitingStart(person, session, owner.nowMs());
+  const saving = !!person && !!owner.savingBookings[person.bookingId];
+
+  const move = async (bookingId: string, toSessionId: string) => {
+    // A session disappears with its last athlete, so follow the athlete then.
+    const emptiesSession = session?.roster.length === 1;
+    if ((await owner.moveBooking(bookingId, toSessionId)) && emptiesSession) {
+      navigation.setParams({ sessionId: toSessionId, openMemberId: undefined });
+    }
+  };
 
   const openPerson = (row: RosterPerson) => {
-    setMemberId(row.memberId);
+    setBookingId(row.bookingId);
     setDraft(row.credits);
   };
 
@@ -50,22 +68,26 @@ export default function AttendanceScreen() {
             </Pressable>
           )}
         />
-        <ScrollView contentContainerStyle={styles.scroll}>
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={ownerBright.gold} />}
+        >
           <Text style={styles.title}>{session?.title ?? 'Session'}</Text>
           <Text style={styles.sub}>
             {session ? `${formatClock(session.startIso, timezone)} · ${session.coachName} · ${activeRoster(session.roster).filter((row) => row.status === 'here').length} of ${activeRoster(session.roster).length} checked in` : 'This session is not on today’s board.'}
           </Text>
           <View style={styles.card}>
             {session ? activeRoster(session.roster).map((row) => {
-              const undo = isUndoAvailable(row.checkedInAt, owner.nowMs(), row.status);
+              const undo = !row.leadAppointmentId && isUndoAvailable(row.checkedInAt, owner.nowMs(), row.status);
+              const rowSaving = !!owner.savingBookings[row.bookingId];
               const here = row.status === 'here';
               return (
                 <View
                   key={row.bookingId}
-                  style={[styles.row, memberId === row.memberId && styles.rowOn]}
+                  style={[styles.row, bookingId === row.bookingId && styles.rowOn]}
                 >
                   <Pressable testID={`roster-${row.memberId}`} accessibilityRole="button" onPress={() => openPerson(row)} style={styles.identity}>
-                  <Avatar initials={row.initials} gold={memberId === row.memberId} />
+                  <Avatar initials={row.initials} gold={bookingId === row.bookingId} />
                   <View style={styles.copy}>
                     <Text style={styles.name}>{row.name}</Text>
                     <Text style={styles.meta}>
@@ -74,14 +96,19 @@ export default function AttendanceScreen() {
                   </View>
                 </Pressable>
                 {undo ? (
-                  <Pill testID={`undo-${row.memberId}`} label="Undo" tone="quiet" onPress={() => owner.undoCheckIn(row.bookingId)} />
+                  <Pill testID={`undo-${row.memberId}`} label="Undo" tone="quiet" loading={owner.savingBookings[row.bookingId] === 'undo'} disabled={rowSaving} onPress={() => attendance.undo(row.bookingId)} />
+                ) : null}
+                {row.status === 'no-show' && !row.leadAppointmentId && isNoShowUndoAvailable(session.startIso, timezone, owner.nowMs()) ? (
+                  <Pill testID={`undo-noshow-${row.memberId}`} label="Undo" tone="quiet" loading={owner.savingBookings[row.bookingId] === 'undo_noshow'} disabled={rowSaving} onPress={() => attendance.undoNoShow(row.bookingId)} />
                 ) : null}
                 {here ? (
                   <Text style={styles.here}>✓ Here</Text>
                 ) : row.status === 'no-show' ? (
                   <Text style={styles.noshow}>No-show</Text>
+                ) : awaitingStart(row, session, owner.nowMs()) ? (
+                  <Text style={styles.meta}>Opens at start</Text>
                 ) : (
-                  <Pill testID={`checkin-${row.memberId}`} label="Check In" tone="ink" onPress={() => owner.checkIn(row.bookingId)} />
+                  <Pill testID={`checkin-${row.memberId}`} label={rowSaving ? 'Saving…' : 'Check In'} tone="ink" loading={rowSaving} onPress={() => attendance.checkIn({ bookingId: row.bookingId, name: row.name, locationId: session.locationId })} />
                 )}
               </View>
               );
@@ -109,8 +136,9 @@ export default function AttendanceScreen() {
           </View>
         </ScrollView>
       </View>
+      {attendance.overlays}
 
-      <Sheet testID="member-sheet" visible={!!person} title={person?.name ?? 'Member'} onClose={() => setMemberId(null)}>
+      <Sheet testID="member-sheet" visible={!!person} title={person?.name ?? 'Member'} onClose={() => setBookingId(null)}>
         {person ? (
           <>
             <Text style={styles.meta}>{person.credits == null ? person.packName : `${person.packName} balance`}</Text>
@@ -138,8 +166,12 @@ export default function AttendanceScreen() {
                 />
               ) : null}
               <Pill testID="move-session" label="Move Session" tone="quiet" onPress={() => setMoveOpen(true)} />
-              <Pill testID="mark-noshow" label="Mark No-Show" tone="quiet" onPress={() => { owner.markNoShow(person.bookingId); setMemberId(null); }} />
-              <Pill testID="cancel-spot" label="Cancel Spot & Return Credit" tone="danger" onPress={() => { owner.cancelSpot(person.bookingId, true); setMemberId(null); }} />
+              {open && !early ? (
+                <Pill testID="mark-noshow" label="Mark No-Show" tone="quiet" disabled={saving} onPress={() => { attendance.noShow(person.bookingId); setBookingId(null); }} />
+              ) : null}
+              {open ? (
+                <Pill testID="cancel-spot" label="Cancel Spot" tone="danger" disabled={saving} onPress={() => { setBookingId(null); attendance.askCancel(person.bookingId, person.name, person.personKind === 'lead'); }} />
+              ) : null}
             </View>
           </>
         ) : null}
@@ -152,9 +184,9 @@ export default function AttendanceScreen() {
             testID={`move-to-${item.id}`}
             style={styles.moveRow}
             onPress={() => {
-              if (person) owner.moveBooking(person.bookingId, item.id);
+              if (person) void move(person.bookingId, item.id);
               setMoveOpen(false);
-              setMemberId(null);
+              setBookingId(null);
             }}
           >
             <Text style={styles.name}>{item.title}</Text>
@@ -163,21 +195,19 @@ export default function AttendanceScreen() {
         ))}
       </Sheet>
 
-      <Sheet testID="book-sheet" visible={bookOpen} title="Add to this session" onClose={() => setBookOpen(false)}>
-        {owner.state.members.filter((member) => !session?.roster.some((row) => row.memberId === member.id && row.status !== 'cancelled')).map((member) => (
-          <Pressable
-            key={member.id}
-            testID={`book-${member.id}`}
-            style={styles.moveRow}
-            onPress={() => {
-              if (session) owner.bookMember(session.id, member.id);
-              setBookOpen(false);
-            }}
-          >
-            <Text style={styles.name}>{member.name}</Text>
-          </Pressable>
-        ))}
-      </Sheet>
+      <BookContactSearchSheet
+        testID="book-sheet"
+        title="Add to this session"
+        visible={bookOpen}
+        locationId={session?.locationId}
+        // By athlete: live roster rows carry the family id, which siblings share.
+        excludeKidIds={session ? activeRoster(session.roster).map((row) => row.kidId) : []}
+        onClose={() => setBookOpen(false)}
+        onSelect={(member) => {
+          if (session) owner.bookMember(session.id, member.id, member);
+          setBookOpen(false);
+        }}
+      />
     </OwnerPage>
   );
 }

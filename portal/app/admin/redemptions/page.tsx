@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 /**
  * /admin/redemptions — front-desk fulfillment surface (v0.7 task #122).
  *
@@ -20,7 +21,7 @@ import { createClient } from "@/lib/supabase/server";
 import { fulfillByCode, fulfillById } from "./actions";
 import { RedemptionsView, type RedemptionPendingRow, type RedemptionRecentRow } from "@/app/admin/redemptions/RedemptionsView";
 
-export default async function RedemptionsPage({
+async function RedemptionsPage({
   searchParams,
 }: {
   searchParams?: Promise<{ ok?: string; error?: string }>;
@@ -68,3 +69,5 @@ export default async function RedemptionsPage({
     />
   );
 }
+
+export default ownerPage(RedemptionsPage);

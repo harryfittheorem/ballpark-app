@@ -1,8 +1,9 @@
 'use server';
 
+import { ownerAction } from '@/lib/owner/scope';
 import { requireSchedulingLocation } from '@/lib/scheduling';
 
-export async function fetchSchedulingResources(locationId: string) {
+export const fetchSchedulingResources = ownerAction({ args: ['location_id'] }, async function fetchSchedulingResources(locationId: string) {
   const { client, tenantId } = await requireSchedulingLocation(locationId, true);
   const [resources, history] = await Promise.all([
     client.from('scheduling_resources').select('id, cage_number, purpose, is_active')
@@ -12,9 +13,9 @@ export async function fetchSchedulingResources(locationId: string) {
   ]);
   if (resources.error || history.error) throw new Error('Resources could not be loaded.');
   return { resources: resources.data ?? [], history: history.data ?? [] };
-}
+});
 
-export async function saveSchedulingResource(input: {
+export const saveSchedulingResource = ownerAction({ soft: true }, async function saveSchedulingResource(input: {
   locationId: string; cage: string; purpose: string; active: boolean; reason: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
@@ -32,4 +33,4 @@ export async function saveSchedulingResource(input: {
     if (error) return { ok: false, error: 'The resource could not be saved.' };
     return { ok: true };
   } catch { return { ok: false, error: 'Not authorized, or the resource could not be saved.' }; }
-}
+});

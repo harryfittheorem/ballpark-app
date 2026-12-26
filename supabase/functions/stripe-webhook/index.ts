@@ -53,6 +53,7 @@ import {
 } from '../_shared/email.ts';
 import { billingWebhook, handleAdjustmentWebhook, isAdjustmentWebhookEvent, missingBillingSafetyTable, recordKnownAdjustments } from '../_shared/billing-reconciliation.ts';
 import { provider } from '../_shared/billing-safety.ts';
+import { invoicePaymentEventId } from '../_shared/invoice-payment-id.ts';
 
 const REPLAY_TOLERANCE_SECONDS = 300;
 
@@ -518,6 +519,31 @@ Deno.serve(async (req) => {
   const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
   const supabase = createClient(supabaseUrl, serviceKey);
+
+  // Front-desk POS payments, including paid card links, are recorded by the
+  // same database function the portal uses, so a repeat changes nothing. The
+  // portal's reconcile job sends the receipt.
+  const posObject = event.data.object as { id: string; amount?: number; amount_received?: number; metadata?: Record<string, string> };
+  if (event.type === 'payment_intent.succeeded' && posObject.metadata?.pos_payment_id) {
+    const { data: part, error: partError } = await supabase
+      .from('pos_order_payments')
+      .select('id, tenant_id, pos_order_id, amount_cents')
+      .eq('id', posObject.metadata.pos_payment_id)
+      .maybeSingle();
+    if (partError) return json({ error: { code: 'db_error', message: partError.message } }, 500);
+    if (
+      !part
+      || part.pos_order_id !== posObject.metadata.pos_order_id
+      || part.tenant_id !== posObject.metadata.tenant_id
+      || part.amount_cents !== (posObject.amount_received ?? posObject.amount)
+    ) {
+      console.warn(`[stripe-webhook] POS payment does not match an order part, ignoring pi=${posObject.id}`);
+      return json({ ok: true, ignored: true });
+    }
+    const { error: recordError } = await supabase.rpc('pos_record_payment', { p_payment_id: part.id, p_intent: posObject.id });
+    if (recordError) return json({ error: { code: 'db_error', message: recordError.message } }, 500);
+    return json({ ok: true });
+  }
 
   // Refund and dispute recording is the only path Harry approved (17 Dec 2026).
   // Other events keep today's handlers. With the flag off, these four events
@@ -1274,6 +1300,8 @@ Deno.serve(async (req) => {
       const { error: insertErr } = await supabase
         .from('payment_events')
         .insert({
+          // Mobile enrollment records the same first invoice under this key.
+          id: await invoicePaymentEventId(invoice.id),
           tenant_id: mem.tenant_id,
           family_id: mem.family_id,
           membership_id: mem.id,
@@ -1286,7 +1314,13 @@ Deno.serve(async (req) => {
           created_at: new Date().toISOString(),
         });
 
-      if (insertErr) {
+      if (insertErr?.code === '23505') {
+        // Already recorded concurrently; add only the event's account identity.
+        if (eventAccount) {
+          await supabase.from('payment_events').update({ stripe_account_id: eventAccount })
+            .eq('id', await invoicePaymentEventId(invoice.id));
+        }
+      } else if (insertErr) {
         console.error('[stripe-webhook] invoice.payment_succeeded insert error:', insertErr.message);
         return json({ error: { code: 'db_error', message: insertErr.message } }, 500);
       }

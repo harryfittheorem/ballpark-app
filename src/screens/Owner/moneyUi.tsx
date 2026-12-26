@@ -94,12 +94,14 @@ export function QuietButton({
   label,
   onPress,
   disabled,
+  selected,
   style,
 }: {
   testID: string;
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  selected?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   const { styles } = useMoneyUi();
@@ -107,11 +109,12 @@ export function QuietButton({
     <Pressable
       testID={testID}
       accessibilityRole="button"
+      accessibilityState={{ disabled: Boolean(disabled), selected: Boolean(selected) }}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.quiet, style, disabled && styles.disabled]}
+      style={[styles.quiet, selected && styles.quietOn, style, disabled && styles.disabled]}
     >
-      <Text numberOfLines={1} style={styles.quietText}>{label}</Text>
+      <Text numberOfLines={1} style={[styles.quietText, selected && styles.quietTextOn]}>{label}</Text>
     </Pressable>
   );
 }
@@ -193,7 +196,11 @@ function makeStyles(ownerBright: OwnerPalette) {
       paddingHorizontal: 12,
       alignSelf: 'stretch',
     },
+    quietOn: {
+      backgroundColor: ownerBright.ink,
+    },
     quietText: { fontFamily: fontFamilies.interSemiBold, fontSize: 14, color: ownerBright.ink, textAlign: 'center' },
+    quietTextOn: { color: ownerBright.onInk },
     disabled: { opacity: 0.4 },
     sectionHead: {
       flexDirection: 'row',

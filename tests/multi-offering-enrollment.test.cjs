@@ -1,6 +1,7 @@
 // Comprehensive offline integration & UI contract tests for Task #839:
 // Multi-Offering Enroll New Member Flow (20 scenarios).
 const { test, beforeEach } = require('node:test');
+const ownerScope = require('../portal/tests/helpers/owner-scope-passthrough.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -191,6 +192,7 @@ function loadPortalTs(relPath) {
   const mod = { exports: {} };
   modules[full] = mod.exports;
   const req = (spec) => {
+    if (ownerScope[spec]) return ownerScope[spec];
     if (spec === 'next/cache') return { revalidatePath: () => {} };
     if (spec === '@/lib/supabase/requestAuth') return {
       getRequestAuth: async () => ({ user: cookieSession?.user, session: cookieSession }),

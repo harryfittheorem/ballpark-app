@@ -12,6 +12,9 @@
 
 import { NavigationContainer, type LinkingOptions } from '@react-navigation/native';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { SkeletonCards, SkeletonTiles } from '@/components/ui/Skeleton';
 
 import { useAuth } from '@/hooks/useAuth';
 import { StaffLocationProvider } from '@/hooks/useStaffLocation';
@@ -79,6 +82,18 @@ function Splash() {
   );
 }
 
+/** Stands in for the parent Home tab while the waiver check runs after sign-in. */
+function HomeSkeleton() {
+  return (
+    <SafeAreaView style={styles.home} edges={['top']}>
+      <SkeletonCards count={1} lines={1} />
+      <SkeletonCards count={1} lines={3} />
+      <SkeletonTiles count={3} height={88} />
+      <SkeletonCards count={2} />
+    </SafeAreaView>
+  );
+}
+
 function Inner() {
   const { session, loading: authLoading, rawAppRole } = useAuth();
 
@@ -107,7 +122,7 @@ function Inner() {
 
   // While checking the waiver status, show the splash so there's no
   // unprotected flash of the main tabs.
-  if (waiverLoading) return <Splash />;
+  if (waiverLoading) return <HomeSkeleton />;
 
   // Mount MainTabNavigator regardless so navigation state initialises. The
   // WaiverScreen is a full-screen Modal that sits on top and blocks until
@@ -165,5 +180,6 @@ export default function RootNavigator() {
 }
 
 const styles = StyleSheet.create({
+  home: { flex: 1, gap: 16, padding: 20, backgroundColor: colors.darkest },
   splash: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.darkest },
 });

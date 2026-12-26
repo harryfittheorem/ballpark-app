@@ -1,3 +1,5 @@
+import '@/app/glass-dashboard.css';
+import '@/app/glass-owner.css';
 import { reviewExpiry } from '@/lib/dashboardReview';
 import { Comparison } from '@/components/dashboard-review/Comparison';
 

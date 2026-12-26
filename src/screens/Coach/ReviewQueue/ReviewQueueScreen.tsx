@@ -6,7 +6,6 @@ import { useNavigation } from '@react-navigation/native';
 import { ClipboardCheck } from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   RefreshControl,
   StyleSheet,
@@ -16,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonList } from '@/components/ui/Skeleton';
 import { useCoachAssignments } from '@/hooks/useCoachAssignments';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
 import { CoachBackBar } from '@/screens/Coach/CoachBackBar';
@@ -67,9 +67,7 @@ export default function ReviewQueueScreen() {
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <CoachBackBar label="Back" title="Review drills" />
-        <View style={styles.centered}>
-          <ActivityIndicator color={palette.gold} size="large" />
-        </View>
+        <View style={{ flex: 1, padding: 16 }}><SkeletonList rows={5} tone={{ bone: palette.hairline, surface: palette.card }} /></View>
       </SafeAreaView>
     );
   }

@@ -70,7 +70,7 @@ export function BookedDay({ location, day, booking, onExit }: {
                 const selected = row.id === result.target.id;
                 return (
                   <li key={row.id} ref={selected ? target : undefined} aria-current={selected || undefined} tabIndex={selected ? -1 : undefined}>
-                    <strong>{selected && 'Selected booking · '}{row.kidName} · {statusLabel(row.status)}</strong>
+                    <strong>{selected && 'Selected booking · '}{row.kidName} · {statusLabel(row.status, false)}</strong>
                     <span>{bookingTime(row.scheduledStart, row.scheduledEnd, result.zone)} · {result.location.name}</span>
                     <span>{row.sessionType} · {row.coachName === '—' ? 'No instructor assigned' : row.coachName}{row.cage && ` · ${row.cage}`}</span>
                     {row.attending && <span>{row.attending}</span>}

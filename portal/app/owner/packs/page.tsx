@@ -1,9 +1,10 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { PacksContent, type PackAthleteOption } from './PacksContent';
 import type { SessionPackRow } from '@/lib/sessionPacksUtils';
 
-export default async function PacksPage() {
+async function PacksPage() {
   const { tenantId } = await requireOwnerContext();
   const supabase = createServiceClient();
 
@@ -115,3 +116,5 @@ export default async function PacksPage() {
 
   return <PacksContent packs={packs} sessionTypes={sessionTypes} athletes={athletes} tenantId={tenantId} initialError={loadError} />;
 }
+
+export default ownerPage(PacksPage);

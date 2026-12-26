@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { crmContext } from '@/lib/crm/context';
 import { assertUUID, localSQL } from '@/lib/crm/local';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -51,7 +52,7 @@ function csvCell(value: unknown): string {
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
-export async function GET(request: Request) {
+async function onGET(request: Request) {
   try {
     const ctx = await crmContext(request);
     const url = new URL(request.url);
@@ -231,3 +232,5 @@ export async function GET(request: Request) {
     return Response.json({ error: message }, { status, headers: NO_STORE });
   }
 }
+
+export const GET = ownerRoute(onGET, { crm: true });

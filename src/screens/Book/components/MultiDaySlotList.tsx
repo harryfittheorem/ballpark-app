@@ -1,5 +1,6 @@
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { SkeletonTiles } from '@/components/ui/Skeleton';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
 import { useFamily } from '@/hooks/useFamily';
 import { getDaySlotAvailability, type SlotAvailability } from '@/api/waitlist';
@@ -105,8 +106,8 @@ function DayColumn({
       <View style={styles.colDivider} />
 
       {isPending ? (
-        <View style={styles.colState}>
-          <ActivityIndicator size="small" color={colors.gold} />
+        <View style={{ flex: 1 }}>
+          <SkeletonTiles count={3} height={36} />
         </View>
       ) : slots.length === 0 ? (
         <View style={styles.colState}>

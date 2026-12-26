@@ -1,4 +1,5 @@
 const { test } = require('node:test');
+const ownerScope = require('./helpers/owner-scope-passthrough.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -18,6 +19,7 @@ function load(file, mocks = {}) {
   const mod = { exports: {} };
   function scopedRequire(id) {
     if (Object.hasOwn(mocks, id)) return mocks[id];
+    if (ownerScope[id]) return ownerScope[id];
     if (id.endsWith('.css')) return {};
     if (id.startsWith('@/') || id.startsWith('.')) {
       const target = id.startsWith('@/') ? path.join(root, id.slice(2)) : path.resolve(path.dirname(filename), id);
@@ -53,9 +55,9 @@ test('player links use IDs only and preserve the relevant history anchor', () =>
   assert.equal(playerHref({ kidId: '../other-tenant' }), null);
 });
 
-function ownerContext({ role = 'owner', tenant = tenantId, user = true, authError = null } = {}) {
+function ownerContext({ sessionUser = 'user', role = 'owner', tenant = tenantId, user = true, authError = null } = {}) {
   const token = Buffer.from(JSON.stringify({ app_role: role, tenant_id: tenant })).toString('base64url');
-  const session = { access_token: `header.${token}.signature` };
+  const session = { user: { id: sessionUser }, access_token: `header.${token}.signature` };
   const calls = [];
   const client = { auth: {
     async getUser() { calls.push('getUser'); return { data: { user: user ? { id: 'user', app_metadata: {} } : null }, error: authError }; },
@@ -76,6 +78,7 @@ test('owner context validates identity before trusting tenant claims', async () 
 });
 
 for (const [label, options, destination] of [
+  ['identity mismatch', { sessionUser: 'other' }, '/login?reason=unauthenticated'],
   ['anonymous', { user: false }, '/login?reason=unauthenticated'],
   ['unverified session', { authError: { message: 'invalid token' } }, '/login?reason=unauthenticated'],
   ['missing tenant', { tenant: null }, '/login?reason=missing-tenant'],
@@ -451,10 +454,86 @@ test('coaches and staff retain their existing permission-filtered menus even wit
     const normal = renderToStaticMarkup(React.createElement(PortalShell, props, 'Existing screen'));
     const flagged = renderToStaticMarkup(React.createElement(PortalShell, { ...props, enableGroupedNavigation: true }, 'Existing screen'));
     const routes = html => [...new Set([...html.matchAll(/href="([^"]+)"/g)].map(match => match[1]).filter(href => href.startsWith('/')))].sort();
-    const expected = ['/coach/inbox', '/coach/sessions', '/coach/assignments', ...scenario.operations].sort();
+    const expected = ['/coach/agents', '/coach/inbox', '/coach/sessions', '/coach/assignments', ...scenario.operations].sort();
     assert.deepEqual(routes(normal), expected);
     assert.deepEqual(routes(flagged), expected);
     assert.doesNotMatch(flagged, /href="\/(?:owner|admin)/);
+  }
+});
+
+test('Agent Connectors sits under Settings for every role, in the grouped and classic menus', () => {
+  const { JSDOM } = require('jsdom');
+  const at = (pathname, file, name, props) => {
+    const mod = load(file, {
+      'next/navigation': { ...navigation, usePathname: () => pathname }, 'next/link': link,
+      '@/app/login/actions': { signOut() {} },
+    });
+    return new JSDOM(renderToStaticMarkup(React.createElement(mod[name], props, 'Page'))).window.document;
+  };
+  const configs = [null, {}, { instructor: [], staff: [] }, { instructor: ['playbook'], staff: ['schedule'] }, { staff: ['schedule', 'checkin', 'families', 'redemptions', 'playbook'] }];
+  for (const isStaff of [false, true]) for (const staffAccessConfig of configs) {
+    const doc = at('/coach/agents', 'components/PortalShell.tsx', 'PortalShell', { role: 'coach', isStaff, staffAccessConfig });
+    const shelf = [...doc.querySelectorAll('.gx-shelf:not([hidden]) a')].map(a => a.getAttribute('href'));
+    assert.deepEqual(shelf, ['/coach/agents'], 'the open Settings section holds only Agent Connectors');
+    assert.match(doc.body.textContent, /Settings/);
+  }
+  const coaching = at('/coach/inbox', 'components/PortalShell.tsx', 'PortalShell', { role: 'coach' });
+  assert.ok(![...coaching.querySelectorAll('.gx-shelf:not([hidden]) a')].some(a => a.getAttribute('href') === '/coach/agents'));
+  const crumbs = doc => doc.querySelector('[aria-label="Breadcrumb"]')?.textContent ?? '';
+  for (const role of ['owner', 'admin']) for (const enableGroupedNavigation of [true, false]) {
+    const doc = at(`/${role}/agents`, 'components/PortalShell.tsx', 'PortalShell', { role, enableGroupedNavigation });
+    assert.match(crumbs(doc), /Settings.*Agent Connectors/);
+    assert.doesNotMatch(crumbs(doc), /Config|Workspace/);
+  }
+  assert.match(crumbs(at('/coach/agents', 'components/PortalShell.tsx', 'PortalShell', { role: 'coach' })), /Settings.*Agent Connectors/);
+  assert.match(crumbs(at('/hq/agents', 'components/hq/HQShell.tsx', 'HQShell', { email: 'hq@example.test' })), /Settings.*Agent Connectors/);
+  const { legacyPortalNavigation } = load('components/navigation/legacyPortalNavigation.ts');
+  for (const role of ['owner', 'admin']) {
+    const groups = legacyPortalNavigation(role).filter(g => g.items.some(i => i.href === `/${role}/agents`));
+    assert.deepEqual(groups.map(g => g.label), ['Settings']);
+  }
+});
+
+test('the coach Settings address opens Agent Connectors', () => {
+  const { default: page } = load('app/coach/settings/page.tsx', { 'next/navigation': navigation });
+  assert.throws(page, e => e.message === 'redirect:/coach/agents');
+  assert.ok(fs.existsSync(path.join(root, 'app/coach/agents/page.tsx')));
+});
+
+test('a parent session leaves every protected area through logout before any page runs', async () => {
+  const { NextRequest } = require('next/server');
+  const run = async (pathname, claims, app_metadata = {}) => {
+    const token = `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`;
+    const { updateSession } = load('lib/supabase/middleware.ts', {
+      '@supabase/ssr': { createServerClient: () => ({ auth: { getSession: async () => ({ data: { session: { access_token: token, user: { id: 'u', app_metadata } } } }) } }) },
+    });
+    const response = await updateSession(new NextRequest(`https://club.example${pathname}`));
+    const location = response.headers.get('location');
+    return location && new URL(location).pathname + new URL(location).search;
+  };
+  for (const pathname of ['/coach/sessions', '/admin/settings', '/owner', '/hq/assistant?x=1', '/training', '/owner/enroll', '/staff/crm']) {
+    assert.equal(await run(pathname, { app_role: 'parent' }), '/logout?reason=parent', pathname);
+    assert.equal(await run(pathname, {}), '/logout?reason=parent', pathname);
+    for (const app_role of ['owner', 'admin', 'coach', 'super_admin']) assert.equal(await run(pathname, { app_role }), null);
+    assert.equal(await run(pathname, {}, { app_role: 'admin' }), null, 'a stale staff token is left to the layouts');
+  }
+  assert.equal(await run('/login', { app_role: 'parent' }), null);
+});
+
+test('logout always reaches the login page and clears cookies, whatever the proxy sends or the auth server does', async () => {
+  const { NextRequest } = require('next/server');
+  for (const signOut of [async () => ({ error: null }), async () => ({ error: { name: 'AuthRetryableFetchError' } }), async () => { throw new Error('offline'); }]) {
+    for (const headers of [{}, { 'x-forwarded-host': 'club.example, inner', 'x-forwarded-proto': 'https,http' }, { 'x-forwarded-host': '0.0.0.0:5000' }, { 'x-forwarded-host': 'not a host' }]) {
+      const jar = new Set(['sb-ref-auth-token.0', 'sb-ref-auth-token.1', 'theme']);
+      const { GET } = load('app/logout/route.ts', {
+        'next/headers': { cookies: async () => ({ getAll: () => [...jar].map(name => ({ name, value: 'x' })), delete: name => jar.delete(name) }) },
+        '@/lib/supabase/server': { createClient: async () => ({ auth: { signOut } }) },
+      });
+      const response = await GET(new NextRequest('http://0.0.0.0:5000/logout?reason=parent', { headers }));
+      assert.equal(response.status, 303);
+      assert.equal(response.headers.get('location'), '/login?reason=parent');
+      assert.deepEqual([...jar], ['theme']);
+    }
   }
 });
 
@@ -597,7 +676,7 @@ test('empty Billing never substitutes demo transactions or packages', () => {
 test('Home puts verified daily work before trends without demo figures or assumed forecasts', () => {
   const { DashboardContent } = load('app/owner/DashboardContent.tsx', { 'next/navigation': navigation, 'next/link': link });
   const html = renderToStaticMarkup(React.createElement(DashboardContent, {
-    tenantName: 'Test facility', locationName: 'Test facility', members: [], revenueMonthly: [], packages: [],
+    tenantName: 'Test facility', locationName: 'Test facility', members: [], charts: Object.assign(Promise.resolve([[], []]), {status:"fulfilled", value:[[], []]}),
     kpis: { mrr: 0, activeMembers: 0, failedPaymentsCount: 0, collectedMtd: 0, autoPayRate: 100, pastDue: 0, retentionRate: null, sessionsToday: 0, utilizationPct: 90, paidToday: 0, paidTodayCount: 0, newSignupsMtd: 0, newSignupsDelta: 0, churnedMtd: 0, churnedMrrImpact: 0 },
   }));
   for (const [first, last] of [['PAYMENT FOLLOW-UP', 'Today at a Glance'], ['Retention &amp; Pack Alerts', 'Today at a Glance'], ['Today at a Glance', 'Useful shortcuts.'], ['Useful shortcuts.', 'Revenue, in perspective.']]) {

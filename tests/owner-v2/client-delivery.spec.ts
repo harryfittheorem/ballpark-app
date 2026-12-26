@@ -59,22 +59,138 @@ test('card inputs enforce max length on new member, take payment, and POS', asyn
   await expect(page.getByTestId('pos-card-cvc')).toHaveValue('1234');
 });
 
-test('book a session uses a time step, sticky confirm, unique keys, and cage picker', async ({ page }) => {
+test('book a session uses contact search, calendar-first dropdowns, full ordinal dates, closed-day exclusion, and multi-calendar switching', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(msg.text());
   });
-  await page.goto(`${OWNER}&shot=profile`);
-  await page.getByTestId('action-book').click();
+
+  const shotsDir = process.env.BOOK_SESSION_SHOTS_DIR;
+  const snap = async (name: string) => {
+    if (!shotsDir) return;
+    await page.screenshot({ path: `${shotsDir}/${name}.png`, fullPage: false });
+  };
+
+  // 1. Contact search at the top of Today -> Book Session
+  await page.goto(`${OWNER}&shot=today`);
+  await page.getByTestId('quick-book-session').click();
+  await expect(page.getByTestId('book-pick-sheet')).toBeVisible();
+  await expect(page.getByTestId('book-contact-search-input')).toBeVisible();
+  await snap('01-contact-search');
+
+  await page.getByTestId('book-contact-search-input').fill('Maya');
+  await expect(page.getByTestId('book-pick-kid-maya')).toBeVisible();
+  await expect(page.getByTestId('book-pick-kid-liam')).toHaveCount(0);
+
+  await page.getByTestId('book-contact-search-clear').click();
+  await expect(page.getByTestId('book-pick-kid-liam')).toBeVisible();
+
+  // Filter by phone digits
+  await page.getByTestId('book-contact-search-input').fill('5550148');
+  await expect(page.getByTestId('book-pick-kid-maya')).toBeVisible();
+  await page.getByTestId('book-pick-kid-maya').click();
+
+  // 2. Calendar-first: NO day or time controls appear before choosing a calendar
   await expect(page.getByTestId('book-member-sheet')).toBeVisible();
-  await expect(page.getByTestId('book-confirm')).toBeVisible();
-  await expect(page.getByTestId('book-time-open')).toBeVisible();
-  await page.getByTestId('book-time-open').click();
-  await expect(page.getByTestId('book-time-step')).toBeVisible();
+  await expect(page.getByTestId('book-calendar-select')).toBeVisible();
+  await expect(page.getByTestId('book-day-select')).toHaveCount(0);
+  await expect(page.getByTestId('book-time-select')).toHaveCount(0);
+  await snap('02-calendar-first');
+
+  // 3. Pick Calendar 1 (Youth Strength & Speed: Mon-Fri 4-7 PM, closed Sat/Sun)
+  await page.getByTestId('book-calendar-select').click();
+  await expect(page.getByTestId('book-calendar-menu')).toBeVisible();
+  await page.getByTestId('book-calendar-option-cal-youth-strength').click();
+
+  // Day & Time dropdowns now appear
+  await expect(page.getByTestId('book-day-select')).toBeVisible();
+  await expect(page.getByTestId('book-time-select')).toBeVisible();
+
+  // Open Day dropdown: full ordinal dates shown, closed Saturday/Sunday excluded
+  await page.getByTestId('book-day-select').click();
+  await expect(page.getByTestId('book-day-menu')).toBeVisible();
+  await expect(page.getByTestId('book-day-option-2026-12-21')).toContainText('Monday, December 21st, 2026');
+  await expect(page.getByTestId('book-day-option-2026-12-19')).toHaveCount(0);
+  await expect(page.getByTestId('book-day-option-2026-12-20')).toHaveCount(0);
+  await snap('03-calendar1-days');
+  await page.getByTestId('book-day-option-2026-12-21').click();
+  await expect(page.getByTestId('book-day-select')).toContainText('Monday, December 21st, 2026');
+
+  // Open Time dropdown: shows Youth Strength & Speed 4-6 PM slots
+  await page.getByTestId('book-time-select').click();
+  await expect(page.getByTestId('book-time-menu')).toBeVisible();
+  await expect(page.getByTestId('book-time-menu')).toContainText('4:00 PM');
   await page.locator('[data-testid^="book-slot-"]').first().click();
-  await expect(page.getByTestId('book-member-sheet')).toBeVisible();
+
+  // 4. Switch to Calendar 2 (Private Hitting Assessment: Tue/Thu/Sat 9 AM-12 PM, closed Sun/Mon/Wed/Fri)
+  await page.getByTestId('book-calendar-select').click();
+  await page.getByTestId('book-calendar-option-cal-hitting-eval').click();
+
+  // Prior day & time selections are reset
+  await expect(page.getByTestId('book-day-select')).toContainText('Select a day');
+  await expect(page.getByTestId('book-time-select')).toContainText('Choose a day first');
+
+  // Day dropdown refreshes to Calendar 2's schedule (Saturday Dec 19 open, Monday Dec 21 & Sunday Dec 20 closed)
+  await page.getByTestId('book-day-select').click();
+  await expect(page.getByTestId('book-day-option-2026-12-19')).toContainText('Saturday, December 19th, 2026');
+  await expect(page.getByTestId('book-day-option-2026-12-20')).toHaveCount(0);
+  await expect(page.getByTestId('book-day-option-2026-12-21')).toHaveCount(0);
+  await snap('04-calendar2-switched');
+  await page.getByTestId('book-day-option-2026-12-19').click();
+
+  await page.getByTestId('book-time-select').click();
+  await expect(page.getByTestId('book-time-menu')).toContainText('9:00 AM');
+  await page.locator('[data-testid^="book-slot-"]').first().click();
+
+  // 5. Switch to Calendar 3 (Cage Rental) and confirm cage picker + booking
+  await page.getByTestId('book-calendar-select').click();
+  await page.getByTestId('book-calendar-option-cal-cage-rental').click();
+  await page.getByTestId('book-day-select').click();
+  await page.getByTestId('book-day-option-2026-12-21').click();
+  await page.getByTestId('book-time-select').click();
+  await page.locator('[data-testid^="book-slot-"]').first().click();
+  // The cage dropdown appears once a time is chosen, with the first free cage selected.
+  await expect(page.getByTestId('book-cage-select')).toContainText('Cage 1');
   await expect(page.getByTestId('book-confirm')).toBeVisible();
+  await page.getByTestId('book-confirm').click();
+
+  // 6. Booking confirmation pop-up appears with member, calendar, day, start-end time, and Edit option
+  await expect(page.getByTestId('booking-confirmation-modal')).toBeVisible();
+  await expect(page.getByTestId('booking-confirmation-modal-title')).toHaveText('Booking confirmed');
+  await expect(page.getByTestId('confirm-detail-member')).toHaveText('Maya Chen');
+  await expect(page.getByTestId('confirm-detail-calendar')).toHaveText('Cage Rental');
+  await expect(page.getByTestId('confirm-detail-day')).toHaveText('Monday, December 21st, 2026');
+  await expect(page.getByTestId('confirm-detail-time')).toContainText('10:00 AM – 11:00 AM');
+  await snap('05-booking-confirmed');
+
+  // 7. Tap Edit booking -> opens Edit booking sheet pre-populated, change calendar/day/time, save -> shows updated details
+  await page.getByTestId('success-confirm-edit').click();
+  await expect(page.getByTestId('book-member-sheet')).toBeVisible();
+  await expect(page.getByTestId('book-confirm')).toContainText('Save changes');
+  await snap('06-booking-edit-sheet');
+
+  await page.getByTestId('book-calendar-select').click();
+  await page.getByTestId('book-calendar-option-cal-hitting-eval').click();
+  await page.getByTestId('book-day-select').click();
+  await page.getByTestId('book-day-option-2026-12-19').click();
+  await page.getByTestId('book-time-select').click();
+  await page.locator('[data-testid^="book-slot-"]').first().click();
+  await page.getByTestId('book-confirm').click();
+
+  // 8. Updated confirmation pop-up shows new details
+  await expect(page.getByTestId('booking-confirmation-modal')).toBeVisible();
+  await expect(page.getByTestId('booking-confirmation-modal-title')).toHaveText('Booking updated');
+  await expect(page.getByTestId('confirm-detail-member')).toHaveText('Maya Chen');
+  await expect(page.getByTestId('confirm-detail-calendar')).toHaveText('Private Hitting Assessment');
+  await expect(page.getByTestId('confirm-detail-day')).toHaveText('Saturday, December 19th, 2026');
+  await expect(page.getByTestId('confirm-detail-time')).toContainText('9:00 AM – 9:30 AM');
+  await snap('07-booking-updated');
+
+  await page.getByTestId('success-confirm-done').click();
+  await expect(page.getByTestId('booking-confirmation-modal')).toHaveCount(0);
+  await expect(page.getByTestId('book-member-sheet')).toHaveCount(0);
+
   expect(errors.filter((text) => /same key/i.test(text))).toEqual([]);
 });
 

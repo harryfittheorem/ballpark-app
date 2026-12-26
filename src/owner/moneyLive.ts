@@ -162,16 +162,7 @@ export async function buildLiveMoney(input: {
     }>;
   });
 
-  const products = await safeRows(notices, 'Products', async () => {
-    const { data, error } = await supabase
-      .from('products')
-      .select('id, name, description, category, dollar_price_cents, is_active, is_purchasable')
-      .eq('is_active', true)
-      .eq('is_purchasable', true)
-      .order('sort_order', { ascending: true });
-    if (error) throw error;
-    return data ?? [];
-  });
+  const products = await safeRows(notices, 'Products', readProducts);
 
   const newFamilies = await safeRows(notices, 'New members', async () => {
     const { data, error } = await supabase
@@ -204,18 +195,7 @@ export async function buildLiveMoney(input: {
       planId: plan.id,
     });
   }
-  for (const product of products ?? []) {
-    if (product.dollar_price_cents == null) continue;
-    const pack = product.category === 'sessions' || /pack/i.test(product.name);
-    catalog.push({
-      id: product.id,
-      category: pack ? 'pack' : 'retail',
-      name: product.name,
-      detail: product.description || (pack ? 'Session pack' : 'Gear and retail'),
-      priceCents: product.dollar_price_cents,
-      productId: product.id,
-    });
-  }
+  catalog.push(...productItems(products ?? []));
 
   const paymentRows = payments ?? [];
   const paidRows = paymentRows.filter((row) => row.status === 'paid');
@@ -323,7 +303,6 @@ export async function buildLiveMoney(input: {
     }
   }
 
-  const firstItem = catalog[0];
   const billingLocationId = uuidOrNull(input.activeLocationId) || uuidOrNull(input.locations[0]?.id);
   let billing = billingFromRows(billingRows, billingLocationId);
   const context = await portalSend('GET', '/api/owner/pos/context');
@@ -349,14 +328,14 @@ export async function buildLiveMoney(input: {
     tasks,
     reviews: await readPhoneReviews(uuidOrNull(input.activeLocationId) || uuidOrNull(input.locations[0]?.id) || undefined),
     checkout: {
-      ...blankCheckout('', firstItem?.id ?? ''),
-      category: firstItem?.category ?? 'membership',
+      // Nothing is in the cart until staff tap it.
+      ...blankCheckout('', ''),
       // A customer has to be picked on purpose. Split pay stays off.
       method: 'saved-card',
       splitOn: false,
     },
     drafts: [],
-    signup: blankSignup(firstItem?.id ?? ''),
+    signup: blankSignup(catalog[0]?.id ?? ''),
     waiverId: waiver?.[0]?.id ?? null,
   };
 }
@@ -372,28 +351,63 @@ export function applyLiveAttendance(desk: MoneyDesk, here: number, booked: numbe
   };
 }
 
-export async function liveValidatePromo(code: string, planName: string | null): Promise<{ ok: true; promo: PromoOffer } | { ok: false; error: string }> {
-  const { data, error } = await supabase.rpc('validate_promo_code', {
-    p_code: code,
-    p_plan_name: planName ?? undefined,
-  });
-  if (error) return { ok: false, error: 'Could not check that promo code.' };
-  const body = data as {
-    ok?: boolean;
-    error_code?: string;
-    code?: string;
-    discount_type?: string;
-    discount_value?: number;
-  } | null;
-  if (!body || body.ok !== true || !body.code || (body.discount_type !== 'percent' && body.discount_type !== 'fixed') || typeof body.discount_value !== 'number') {
-    if (body?.error_code === 'EXPIRED') return { ok: false, error: 'That promo code is expired.' };
-    if (body?.error_code === 'EXHAUSTED') return { ok: false, error: 'That promo code has been used up.' };
-    return { ok: false, error: 'That promo code is not valid.' };
+/** The same check, and the same wording, as the web point of sale. */
+export async function liveValidatePromo(code: string, subtotalCents: number): Promise<{ ok: true; promo: PromoOffer } | { ok: false; error: string }> {
+  const reply = await portalSend('POST', '/api/owner/pos/validate-promo', { code, subtotal_cents: subtotalCents });
+  const body = reply.json as { code?: string; discount_type?: string; discount_value?: number } | null;
+  if (!reply.ok || !body?.code || (body.discount_type !== 'percent' && body.discount_type !== 'fixed') || typeof body.discount_value !== 'number') {
+    return { ok: false, error: reply.ok ? 'Invalid promo code' : reply.message };
   }
-  return {
-    ok: true,
-    promo: { code: body.code, discountType: body.discount_type, discountValue: body.discount_value },
-  };
+  return { ok: true, promo: { code: body.code, discountType: body.discount_type, discountValue: body.discount_value } };
+}
+
+type ProductRow = {
+  id: string;
+  name: string;
+  description: string | null;
+  category: string;
+  dollar_price_cents: number | null;
+  inventory_count?: number | null;
+  pack_sessions?: number | null;
+  pack_session_type_id?: string | null;
+};
+
+async function readProducts(): Promise<ProductRow[]> {
+  const read = (columns: string) => db
+    .from('products')
+    .select(columns)
+    .eq('is_active', true)
+    .eq('is_purchasable', true)
+    .order('sort_order', { ascending: true });
+  const base = 'id, name, description, category, dollar_price_cents, is_active, is_purchasable, inventory_count';
+  let { data, error } = await read(`${base}, pack_sessions, pack_session_type_id`);
+  // The pack columns arrive with a database update; sell the rest until then.
+  if (error) ({ data, error } = await read(base));
+  if (error) throw error;
+  return (data ?? []) as unknown as ProductRow[];
+}
+
+function productItems(rows: ProductRow[]): CatalogItem[] {
+  return rows.flatMap((product) => {
+    if (product.dollar_price_cents == null) return [];
+    const isPack = product.category === 'sessions' || product.pack_sessions != null;
+    return [{
+      id: product.id,
+      category: isPack ? 'pack' as const : 'retail' as const,
+      name: product.name,
+      detail: product.description || (isPack ? 'Session pack' : 'Gear and retail'),
+      priceCents: product.dollar_price_cents,
+      productId: product.id,
+      stock: product.inventory_count ?? null,
+      isPack,
+      packSessions: isPack && product.pack_session_type_id ? product.pack_sessions ?? null : null,
+    }];
+  });
+}
+
+/** Fresh prices and stock after a sale, or after the server refused one. */
+export async function liveFetchPosCatalog(): Promise<CatalogItem[]> {
+  return productItems(await readProducts());
 }
 
 function billingFromRows(
@@ -458,7 +472,7 @@ async function readPhoneReviews(locationId: string | undefined): Promise<MoneyDe
   };
 }
 
-function resolvePortalBaseUrl(): string {
+export function portalBaseUrl(): string {
   if (typeof window !== 'undefined' && window.location?.port === '8080') {
     const host = window.location.hostname;
     if (host === 'localhost' || host === '127.0.0.1') {
@@ -470,6 +484,7 @@ function resolvePortalBaseUrl(): string {
 }
 
 export const PORTAL_SEND_TIMEOUT_MS = 12_000;
+export const PORTAL_ENROLL_TIMEOUT_MS = 45_000;
 
 export async function portalSend(
   method: 'GET' | 'POST' | 'PATCH',
@@ -477,7 +492,7 @@ export async function portalSend(
   body?: unknown,
   timeoutMs: number = PORTAL_SEND_TIMEOUT_MS,
 ): Promise<{ ok: boolean; status: number; message: string; json: Record<string, unknown> | null }> {
-  const base = resolvePortalBaseUrl();
+  const base = portalBaseUrl();
   if (!base) {
     return { ok: false, status: 0, message: 'The front desk portal link is not set on this phone.', json: null };
   }
@@ -510,18 +525,21 @@ export async function portalSend(
     clearTimeout(timer);
   }
   const json = await response.json().catch(() => null) as Record<string, unknown> | null;
-  if (response.status === 401 || response.status === 403) {
+  const error = typeof json?.error === 'string' && json.error.trim() ? json.error.trim() : null;
+  if (response.status === 401) {
     return { ok: false, status: response.status, message: 'The front desk did not accept this phone session.', json };
   }
-  const error = typeof json?.error === 'string' ? json.error : null;
+  if (response.status === 403) {
+    return { ok: false, status: response.status, message: error || 'The front desk did not accept this phone session.', json };
+  }
   if (!response.ok || json?.ok === false) {
     return { ok: false, status: response.status, message: error || 'The front desk did not complete that.', json };
   }
   return { ok: true, status: response.status, message: 'Saved.', json };
 }
 
-export async function portalPost(path: string, body: unknown): Promise<{ ok: boolean; message: string }> {
-  const base = resolvePortalBaseUrl();
+export async function portalPost(path: string, body: unknown): Promise<{ ok: boolean; message: string; json?: Record<string, unknown> }> {
+  const base = portalBaseUrl();
   if (!base) {
     return { ok: false, message: 'This phone can prepare the sale. The front desk portal link is not set, so nothing was charged.' };
   }
@@ -539,12 +557,12 @@ export async function portalPost(path: string, body: unknown): Promise<{ ok: boo
   } catch {
     return { ok: false, message: 'Could not reach the front desk portal. Nothing was charged.' };
   }
-  const payload = await response.json().catch(() => null) as { error?: string; ok?: boolean } | null;
+  const payload = await response.json().catch(() => null) as (Record<string, unknown> & { error?: string; ok?: boolean }) | null;
   if (response.status === 401 || response.status === 403) {
     return { ok: false, message: 'The front desk web session has to approve this. Nothing was charged from this phone.' };
   }
   if (!response.ok || payload?.ok === false) {
     return { ok: false, message: payload?.error || 'The sale did not go through. Nothing was charged.' };
   }
-  return { ok: true, message: 'Saved card charged.' };
+  return { ok: true, message: 'Saved card charged.', json: payload ?? undefined };
 }

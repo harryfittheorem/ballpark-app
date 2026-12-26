@@ -1,7 +1,7 @@
 import { cache } from 'react';
 import { cookies } from 'next/headers';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { schedulingActor } from '@/lib/scheduling';
+import { assistantContextFromCookies } from '@/lib/assistant/context';
 import { pickPortalLocation, PORTAL_LOCATION_COOKIE, type PortalLocation } from '@/lib/portalLocation';
 
 /** Active locations for a tenant. Used by layouts that verify owner access separately. */
@@ -24,13 +24,8 @@ export async function fetchActiveTenantLocations(
 
 /** Locations this signed-in staff member may use. Read only, cached per request. */
 export const listPortalLocations = cache(async (): Promise<PortalLocation[]> => {
-  const { client, tenantId, role, userId } = await schedulingActor();
-  const locations = await fetchActiveTenantLocations(client, tenantId);
-  if (role === 'owner' || role === 'super_admin') return locations;
-  const grants = await client.from('staff_locations').select('location_id').eq('user_id', userId);
-  if (grants.error) return [];
-  const allowed = new Set((grants.data ?? []).map(row => row.location_id));
-  return locations.filter(location => allowed.has(location.id));
+  try { return (await assistantContextFromCookies()).allowedLocations.map(({id,name})=>({id,name})); }
+  catch { return []; }
 });
 
 export async function readPortalLocation(): Promise<string> {

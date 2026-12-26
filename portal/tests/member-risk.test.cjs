@@ -166,13 +166,9 @@ test('evaluateMemberRisk handles missing sessions, missing re-evaluation, failed
   assert.equal(noHistory.memberStatus, 'at-risk');
   assert.equal(noHistory.noReeval, true);
   assert.equal(noHistory.daysSinceReeval, null);
-  assert.deepEqual(noHistory.riskReasons, [
-    'No completed sessions yet',
-    'No re-evaluation recorded',
-  ]);
+  assert.deepEqual(noHistory.riskReasons, ['No completed sessions yet']);
   assert.doesNotMatch(noHistory.riskReason, /9999/);
   assert.match(noHistory.riskReason, /No completed sessions yet/);
-  assert.match(noHistory.riskReason, /No re-evaluation recorded/);
 
   // 2. Failed payment with decline code on otherwise recent-session member
   const failedPay = evaluateMemberRisk({
@@ -200,7 +196,9 @@ test('evaluateMemberRisk handles missing sessions, missing re-evaluation, failed
     lastActiveAt: daysAgoIso(20),
     now: NOW,
   });
-  assert.equal(pausedRisk.churnRisk, 'high');
+  // 18 days without a session is inside the 21-day rule
+  assert.equal(pausedRisk.atRisk, false);
+  assert.equal(pausedRisk.churnRisk, 'medium');
   assert.equal(pausedRisk.memberStatus, 'paused');
   assert.equal(pausedRisk.daysSinceReeval, 45);
   assert.deepEqual(pausedRisk.riskReasons, [
@@ -210,6 +208,20 @@ test('evaluateMemberRisk handles missing sessions, missing re-evaluation, failed
     'App not opened in 20 days',
     'No Google review left',
   ]);
+
+  // A new member with no sessions gets 21 days before being flagged
+  const newMember = evaluateMemberRisk({
+    rawStatus: 'active',
+    lastSessionAt: null,
+    hasFailedPayment: false,
+    lastReevalDate: null,
+    reviewLeft: false,
+    lastActiveAt: null,
+    startedAt: daysAgoIso(5),
+    now: NOW,
+  });
+  assert.equal(newMember.atRisk, false);
+  assert.equal(newMember.memberStatus, 'active');
 
   // 4. Pending enrollment is never at risk
   const pending = evaluateMemberRisk({
@@ -263,7 +275,7 @@ test('getRiskDetails formats short preview, full breakdown, and low-engagement f
   assert.equal(multi.reasons.length, 3);
   assert.equal(multi.recommendation, 'Call within 48 hours.');
 
-  // Low-engagement fallback when flagged at_risk in directory with no other triggers
+  // Fallback when flagged At Risk without a recorded reason: states the rule
   const fallback = getRiskDetails(
     {
       status: 'active',
@@ -273,9 +285,9 @@ test('getRiskDetails formats short preview, full breakdown, and low-engagement f
     { isAtRisk: true },
   );
   assert.ok(fallback);
-  assert.equal(fallback.shortReason, 'Low engagement score (42/100)');
-  assert.deepEqual(fallback.reasons, ['Low engagement score (42/100)']);
-  assert.equal(fallback.recommendation, 'Send an engagement message.');
+  assert.equal(fallback.shortReason, 'No completed session in 21+ days');
+  assert.deepEqual(fallback.reasons, ['No completed session in 21+ days']);
+  assert.equal(fallback.recommendation, 'Call within 48 hours.');
 
   // Legacy/demo riskReason string parsing when riskReasons is omitted
   const legacy = getRiskDetails({
@@ -435,13 +447,10 @@ test('getOwnerMembers and getMemberDetail compute identical risk, engagement, an
   assert.deepEqual(detailMember.riskReasons, [
     'Last payment failed — Insufficient funds',
     'No completed sessions yet',
-    'No re-evaluation recorded',
-    'App not opened in 20 days',
-    'No Google review left',
   ]);
 });
 
-test('MembersContent shows expandable risk reason preview for AT RISK rows, low-engagement fallback, and preserves scheduled pause', async () => {
+test('MembersContent shows expandable risk reason preview for AT RISK rows, rule fallback, and preserves scheduled pause', async () => {
   const { MembersContent } = load('app/owner/members/MembersContent.tsx', uiMocks);
 
   const atRiskWithSignals = makeMember({
@@ -464,8 +473,8 @@ test('MembersContent shows expandable risk reason preview for AT RISK rows, low-
     id: '22222222-2222-4222-8222-222222222222',
     kidId: '11111111-1111-4111-8111-111111111112',
     name: 'Low Engagement Athlete',
-    status: 'active',
-    churnRisk: 'low',
+    status: 'at-risk',
+    churnRisk: 'high',
     engagementScore: 42,
     mrr: 250,
     riskReason: undefined,
@@ -517,7 +526,7 @@ test('MembersContent shows expandable risk reason preview for AT RISK rows, low-
 
     // Second row: low-engagement fallback is shown instead of blank text
     const fallbackDetailsEl = detailsList[2];
-    assert.match(fallbackDetailsEl.querySelector('summary').textContent, /Low engagement score \(42\/100\)/);
+    assert.match(fallbackDetailsEl.querySelector('summary').textContent, /No completed session in 21\+ days/);
   });
 });
 
@@ -581,4 +590,32 @@ test('MemberDetailContent Status card displays risk summary for at-risk, medium/
     riskReasons: [],
   });
   assert.doesNotMatch(pending, /Risk reason:/);
+});
+
+test('MembersContent groups plans by athlete: plan count, expandable per-plan actions, no one-time MRR, one selection', async () => {
+  const { MembersContent } = load('app/owner/members/MembersContent.tsx', uiMocks);
+  const members = [
+    makeMember({ id: memA, program: 'Unlimited Monthly', planType: 'eft', status: 'active', mrr: 280, riskReasons: undefined, riskReason: undefined }),
+    makeMember({ id: '22222222-2222-4222-8222-222222222222', program: 'Ten Pack', planType: 'otc', status: 'active', mrr: 400, riskReasons: undefined, riskReason: undefined }),
+  ];
+  await withDom(async ({ container, clientRoot }) => {
+    await act(async () => {
+      clientRoot.render(React.createElement(MembersContent, { members, pauses: {} }));
+    });
+    assert.equal(container.querySelectorAll('tbody tr').length, 1);
+    assert.match(container.textContent, /Showing 1–1 of 1 members/);
+    assert.doesNotMatch(container.querySelector('tbody').textContent, /\$400/);
+
+    await act(async () => container.querySelector('button[aria-expanded="false"][aria-label^="Show 2 plans"]').click());
+    const rows = [...container.querySelectorAll('tbody tr')];
+    assert.equal(rows.length, 3);
+    const oneTime = rows.find((r) => r.getAttribute('data-plan-id') === members[1].id);
+    assert.match(oneTime.textContent, /Ten Pack/);
+    assert.match(oneTime.textContent, /—/);
+    assert.doesNotMatch(oneTime.textContent, /\$/);
+    assert.ok(oneTime.querySelector('button[aria-label$="— Ten Pack"]'));
+
+    await act(async () => container.querySelector('tbody input[type="checkbox"]').click());
+    assert.match(container.textContent, /1 member selected/);
+  });
 });

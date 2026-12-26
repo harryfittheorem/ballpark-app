@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * POST /api/memberships/pause
  *
@@ -19,7 +20,7 @@ function clientErr(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
 
@@ -72,3 +73,5 @@ export async function POST(req: NextRequest) {
     return clientErr(500, msg);
   }
 }
+
+export const POST = ownerRoute(onPOST);

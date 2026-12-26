@@ -1,5 +1,6 @@
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 
+import { SkeletonGrid } from '@/components/ui/Skeleton';
 import type { OrderWithProduct, Product } from '@/api/earn';
 import { useOrders } from '@/hooks/useOrders';
 import { useProducts } from '@/hooks/useProducts';
@@ -33,9 +34,7 @@ export default function RewardsTab({
 
   if (isPending) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator color={colors.gold} />
-      </View>
+      <View style={{ padding: spacing['2xl'] }}><SkeletonGrid /></View>
     );
   }
   if (isError) {

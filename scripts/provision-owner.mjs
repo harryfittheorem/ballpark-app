@@ -56,6 +56,7 @@ const create = await fetch(`${url}/auth/v1/admin/users`, {
     email,
     password,
     email_confirm: true,
+    app_metadata: { app_role: 'owner', tenant_slug: 'infinitehitting' },
     user_metadata: {
       tenant_slug: 'infinitehitting',
       app_role: 'owner',

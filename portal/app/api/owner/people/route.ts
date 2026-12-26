@@ -1,6 +1,8 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
+import { matchesPerson } from '@/lib/owner/peopleMatch';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 
 export const runtime = 'nodejs';
@@ -12,19 +14,11 @@ function digits(value: string | null | undefined): string {
   return (value ?? '').replace(/\D/g, '');
 }
 
-function matches(haystack: string, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return true;
-  if (haystack.toLowerCase().includes(needle)) return true;
-  const phone = digits(needle);
-  return phone.length >= 3 && digits(haystack).includes(phone);
-}
-
 /**
  * GET /api/owner/people?location_id=&q=
  * Searches every family and unconverted lead at the location. No 80-family cap.
  */
-export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
+async function onGET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
   const auth = await requireOwnerAdmin(req, lookup);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
@@ -45,11 +39,12 @@ export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
     parent_phone: string | null;
     parent_email: string | null;
     kids?: Array<{ id: string; first_name: string | null; last_name: string | null }>;
+    memberships?: Array<{ id: string; kid_id: string | null; status: string | null }>;
   }> = [];
   for (let from = 0; from < 5000; from += 500) {
     const page = await service
       .from('families')
-      .select('id, parent_first_name, parent_last_name, parent_phone, parent_email, kids(id, first_name, last_name)')
+      .select('id, parent_first_name, parent_last_name, parent_phone, parent_email, kids(id, first_name, last_name), memberships(id, kid_id, status)')
       .eq('tenant_id', auth.tenantId)
       .eq('primary_location_id', locationId)
       .range(from, from + 499);
@@ -70,8 +65,15 @@ export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
 
   const members = families.flatMap((family) => {
     const parentName = [family.parent_first_name, family.parent_last_name].filter(Boolean).join(' ');
+    const familyMemberships = family.memberships ?? [];
     return (family.kids ?? []).map((kid) => {
       const name = [kid.first_name, kid.last_name].filter(Boolean).join(' ');
+      const membership =
+        familyMemberships.find((m) => m.kid_id === kid.id && m.status !== 'cancelled')
+        ?? familyMemberships.find((m) => m.kid_id === kid.id)
+        ?? familyMemberships.find((m) => !m.kid_id && m.status !== 'cancelled')
+        ?? familyMemberships[0]
+        ?? null;
       return {
         id: kid.id,
         kid_id: kid.id,
@@ -80,9 +82,10 @@ export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
         parent_name: parentName,
         phone: family.parent_phone,
         email: family.parent_email,
+        membership_status: membership?.status ?? null,
         contact_kind: 'member' as const,
       };
-    }).filter((row) => matches([row.name, row.parent_name, row.phone ?? '', row.email ?? ''].join(' '), query));
+    }).filter((row) => matchesPerson({ names: [row.name, row.parent_name], phone: row.phone, email: row.email }, query));
   });
 
   const memberPhones = new Set(families.map((family) => digits(family.parent_phone)).filter(Boolean));
@@ -94,7 +97,7 @@ export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
     const email = typeof data.email === 'string' ? data.email : '';
     if (memberPhones.has(digits(thread.phone))) return [];
     if (memberParents.has(name.toLowerCase())) return [];
-    if (!matches([name, thread.phone, email].join(' '), query)) return [];
+    if (!matchesPerson({ names: [name], phone: thread.phone, email }, query)) return [];
     return [{
       id: `lead:${thread.id}`,
       thread_id: thread.id,
@@ -108,3 +111,5 @@ export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup) {
 
   return NextResponse.json({ ok: true, members, leads, family_count: families.length });
 }
+
+export const GET = ownerRoute(onGET);

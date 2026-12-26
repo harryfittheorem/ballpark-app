@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { createClient } from "@/lib/supabase/client";
+
 import { Button } from "@/components/ui/Button";
 import { BallLoader } from "@/components/ui/Loader";
 import { Input } from "@/components/ui/Input";
@@ -36,6 +36,8 @@ function getRoleDestination(accessToken: string, userMeta: Record<string, unknow
 
 /** Only the agent-connection consent page may be a post-login return path. */
 export function safeReturnPath(value: string | undefined): string | null {
+  // The phone app's "Complete Enrollment" button: exactly one enrollment, nothing else.
+  if (value && /^\/owner\/enroll\?resume=[0-9a-f-]{36}$/i.test(value)) return value;
   if (!value || !value.startsWith("/oauth/authorize?") || value.includes("//") || value.includes("\\")) return null;
   return value;
 }
@@ -60,7 +62,13 @@ export function LoginForm({ initialError, next }: { initialError?: string; next?
       return;
     }
 
-    const supabase = createClient();
+    const auth = await import('@/lib/supabase/client').catch(() => null);
+    if (!auth) {
+      setError('Sign-in could not load. You were not signed in. Refresh and try again.');
+      setLoading(false);
+      return;
+    }
+    const supabase = auth.createClient();
     const { data, error: authError } = await supabase.auth.signInWithPassword({ email, password });
 
     if (authError || !data.session) {
@@ -73,9 +81,8 @@ export function LoginForm({ initialError, next }: { initialError?: string; next?
     const destination = getRoleDestination(data.session.access_token, meta);
 
     if (!destination) {
-      await supabase.auth.signOut();
-      setError("This portal is for coaches and admins. Parents please use the mobile app.");
-      setLoading(false);
+      // Same exit as every other parent: /logout clears the session, then shows the parent message.
+      window.location.href = "/logout?reason=parent";
       return;
     }
 

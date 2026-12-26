@@ -45,7 +45,7 @@ async function client() { return (await import('../supabase/serviceClient')).cre
 export async function messagingRPC(ctx: CRMContext, location: string, channel: MessagingChannel, action: string, args = {}) {
   if (ctx.preview) throw new Error('Normal messaging cannot use staging storage');
   const parameters = {
-    p_tenant:ctx.tenantId,p_actor:ctx.userId,p_role:ctx.role,p_location:location,p_channel:channel,p_args:args,
+    p_tenant:ctx.tenantId,p_actor:ctx.userId,p_role:ctx.dbRole??ctx.role,p_location:location,p_channel:channel,p_args:args,
   };
   const {data,error} = action === 'enable'
     ? await (await client()).rpc('crm_messaging_enable', parameters)

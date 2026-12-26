@@ -1,3 +1,5 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * Owner portal — insert a coach→family message on behalf of a coach.
  *
@@ -29,7 +31,7 @@ function clientErr(status: number, code: string, message: string) {
   );
 }
 
-export async function POST(req: Request) {
+async function onPOST(req: Request) {
   // No service-role bypass of the R07 communication policy.
   if (!instructorMessagingApproved()) return clientErr(403, "policy_required", instructorMessagingGate);
   const supabase = await createClient();
@@ -41,10 +43,10 @@ export async function POST(req: Request) {
     return clientErr(401, "unauthorized", "Sign in again.");
   }
   const role = readAppRole(session);
-  if (role !== "owner" && role !== "super_admin") {
+  if (role !== "owner" && role !== "super_admin" && !agentTarget(session?.user?.id)) {
     return clientErr(403, "forbidden", "Owner role required.");
   }
-  const jwtTenantId = readTenantId(session);
+  const jwtTenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!jwtTenantId) {
     return clientErr(403, "no_tenant", "No tenant in session.");
   }
@@ -102,3 +104,5 @@ export async function POST(req: Request) {
     { headers: { "Cache-Control": "no-store" } },
   );
 }
+
+export const POST = ownerRoute(onPOST);

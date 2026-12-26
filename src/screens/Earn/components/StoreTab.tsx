@@ -1,5 +1,6 @@
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 
+import { SkeletonGrid } from '@/components/ui/Skeleton';
 import type { Product } from '@/api/earn';
 import { useProducts } from '@/hooks/useProducts';
 import { colors, fontFamilies, fontSizes, spacing } from '@/theme';
@@ -15,9 +16,7 @@ export default function StoreTab({ onBuyWithCard }: Props) {
 
   if (isPending) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator color={colors.gold} />
-      </View>
+      <View style={{ padding: spacing['2xl'] }}><SkeletonGrid /></View>
     );
   }
   if (isError) {

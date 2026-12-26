@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { z } from 'zod';
 import { diffSettings } from '@/lib/crm/ai-bots/diff';
 import { canEdit, EDIT_DENIED, json, loadBot, staffContext, type BotParams } from '@/lib/crm/ai-bots/manager';
@@ -32,7 +33,7 @@ async function editableBot(request: Request, params: BotParams['params']) {
   return { ctx, db, bot };
 }
 
-export async function POST(request: Request, { params }: BotParams) {
+async function onPOST(request: Request, { params }: BotParams) {
   try {
     const found = await editableBot(request, params);
     if ('response' in found) return found.response;
@@ -48,7 +49,7 @@ export async function POST(request: Request, { params }: BotParams) {
   }
 }
 
-export async function PUT(request: Request, { params }: BotParams) {
+async function onPUT(request: Request, { params }: BotParams) {
   try {
     const found = await editableBot(request, params);
     if ('response' in found) return found.response;
@@ -94,3 +95,6 @@ export async function PUT(request: Request, { params }: BotParams) {
     return json({ error: 'The draft was not saved. Try again shortly.' }, 503);
   }
 }
+
+export const POST = ownerRoute(onPOST, { crm: true });
+export const PUT = ownerRoute(onPUT, { crm: true });

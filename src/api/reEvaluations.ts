@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabase';
+import { supabaseExt as supabase } from '@/lib/supabase';
 
 export interface ReEvaluation {
   id: string;

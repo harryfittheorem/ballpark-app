@@ -1,3 +1,4 @@
+import { agentTarget } from '@/lib/agent/requestScope';
 import { getStaffRequestAuth } from '@/lib/staffRequestAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
 
@@ -8,7 +9,7 @@ export async function schedulingActor(request?: Request) {
   const user = auth?.user ?? null;
   const session = auth?.session ?? null;
   const role = readAppRole(session);
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(user?.id)?.tenantId ?? readTenantId(session);
   if (!client || !user || !tenantId || !['owner', 'admin', 'coach', 'super_admin'].includes(role)) {
     throw new Error('Not authorized. Sign in with a tenant-scoped staff account.');
   }

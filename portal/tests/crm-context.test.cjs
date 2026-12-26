@@ -42,6 +42,7 @@ function harness(options={}) {
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true},
   }).outputText;
   const loader=name=>{
+    if(name==='@/lib/agent/requestScope')return {agentTarget:()=>null,teamScope:()=>null};
     if(name==='@/lib/supabase/server')return {createClient:async()=>client};
     if(name==='@/lib/supabase/requestAuth')return {getRequestAuth:async()=>{
       const {data:{user},error}=await client.auth.getUser();

@@ -1,3 +1,5 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/stripe/connect/start
  *
@@ -44,7 +46,7 @@ function clientErr(status: number, message: string) {
   return NextResponse.json({ error: { message } }, { status });
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return clientErr(401, 'Unauthorized');
@@ -53,9 +55,9 @@ export async function POST(req: NextRequest) {
   if (!session) return clientErr(401, 'Unauthorized');
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'admin') return clientErr(403, 'Forbidden');
+  if (role !== 'owner' && role !== 'admin' && !agentTarget(session?.user?.id)) return clientErr(403, 'Forbidden');
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) return clientErr(401, 'No tenant in session');
 
   const body = await req.json().catch(() => ({})) as {
@@ -159,3 +161,5 @@ export async function POST(req: NextRequest) {
     url: linkData.url,
   });
 }
+
+export const POST = ownerRoute(onPOST);

@@ -1,3 +1,4 @@
+import {invalidateScheduleReferences} from '@/lib/scheduleReferences';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -176,6 +177,7 @@ export async function POST(req: Request) {
   let stripeWarning: string | null = null;
   const secretKey = process.env.STRIPE_SECRET_KEY;
 
+  invalidateScheduleReferences();
   if (precreateStripeAccount && secretKey) {
     const created = await createOptionAConnectedAccount({
       secretKey,

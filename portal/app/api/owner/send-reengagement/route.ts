@@ -1,3 +1,5 @@
+import { ownerRoute, parentEmailRefs } from '@/lib/owner/scope';
+import { agentTarget } from '@/lib/agent/requestScope';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -20,15 +22,15 @@ const TEN_MINUTES_MS = 10 * 60_000;
 const CAMPAIGN_MAX_RUNS = 3;
 const INDIVIDUAL_MAX_SENDS = 20;
 
-export async function GET() {
+async function onGET() {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return NextResponse.json({ error: 'Unauthenticated' }, { status: 401 });
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'super_admin') {
+  if (role !== 'owner' && role !== 'super_admin' && !agentTarget(session?.user?.id)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
-  const tenantScope = readTenantId(session) ?? session.user.id;
+  const tenantScope = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session) ?? session.user.id;
   const status = inspectActionLimit(`reengagement-campaign:${tenantScope}`, CAMPAIGN_MAX_RUNS, TEN_MINUTES_MS);
   return NextResponse.json({ campaign: status }, { headers: { 'Cache-Control': 'no-store' } });
 }
@@ -42,7 +44,7 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   }
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'super_admin') {
+  if (role !== 'owner' && role !== 'super_admin' && !agentTarget(session?.user?.id)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
@@ -62,7 +64,7 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
   }
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   const tenantScope = tenantId ?? session.user.id;
   const normalizedEmail = parentEmail.trim().toLowerCase();
 
@@ -179,6 +181,9 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   return NextResponse.json(payload);
 }
 
-export async function POST(req: Request) {
+async function onPOST(req: Request) {
   return withIdempotencyHold((hold) => handlePost(req, hold));
 }
+
+export const GET = ownerRoute(onGET, { refs: parentEmailRefs });
+export const POST = ownerRoute(onPOST, { refs: parentEmailRefs });

@@ -1,5 +1,6 @@
 "use client";
 
+import { ANDROID_APP_URL, IOS_APP_URL } from '@/lib/appStores';
 import { useEffect, useCallback, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/Button";
@@ -889,11 +890,11 @@ export function BookingClient({
                   {/* App download */}
                   <div className="bk-summary bk-apps">
                     <p className="bk-summary-main">
-                      Track your progress in the Ballpark app
+                      Track your progress in the Clubhouse app
                     </p>
                     <div className="bk-apps-row">
                       <a
-                        href="https://apps.apple.com/app/ballpark"
+                        href={IOS_APP_URL}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="bk-app-badge"
@@ -906,20 +907,22 @@ export function BookingClient({
                           height="40"
                         />
                       </a>
-                      <a
-                        href="https://play.google.com/store/apps/details?id=com.ballpark"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="bk-app-badge"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src="/google-play-badge.svg"
-                          alt="Get it on Google Play"
-                          width="135"
-                          height="40"
-                        />
-                      </a>
+                      {ANDROID_APP_URL ? (
+                        <a
+                          href={ANDROID_APP_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="bk-app-badge"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src="/google-play-badge.svg"
+                            alt="Get it on Google Play"
+                            width="135"
+                            height="40"
+                          />
+                        </a>
+                      ) : null}
                     </div>
                   </div>
 

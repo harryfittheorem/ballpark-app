@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { crmContext } from "@/lib/crm/context";
 import { applicationOrigin } from "@/lib/crm/connections";
 import { assertUUID } from "@/lib/crm/local";
@@ -7,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 const AI_EMAIL_MODEL = "claude-sonnet-5-5";
 
-export async function POST(request: Request) {
+async function onPOST(request: Request) {
   try {
     if (
       request.headers.get("origin") !== applicationOrigin(request) ||
@@ -124,3 +125,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = ownerRoute(onPOST, { crm: true });

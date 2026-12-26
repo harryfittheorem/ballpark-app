@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from "next/server";
 import { crmContext } from "@/lib/crm/context";
 import {
@@ -20,7 +21,7 @@ function fail(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
 }
 
-export async function GET(request: Request) {
+async function onGET(request: Request) {
   try {
     const ctx = await crmContext(request);
     const locationId = new URL(request.url).searchParams.get("location_id") || "";
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function onPOST(request: Request) {
   try {
     const ctx = await crmContext(request);
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -109,3 +110,6 @@ export async function POST(request: Request) {
     return fail(msg, status);
   }
 }
+
+export const GET = ownerRoute(onGET, { crm: true });
+export const POST = ownerRoute(onPOST, { crm: true });

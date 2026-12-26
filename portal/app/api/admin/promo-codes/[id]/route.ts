@@ -1,3 +1,5 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * PATCH /api/admin/promo-codes/[id]
  * Toggle is_active. Also deactivates/reactivates the Stripe PromotionCode.
@@ -41,7 +43,7 @@ async function stripeRequest(
   // Best-effort — don't throw on Stripe errors for toggle
 }
 
-export async function PATCH(
+async function onPATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -49,8 +51,8 @@ export async function PATCH(
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return err(401, 'Unauthorized');
   const role = readAppRole(session);
-  if (role !== 'admin' && role !== 'owner') return err(403, 'Forbidden');
-  const tenantId = readTenantId(session);
+  if (role !== 'admin' && role !== 'owner' && !agentTarget(session?.user?.id)) return err(403, 'Forbidden');
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) return err(401, 'No tenant in session');
 
   const { id } = await params;
@@ -100,3 +102,5 @@ export async function PATCH(
 
   return NextResponse.json({ code: updated });
 }
+
+export const PATCH = ownerRoute(onPATCH, { tenantWide: 'write' });

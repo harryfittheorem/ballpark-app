@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import Link from "next/link";
 import {
   ArrowRight,
@@ -72,7 +73,7 @@ const TILES: Array<{ href: string; title: string; body: string; icon: LucideIcon
   },
 ];
 
-export default function AdminPage() {
+function AdminPage() {
   return (
     <StaffPage>
       <StaffPageHeader eyebrow="Front desk" title="Admin" description="Welcome to the admin area." />
@@ -97,3 +98,5 @@ export default function AdminPage() {
     </StaffPage>
   );
 }
+
+export default ownerPage(AdminPage);

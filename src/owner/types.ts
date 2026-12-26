@@ -1,3 +1,5 @@
+import type { EnrollmentReceipt } from './enrollReceipt';
+
 export type RootFlow = 'owner' | 'coach' | 'member';
 
 export type RawRole = 'coach' | 'admin' | 'owner' | 'super_admin' | 'parent' | null;
@@ -67,6 +69,8 @@ export interface RosterPerson {
   name: string;
   initials: string;
   personKind?: 'member' | 'lead';
+  /** Set for web calendar bookings, whose outcomes are recorded on the appointment. */
+  leadAppointmentId?: string | null;
   parentName?: string;
   packName: string;
   credits: number | null;
@@ -137,6 +141,170 @@ export interface MemberPurchase {
   title: string;
   when: string;
   amount: string;
+  reference?: string | null;
+}
+
+export interface MemberPaymentAdjustment {
+  id: string;
+  kind: 'refund' | 'dispute';
+  amount: number;
+  state: string | null;
+  reason: string | null;
+  date: string;
+  createdAt: string;
+}
+
+export interface MemberPaymentEvent {
+  id: string;
+  date: string;
+  createdAt?: string;
+  amount: number;
+  status: 'paid' | 'failed' | 'refunded';
+  method: string;
+  plan?: string;
+  reference?: string;
+  errorCode?: string | null;
+  refundedAmount?: number;
+  disputeState?: string | null;
+  disputedAmount?: number;
+  adjustments?: MemberPaymentAdjustment[];
+}
+
+export interface MemberMeasurement {
+  id: string;
+  recordedOn: string;
+  averageEv: number | null;
+  peakEv: number | null;
+  avgDistanceFt: number | null;
+  unit: string;
+  source: string;
+}
+
+export interface MembershipPlanOption {
+  id: string;
+  name: string;
+  plan_type: 'eft' | 'otc';
+  amount_cents: number;
+  description: string | null;
+  sort_order?: number;
+}
+
+/** One row of the web member page's Activity Timeline. */
+export interface ActivityTimelineItem {
+  id: string;
+  kind: 'booking' | 'payment' | 'membership' | 'crm';
+  categoryLabel: string;
+  title: string;
+  subtitle: string;
+  dateLabel: string;
+  status: string;
+}
+
+export interface MemberDetailData {
+  membershipId: string | null;
+  kidId: string;
+  familyId: string;
+  kidFirstName: string;
+  kidLastName: string | null;
+  parentFirstName: string;
+  parentLastName: string | null;
+  parentEmail: string;
+  parentPhone: string | null;
+  birthday: string | null;
+  sportType: string | null;
+  ageGroup: string | null;
+  pointsBalance: number;
+  waiverStatus: 'signed' | 'unsigned' | 'outdated';
+  waiverSignedAt: string | null;
+  rawStatus: string;
+  status: 'active' | 'at-risk' | 'paused' | 'cancelled' | 'payment_overdue' | 'pending_enrollment';
+  derivedStatus: 'active' | 'at_risk' | 'paused' | 'cancelled' | 'pending';
+  subscriptionStatus: 'active' | 'past_due' | 'payment_overdue' | 'cancelled' | 'paused' | 'none';
+  stripeSubscriptionId: string | null;
+  program: string;
+  planType: 'eft' | 'otc';
+  mrr: number;
+  lifetime: number;
+  joinedDate: string;
+  tenureMonths: number;
+  nextCharge: string;
+  nextBillingAt: string | null;
+  expiresAt: string | null;
+  sessionsRemaining: number | null;
+  sessionsTotal: number | null;
+  weeklySessionsUsed: number | null;
+  weeklyTotal: number | null;
+  weeklyPeriodStart: string | null;
+  pauseStart: string | null;
+  pauseEnd: string | null;
+  pausedAt: string | null;
+  pauseScheduled: boolean;
+  cancelAt: string | null;
+  cancelRequestedAt: string | null;
+  cancelEffectiveAt: string | null;
+  atRisk: boolean;
+  churnRisk: 'low' | 'medium' | 'high';
+  riskReason: string | null;
+  riskReasons: string[];
+  cardBrand: string | null;
+  cardLast4: string | null;
+  cardExpMonth: number | null;
+  cardExpYear: number | null;
+  hasDeclinedPayment: boolean;
+  latestFailedPayment: {
+    id: string;
+    amount: number;
+    date: string;
+    method: string;
+    errorCode: string | null;
+  } | null;
+  paymentHistory: MemberPaymentEvent[];
+  bookingCount: number;
+  engagementScore: number;
+  bestVeloMph: number | null;
+  lastSession: string;
+  measurements: MemberMeasurement[];
+  measurementCount: number;
+  daysSinceLastMeasurement: number | null;
+  bestPeakEv: number | null;
+  bestDistanceFt: number | null;
+  /** Web membership panels. Absent only in the offline demo. */
+  billingAnchorDay?: number | null;
+  pauseSummary?: { scheduled: boolean; reason: string; by: string | null; start: string; end: string } | null;
+  pauseHistoryUnavailable?: boolean;
+  riskDetails?: { level: string; reasons: string[]; recommendation: string | null } | null;
+  isFutureFirstCharge?: boolean;
+  scheduledCharges?: Array<{ id: string; amount_cents: number; charge_date: string; status: string; failure_reason?: string | null }>;
+  statusHistory?: Array<{ id: string; title: string; detail: string | null; date: string; by: string }>;
+  messageHistory?: Array<{ id: string; channel: 'email' | 'sms'; date: string; subject?: string; body: string; sender: string; direction: 'in' | 'out' }>;
+  reviewAsked?: boolean;
+  reviewLeft?: boolean;
+  referralAsked?: boolean;
+  referralGiven?: boolean;
+  exitInterviewRequested?: boolean;
+  waiverAuthorized?: boolean;
+  activityTimeline?: ActivityTimelineItem[];
+}
+
+/** Player-level data from the web player page, across all of the player's packages. */
+export interface MemberRecord {
+  waiverStatus: 'signed' | 'unsigned' | 'outdated' | null;
+  waiverSignedAt: string | null;
+  memberships: Array<{
+    id: string; planName: string; planType: string; status: string; startedAt: string | null;
+    sessionsRemaining: number | null; sessionsTotal: number | null;
+  }>;
+  athlete: {
+    firstName: string; lastName: string | null; birthday: string | null; sportType: string | null;
+    ageGroup: string | null; competitionLevel: string | null;
+  };
+  parent: { firstName: string; lastName: string | null; email: string; phone: string | null };
+  siblings: Array<{ kidId: string; name: string; ageGroup: string | null }>;
+  payments: { page: number; pageSize: number; total: number; rows: Array<MemberPaymentEvent & { packageName: string }> };
+  sessions: {
+    page: number; pageSize: number; total: number;
+    rows: Array<{ id: string; startsAt: string; instructor: string; type: string; status: string; rating: number | null }>;
+  };
 }
 
 export interface MemberProfile {
@@ -144,7 +312,7 @@ export interface MemberProfile {
   kidId: string;
   name: string;
   initials: string;
-  status: 'active' | 'paused' | 'cancelled';
+  status: 'active' | 'paused' | 'cancelled' | 'payment_overdue' | 'pending';
   waiverSigned: boolean;
   parentName: string;
   phone: string | null;
@@ -179,6 +347,7 @@ export interface ThreadMessage {
   atLabel: string;
   pending?: boolean;
   failed?: boolean;
+  error?: string;
 }
 
 export interface MessageThread {
@@ -189,6 +358,7 @@ export interface MessageThread {
   locationLabel: string;
   stage: string;
   atLabel: string;
+  lastAtMs?: number;
   channel: string;
   unreplied: boolean;
   isNewLead: boolean;
@@ -221,6 +391,12 @@ export interface CatalogItem {
   planId?: string;
   /** Set when the row came from products. */
   productId?: string;
+  /** Units on hand. Null or absent means unlimited. */
+  stock?: number | null;
+  /** A session pack: needs a family and athlete, and adds session credits. */
+  isPack?: boolean;
+  /** Credits one unit adds. Absent on a pack means it is not set up and cannot be sold. */
+  packSessions?: number | null;
 }
 
 export interface PromoOffer {
@@ -311,6 +487,8 @@ export interface CheckoutDraft {
   promoError: string | null;
   redeemRewards: boolean;
   receiptOn: boolean;
+  /** Typed email for the receipt or card link. Blank uses the family's email. */
+  email?: string;
   splitOn: boolean;
   splitFirst: PayMethod | null;
   splitSecond: PayMethod | null;
@@ -366,6 +544,19 @@ export interface SignupForm {
   error: string | null;
   memberId: string | null;
   bookOpen: boolean;
+  enrollmentRequestId?: string | null;
+  enrollmentMembershipId?: string | null;
+  enrollmentFamilyId?: string | null;
+  enrollmentKidId?: string | null;
+  /** Set after a card enrollment is charged, until staff close the confirmation. */
+  confirmation?: {
+    memberName: string;
+    planName: string;
+    /** Null when nothing was charged today. */
+    amountCents: number | null;
+    paymentMethod: string;
+    receipt: EnrollmentReceipt | null;
+  } | null;
 }
 
 export interface MoneyDesk {

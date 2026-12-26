@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
@@ -32,7 +33,7 @@ type WaitlistQuery = {
  * promoted status written by claim_waitlist_spot, so those rows stay off
  * this list. It does not change the policy.
  */
-export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup, db?: WaitlistDb) {
+async function onGET(req: Request, _ctx?: unknown, lookup?: UserLookup, db?: WaitlistDb) {
   const auth = await requireOwnerAdmin(req, lookup);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
@@ -59,3 +60,5 @@ export async function GET(req: Request, _ctx?: unknown, lookup?: UserLookup, db?
   if (rows.error) return NextResponse.json({ error: rows.error.message }, { status: 500 });
   return NextResponse.json({ ok: true, waitlist: rows.data ?? [] });
 }
+
+export const GET = ownerRoute(onGET);

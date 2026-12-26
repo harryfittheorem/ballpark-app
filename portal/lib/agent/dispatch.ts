@@ -1,3 +1,4 @@
+import { execution } from './requestScope';
 import { NextRequest } from 'next/server';
 import type { CapabilityGroup } from './scopes';
 import { AGENT_CEILING_HEADER } from './ceiling';
@@ -102,7 +103,7 @@ export const ROUTES: RouteSpec[] = [
   { method: 'POST', pattern: /^\/api\/owner\/homework-rules$/, group: 'catalog', replaySafe: false, load: () => import('@/app/api/owner/homework-rules/route') },
   // ── Operations
   { method: 'GET', pattern: /^\/api\/owner\/checklist$/, group: 'read', replaySafe: true, load: () => import('@/app/api/owner/checklist/route') },
-  { method: 'POST', pattern: /^\/api\/owner\/checklist\/items$/, group: 'admin', replaySafe: true, load: () => import('@/app/api/owner/checklist/items/route') },
+  { method: 'POST', pattern: /^\/api\/owner\/checklist\/items$/, group: 'scheduling', replaySafe: true, load: () => import('@/app/api/owner/checklist/items/route') },
   { method: 'POST', pattern: /^\/api\/owner\/checklist\/regenerate$/, group: 'admin', replaySafe: true, load: () => import('@/app/api/owner/checklist/regenerate/route') },
   { method: 'GET', pattern: /^\/api\/owner\/checklist\/rules$/, group: 'read', replaySafe: true, load: () => import('@/app/api/owner/checklist/rules/route') },
   { method: 'POST', pattern: /^\/api\/owner\/checklist\/rules$/, group: 'admin', replaySafe: true, load: () => import('@/app/api/owner/checklist/rules/route') },
@@ -196,6 +197,14 @@ function isRedirect(error: unknown): boolean {
 /** Call an allow-listed route handler. Must run inside runDelegated(). */
 export async function dispatch(origin: string, method: HttpMethod, pathWithQuery: string, body: unknown, operationId: string, maxAmountCents?: number | null): Promise<DispatchResult> {
   const path = pathWithQuery.split('?')[0];
+  const scope=execution.getStore();
+  if(scope){
+    // Never let a route-specific query string or a generated payload switch sites.
+    const url=new URL(pathWithQuery,'https://portal.invalid');
+    const bodyFields=body as Record<string,unknown>|null;
+    const sites=[...url.searchParams.getAll('location_id'),...url.searchParams.getAll('location'),bodyFields?.location_id,bodyFields?.locationId];
+    if(sites.some(id=>id!=null&&(typeof id!=='string'||!scope.ctx.effectiveLocationIds.includes(id))))return {status:403,body:{error:'location_scope_denied',notPerformed:true}};
+  }
   const found = routeFor(method, path);
   if (!found) return { status: 403, body: { error: 'That operation is not available to agents.' } };
   const mod = await found.spec.load();

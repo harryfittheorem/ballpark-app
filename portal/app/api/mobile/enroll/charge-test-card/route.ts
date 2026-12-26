@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { type NextRequest, NextResponse } from 'next/server';
 
 import { POST as setupIntent } from '@/app/api/mobile/enroll/setup-intent/route';
@@ -30,7 +31,7 @@ function monthYear(exp: string): { month: number; year: number } | null {
  * are refused. The PAN is never sent to Stripe; the matching test PaymentMethod
  * is attached instead.
  */
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const staff = await mobileStaff(req);
   if (staff instanceof NextResponse) return staff;
 
@@ -75,28 +76,51 @@ export async function POST(req: NextRequest) {
   const setupJson = await setupResponse.json().catch(() => null) as {
     client_secret?: string;
     intent_type?: 'setup' | 'payment';
+    connected_account_id?: string | null;
     error?: string;
     payment_confirmed?: boolean;
+    billing_recovery_intent?: {
+      client_secret?: string;
+      intent_type?: 'setup' | 'payment';
+      connected_account_id?: string | null;
+    } | null;
   } | null;
   if (!setupResponse.ok || !setupJson?.client_secret) {
     return enrollmentError(setupResponse.status || 502, setupJson?.error || 'Secure card entry could not start. Nothing was charged.');
   }
 
   const intentId = setupJson.client_secret.split('_secret_')[0];
-  const intentType = setupJson.intent_type === 'payment' ? 'payment_intents' : 'setup_intents';
+  const recovery = setupJson.billing_recovery_intent;
+  const targetClientSecret = recovery?.client_secret || setupJson.client_secret;
+  const targetIntentId = targetClientSecret.split('_secret_')[0];
+  const targetIntentType = (recovery?.intent_type ?? setupJson.intent_type) === 'payment' ? 'payment_intents' : 'setup_intents';
+  const connectedAccountId = (recovery ? recovery.connected_account_id : setupJson.connected_account_id) ?? null;
+
   if (!setupJson.payment_confirmed) {
-    const confirm = await fetch(`https://api.stripe.com/v1/${intentType}/${encodeURIComponent(intentId)}/confirm`, {
+    const confirmHeaders: Record<string, string> = {
+      Authorization: `Bearer ${stripeKey}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Stripe-Version': STRIPE_VERSION,
+    };
+    if (connectedAccountId) {
+      confirmHeaders['Stripe-Account'] = connectedAccountId;
+    }
+    const confirmBody = new URLSearchParams({ payment_method: paymentMethod });
+    if (recovery && targetIntentType === 'payment_intents') {
+      const origin = (process.env.NEXT_PUBLIC_PORTAL_URL ?? 'https://ih.fittcoaching.ai').replace(/\/$/, '');
+      confirmBody.set('return_url', `${origin}/owner/enroll`);
+    }
+    const confirm = await fetch(`https://api.stripe.com/v1/${targetIntentType}/${encodeURIComponent(targetIntentId)}/confirm`, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${stripeKey}`,
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'Stripe-Version': STRIPE_VERSION,
-      },
-      body: new URLSearchParams({ payment_method: paymentMethod }).toString(),
+      headers: confirmHeaders,
+      body: confirmBody.toString(),
     });
     const confirmed = await confirm.json().catch(() => null) as { status?: string; error?: { message?: string } } | null;
     if (!confirm.ok || (confirmed?.status !== 'succeeded' && confirmed?.status !== 'requires_capture')) {
-      const message = confirmed?.error?.message || 'The test card was declined. Nothing was charged.';
+      const message = confirmed?.error?.message
+        || (confirmed?.status === 'requires_action'
+          ? 'This test card requires additional authentication. Use 4242 4242 4242 4242 to complete test payment.'
+          : 'The test card was declined. Nothing was charged.');
       return enrollmentError(402, message);
     }
   }
@@ -107,3 +131,5 @@ export async function POST(req: NextRequest) {
     stripe_intent_id: intentId,
   }) as NextRequest);
 }
+
+export const POST = ownerRoute(onPOST);

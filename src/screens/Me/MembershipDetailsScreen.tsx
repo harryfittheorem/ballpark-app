@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Linking,
   ScrollView,
   StyleSheet,
@@ -13,6 +12,7 @@ import { AlertTriangle, Clock, ExternalLink, Info, Star } from 'lucide-react-nat
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
+import { SkeletonDetail } from '@/components/ui/Skeleton';
 import { useMembership } from '@/hooks/useMembership';
 import { useFamily } from '@/hooks/useFamily';
 import { fetchUpgradePlans, fetchScheduledCharges, type ScheduledCharge } from '@/api/membership';
@@ -83,9 +83,7 @@ export default function MembershipDetailsScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}>
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.gold} size="large" />
-        </View>
+        <SkeletonDetail rows={5} />
       </SafeAreaView>
     );
   }

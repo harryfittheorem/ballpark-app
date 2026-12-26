@@ -172,6 +172,7 @@ test('UpcomingPanel renders Check In, No-Show, actual staff selector, Checked In
           coachId: 'c-1',
           sessionTypeCategory: 'private',
           start: nowIso,
+          startsAt: nowIso,
           end: nowIso,
           status: 'confirmed',
           phone: null,
@@ -191,6 +192,7 @@ test('UpcomingPanel renders Check In, No-Show, actual staff selector, Checked In
           coachId: 'c-2',
           attendedAt: recentAttendedAt,
           start: nowIso,
+          startsAt: nowIso,
           end: nowIso,
           status: 'completed',
           phone: null,
@@ -210,6 +212,7 @@ test('UpcomingPanel renders Check In, No-Show, actual staff selector, Checked In
           coachId: 'c-1',
           attendedAt: oldAttendedAt,
           start: nowIso,
+          startsAt: nowIso,
           end: nowIso,
           status: 'completed',
           phone: null,
@@ -228,7 +231,7 @@ test('UpcomingPanel renders Check In, No-Show, actual staff selector, Checked In
   assert.match(html, /aria-label="Actual staff for Leo Martinez"/);
   assert.match(html, />Check In</);
   assert.match(html, />No-Show</);
-  assert.match(html, /Checked In/);
+  assert.match(html, /Checked in/);
   // Exactly one Undo button (for Chloe Park, within 5 min; not for Ethan Brooks at 10 min ago)
   const undoMatches = html.match(/>Undo</g) ?? [];
   assert.equal(undoMatches.length, 1);

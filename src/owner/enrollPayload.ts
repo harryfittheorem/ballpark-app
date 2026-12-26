@@ -1,10 +1,14 @@
 import { validateAthleteBirthday, validateAthleteSport } from './athleteProfile';
+import { rasterizeSignaturePaths } from './signaturePng';
 
-/** Smallest valid PNG. The enrollment route requires a PNG data URL. */
-const SIGNED_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
+let cachedFallbackPng: string | null = null;
 
+/** Valid >=100-byte PNG fallback when non-drawing tests omit signatureImageData. */
 export function signedWaiverPng(): string {
-  return SIGNED_PNG;
+  if (!cachedFallbackPng) {
+    cachedFallbackPng = rasterizeSignaturePaths(['M 24 88 Q 84 42 152 84 Q 204 112 288 64'], 160, 70);
+  }
+  return cachedFallbackPng;
 }
 
 export interface EnrollBody {

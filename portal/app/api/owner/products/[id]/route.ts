@@ -1,7 +1,9 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireStaffPosAuth } from '@/lib/pos/staffAuth';
 import { normalizeProductCategory } from '@/lib/pos/calculations';
+import { resolvePackSettings } from '@/lib/pos/packSettings';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -10,7 +12,7 @@ export const dynamic = 'force-dynamic';
  * PATCH /api/owner/products/[id]
  * Updates a product's name, SKU, category, cash price, points cost, stock, or active toggle.
  */
-export async function PATCH(
+async function onPATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -34,6 +36,8 @@ export async function PATCH(
     is_purchasable?: boolean;
     inventory_count?: number | null;
     is_active?: boolean;
+    pack_session_type_id?: string | null;
+    pack_sessions?: number | null;
   };
   try {
     body = (await req.json()) as typeof body;
@@ -45,7 +49,7 @@ export async function PATCH(
   const { data: existing, error: fetchErr } = await supabase
     .from('products')
     .select(
-      'id, name, description, sku, category, image_url, points_cost, dollar_price_cents, is_redeemable, is_purchasable, inventory_count, is_active',
+      'id, name, description, sku, category, image_url, points_cost, dollar_price_cents, is_redeemable, is_purchasable, inventory_count, is_active, pack_session_type_id, pack_sessions',
     )
     .eq('id', id)
     .eq('tenant_id', auth.tenantId)
@@ -133,13 +137,20 @@ export async function PATCH(
     updated_at: new Date().toISOString(),
   };
 
+  const pack = await resolvePackSettings(supabase, auth.tenantId, String(updates.category), {
+    pack_session_type_id: body.pack_session_type_id !== undefined ? body.pack_session_type_id : (existing.pack_session_type_id as string | null),
+    pack_sessions: body.pack_sessions !== undefined ? body.pack_sessions : (existing.pack_sessions as number | null),
+  });
+  if ('error' in pack) return NextResponse.json({ error: pack.error }, { status: 422 });
+  Object.assign(updates, pack);
+
   const { data: updated, error: updateErr } = await supabase
     .from('products')
     .update(updates)
     .eq('id', id)
     .eq('tenant_id', auth.tenantId)
     .select(
-      'id, tenant_id, name, description, sku, category, image_url, points_cost, dollar_price_cents, is_redeemable, is_purchasable, inventory_count, is_active, sort_order',
+      'id, tenant_id, name, description, sku, category, image_url, points_cost, dollar_price_cents, is_redeemable, is_purchasable, inventory_count, is_active, sort_order, pack_session_type_id, pack_sessions',
     )
     .single();
 
@@ -149,3 +160,5 @@ export async function PATCH(
 
   return NextResponse.json({ product: updated });
 }
+
+export const PATCH = ownerRoute(onPATCH, { tenantWide: 'write' });

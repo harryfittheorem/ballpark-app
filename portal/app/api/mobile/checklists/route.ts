@@ -1,3 +1,5 @@
+import { activeOwnerScope } from '@/lib/owner/scopeStore';
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { enrollmentAuth } from '@/lib/enrollmentAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
@@ -27,7 +29,7 @@ async function context(req: NextRequest): Promise<TrainingContext> {
   }
   return {
     db, tenantId, userId: session.user.id, email: session.user.email ?? '',
-    role: role as TrainingContext['role'], isStaff, canManage: role === 'owner' || role === 'admin',
+    role: role as TrainingContext['role'], isStaff, canManage: role === 'admin' || (role === 'owner' && !activeOwnerScope()),
   };
 }
 
@@ -84,5 +86,5 @@ function cors(response: NextResponse) {
   return response;
 }
 export const OPTIONS = () => cors(new NextResponse(null, { status: 204 }));
-export const GET = async (req: NextRequest) => cors(await handleRequest(req));
-export const POST = async (req: NextRequest) => cors(await handleRequest(req));
+export const GET = ownerRoute(async (req: NextRequest) => cors(await handleRequest(req)));
+export const POST = ownerRoute(async (req: NextRequest) => cors(await handleRequest(req)));

@@ -6,7 +6,7 @@
  */
 export const CAPABILITY_GROUPS = {
   read: 'Look up reports, members, schedule, CRM and settings',
-  scheduling: 'Book, cancel and record attendance; capacity and cage changes',
+  scheduling: 'Book, cancel and record attendance; capacity, cage changes and daily checklist items',
   memberships: 'Enroll families; edit, pause and resume memberships; packs, homework and game stats',
   payments: 'POS sales on saved cards, refunds and receipts, prices, scheduled charges, retries, waivers and cancellations',
   messaging: 'Email families, coach messages, announcements, bulk and test sends (consent and STOP rules still apply)',
@@ -19,7 +19,7 @@ export type CapabilityGroup = keyof typeof CAPABILITY_GROUPS;
 export const ALL_GROUPS = Object.keys(CAPABILITY_GROUPS) as CapabilityGroup[];
 
 export function isCapabilityGroup(value: unknown): value is CapabilityGroup {
-  return typeof value === 'string' && value in CAPABILITY_GROUPS;
+  return typeof value === 'string' && Object.hasOwn(CAPABILITY_GROUPS,value);
 }
 
 export interface GrantLimits {
@@ -48,4 +48,12 @@ export function parseLimits(value: unknown): GrantLimits {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   const max = Number(raw.max_amount_cents);
   return Number.isFinite(max) && max > 0 ? { max_amount_cents: Math.round(max) } : {};
+}
+
+/** Roles a superadmin can give a shared team token. Instructor tools need a real coach account. */
+export const TEAM_ROLES = ['owner', 'admin', 'staff', 'super_admin'] as const;
+export type TeamRole = (typeof TEAM_ROLES)[number];
+export const TEAM_ROLE_NAME: Record<TeamRole, string> = { owner: 'Owner', admin: 'Admin', staff: 'Front desk', super_admin: 'Super admin' };
+export function isTeamRole(value: unknown): value is TeamRole {
+  return typeof value === 'string' && (TEAM_ROLES as readonly string[]).includes(value);
 }

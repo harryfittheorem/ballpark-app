@@ -1,5 +1,6 @@
 'use client';
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { brand, fonts, withAlpha } from '@/lib/ownerBrandTokens';
 import { KPICard, OButton, PageHeader, OCard, BarChart, DonutChart, FlashToast, OOverlay } from '@/components/owner/ui';
@@ -96,6 +97,8 @@ type ViewMode = 'day' | 'week' | 'month';
 type Popover = { bookingId: string; currentCage: string | null; top: number; left: number };
 
 type Props = {
+  /** YYYY-MM-DD to open on; today when absent. */
+  initialDate?: string;
   data: OwnerScheduleData;
   tenantId: string;
   basePath?: string;
@@ -133,7 +136,7 @@ const labelStyle: React.CSSProperties = {
 
 export function ScheduleContent({
   data, tenantId, basePath = '/owner/schedule', embedded = false, labels, locationId,
-  staffFilter = 'all', roomFilter = 'all', kindFilter = 'all', columnMode: columnModeProp, onColumnMode,
+  staffFilter = 'all', roomFilter = 'all', kindFilter = 'all', columnMode: columnModeProp, onColumnMode, initialDate,
 }: Props) {
   const todayDate   = useMemo(() => new Date(), []);
 
@@ -145,7 +148,7 @@ export function ScheduleContent({
   const [cancelling,     setCancelling]    = useState<string | null>(null);
   const [errorMsg,       setErrorMsg]      = useState<string | null>(null);
   const [viewMode,       setViewMode]      = useState<ViewMode>('day');
-  const [currentDate,    setCurrentDate]   = useState<Date>(() => new Date());
+  const [currentDate,    setCurrentDate]   = useState<Date>(() => initialDate ? new Date(`${initialDate}T12:00:00`) : new Date());
   const [showFilter,     setShowFilter]    = useState(false);
   const [filterType,     setFilterType]    = useState<string>('all');
   const [filterCoach,    setFilterCoach]   = useState<string>('all');
@@ -220,11 +223,11 @@ export function ScheduleContent({
   }, [tenantId, currentDate, viewMode, revision, locationId]);
 
   useEffect(() => {
-    const refresh = () => setRevision(n => n + 1);
-    const timer = setInterval(refresh, 30000);
-    window.addEventListener('focus', refresh);
+    const refresh = () => { if (!document.hidden) setRevision(n => n + 1); };
+    const timer = visiblePoll(refresh, 30000, true);
+
     window.addEventListener('online', refresh);
-    return () => { clearInterval(timer); window.removeEventListener('focus', refresh); window.removeEventListener('online', refresh); };
+    return () => { timer();  window.removeEventListener('online', refresh); };
   }, []);
 
   // ── Toast auto-clear ─────────────────────────────────────────────────────
@@ -322,11 +325,14 @@ export function ScheduleContent({
     setErrorMsg(null);
   }, []);
 
-  const cancelBookingOverride = useCallback(async (bookingId: string) => {
+  const cancelBookingOverride = useCallback(async (bookingId: string, cancelledBy: 'gym' | 'member') => {
     const booking = bookings.find(b => b.id === bookingId);
+    const credit = cancelledBy === 'gym'
+      ? 'The gym is cancelling, so a used session credit is returned.'
+      : 'The member asked, so a used session credit is returned only before the cancellation cut-off.';
     if (!confirm(booking?.seriesId
-      ? 'Cancel only this occurrence? Other bookings in the series will not change. This uses the existing staff cancellation override.'
-      : 'Cancel this booking immediately? This bypasses the cancellation policy.')) return;
+      ? `Cancel only this occurrence? Other bookings in the series will not change. ${credit}`
+      : `Cancel this booking? ${credit}`)) return;
     setPopover(null);
     setCancelling(bookingId);
     setErrorMsg(null);
@@ -334,15 +340,15 @@ export function ScheduleContent({
       const res = await fetch('/api/bookings/cancel', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ booking_id: bookingId, reason: 'Staff override' }),
+        body: JSON.stringify({ booking_id: bookingId, cancelled_by: cancelledBy }),
       });
-      const resData = await res.json() as { ok?: boolean; error?: string };
+      const resData = await res.json() as { ok?: boolean; error?: string; credit_restored?: boolean };
       if (!res.ok || !resData.ok) {
         setErrorMsg(resData.error ?? `Cancel failed (${res.status})`);
         return;
       }
       setBookings(prev => prev.map(b => b.id === bookingId ? { ...b, status: 'cancelled' } : b));
-      setToast('Booking cancelled.');
+      setToast(resData.credit_restored ? 'Booking cancelled. 1 session credit returned.' : 'Booking cancelled. No session credit returned.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -741,12 +747,22 @@ export function ScheduleContent({
             <button
               type="button"
               disabled={cancelling === popover.bookingId}
-              onClick={() => void cancelBookingOverride(popover.bookingId)}
+              onClick={() => void cancelBookingOverride(popover.bookingId, 'gym')}
               onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = `${withAlpha(brand.danger, '18')}`; }}
               onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = 'transparent'; }}
               style={{ display: 'block', width: '100%', textAlign: 'left', padding: '7px 10px', border: 'none', borderRadius: 5, cursor: cancelling === popover.bookingId ? 'not-allowed' : 'pointer', fontSize: 12, fontWeight: 700, background: 'transparent', color: brand.danger, opacity: cancelling === popover.bookingId ? 0.6 : 1 }}
             >
-              {cancelling === popover.bookingId ? 'Cancelling…' : 'Cancel (Staff Override)'}
+              {cancelling === popover.bookingId ? 'Cancelling…' : 'Cancel: gym cancelled'}
+            </button>
+            <button
+              type="button"
+              disabled={cancelling === popover.bookingId}
+              onClick={() => void cancelBookingOverride(popover.bookingId, 'member')}
+              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = `${withAlpha(brand.danger, '18')}`; }}
+              onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = 'transparent'; }}
+              style={{ display: 'block', width: '100%', textAlign: 'left', padding: '7px 10px', border: 'none', borderRadius: 5, cursor: cancelling === popover.bookingId ? 'not-allowed' : 'pointer', fontSize: 12, fontWeight: 700, background: 'transparent', color: brand.danger, opacity: cancelling === popover.bookingId ? 0.6 : 1 }}
+            >
+              {cancelling === popover.bookingId ? 'Cancelling…' : 'Cancel: member asked'}
             </button>
           </div>
         </div>

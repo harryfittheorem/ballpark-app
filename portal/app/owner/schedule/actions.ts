@@ -1,5 +1,9 @@
 'use server';
 
+import { referenceRows,invalidateScheduleReferences } from '@/lib/scheduleReferences';
+import { activeOwnerScope } from '@/lib/owner/scopeStore';
+import { execution } from '@/lib/agent/requestScope';
+import { ownerAction } from '@/lib/owner/scope';
 import { bookingDayRange } from '@/lib/calendar/bookingDay';
 import { schedulingActor, requireSchedulingLocation } from '@/lib/scheduling';
 import type { ScheduleBooking } from '@/lib/supabase/ownerQueries';
@@ -31,17 +35,18 @@ const BOOKING_SELECT = `
   camp_roster_entries(enrollment_id, camp_event_days(cage_number, camp_events(name)))
 `;
 
-export async function fetchScheduleRange(
+export const fetchScheduleRange = ownerAction({ args: [null, null, 'location_id'] }, async function fetchScheduleRange(
   rangeStart: string,
   rangeEnd: string,
   locationId?: string,
 ): Promise<FetchScheduleResult> {
   const { client: supabase, tenantId, role } = await schedulingActor();
   const start = Date.parse(rangeStart), end = Date.parse(rangeEnd);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end - start > 43 * 86400000) {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end - start > 45 * 86400000) {
     throw new Error('Invalid schedule date range.');
   }
-  const { locations } = await getSchedulingOptions();
+  // The grid does not need session types, resource settings or capacities.
+  const locations = await schedulingLocations(supabase,tenantId,role);
   let locationIds = locations.map(location => location.id);
   if (locationId) {
     if (!locationIds.includes(locationId)) throw new Error('Location not authorized.');
@@ -51,27 +56,30 @@ export async function fetchScheduleRange(
   const roleBase = role === 'admin' ? '/admin' : role === 'coach' ? null : '/owner';
 
   const leadSelect = `crm_prospect_id, lead_appointment_id, ${BOOKING_SELECT}`;
-  let bookingQuery = await supabase
-    .from('bookings')
-    .select(leadSelect)
-    .eq('tenant_id', tenantId)
-    .in('location_id', locationIds)
-    .gte('scheduled_start', rangeStart)
-    .lte('scheduled_start', rangeEnd)
-    .order('scheduled_start');
-  if (bookingQuery.error) {
-    bookingQuery = await supabase
+  const readBookings = async () => {
+    let bookingQuery = await supabase
       .from('bookings')
-      .select(BOOKING_SELECT)
+      .select(leadSelect)
       .eq('tenant_id', tenantId)
       .in('location_id', locationIds)
       .gte('scheduled_start', rangeStart)
       .lte('scheduled_start', rangeEnd)
-      .order('scheduled_start') as typeof bookingQuery;
-  }
+      .order('scheduled_start');
+    if (bookingQuery.error) {
+      bookingQuery = await supabase
+        .from('bookings')
+        .select(BOOKING_SELECT)
+        .eq('tenant_id', tenantId)
+        .in('location_id', locationIds)
+        .gte('scheduled_start', rangeStart)
+        .lte('scheduled_start', rangeEnd)
+        .order('scheduled_start') as typeof bookingQuery;
+    }
 
+    return bookingQuery;
+  };
   const [bookingRes, waitlistRes] = await Promise.all([
-    Promise.resolve(bookingQuery),
+    readBookings(),
     supabase
       .from('booking_waitlist')
       .select('scheduled_start')
@@ -126,10 +134,9 @@ export async function fetchScheduleRange(
     }
   }
   const locationNames = new Map(locations.map(location => [location.id, location.name]));
+  const locationZones = new Map(locations.map(location => [location.id, location.timezone ?? undefined]));
   const threadIds = [...new Set(rows.map(row => row.crm_prospect_id).filter((id): id is string => !!id))];
-  const appointmentIds = [...new Set(rows.map(row => row.lead_appointment_id).filter((id): id is string => !!id))];
   const threads = new Map<string, { phone: string | null; data: Record<string, unknown> | null }>();
-  const appointments = new Map<string, { calendarId: string | null; calendarName: string | null; threadId: string | null }>();
   if (threadIds.length) {
     const threadRes = await supabase.from('crm_threads').select('id, phone, data').in('id', threadIds);
     if (!threadRes.error) {
@@ -138,20 +145,7 @@ export async function fetchScheduleRange(
       }
     }
   }
-  if (appointmentIds.length) {
-    const appointmentRes = await supabase.from('crm_lead_appointments').select('id, thread_id, calendar_id, calendar_snapshot').in('id', appointmentIds);
-    if (!appointmentRes.error) {
-      for (const appointment of appointmentRes.data ?? []) {
-        const snapshot = appointment.calendar_snapshot as { name?: string } | null;
-        appointments.set(appointment.id, {
-          calendarId: appointment.calendar_id,
-          calendarName: snapshot?.name ?? null,
-          threadId: appointment.thread_id,
-        });
-      }
-    }
-  }
-
+  // crm_lead_appointments is service-only. Use only the staff-visible booking link.
   const bookings: ScheduleBooking[] = rows.map(b => {
     const kid = one(b.kids);
     const family = one(kid?.families);
@@ -162,8 +156,7 @@ export async function fetchScheduleRange(
     const campDay = one(camp?.camp_event_days ?? null);
     const campEvent = one(campDay?.camp_events ?? null);
     const cage = campDay?.cage_number ?? b.cage_number;
-    const appointment = b.lead_appointment_id ? appointments.get(b.lead_appointment_id) : undefined;
-    const threadId = b.crm_prospect_id || appointment?.threadId || null;
+    const threadId = b.crm_prospect_id || null;
     const thread = threadId ? threads.get(threadId) : undefined;
     const isLead = !!(b.lead_appointment_id || b.crm_prospect_id);
     const contact = isLead
@@ -194,6 +187,7 @@ export async function fetchScheduleRange(
       isCampBooking: !!camp?.enrollment_id,
       locationId:     b.location_id,
       locationName:   locationNames.get(b.location_id),
+      timeZone:       locationZones.get(b.location_id),
       kidName:        contact.title,
       attending:      contact.attending,
       contactPhone:   contact.phone,
@@ -201,8 +195,8 @@ export async function fetchScheduleRange(
       conversationHref: contact.conversationHref,
       contactHref:    contact.contactHref,
       isLead,
-      calendarId:     appointment?.calendarId ?? null,
-      calendarName:   appointment?.calendarName ?? null,
+      calendarId:     null,
+      calendarName:   null,
       leadAppointmentId: b.lead_appointment_id ?? null,
       coachId:        b.coach_id ?? null,
       coachName:      coach ? [coach.first_name, coach.last_name].filter(Boolean).join(' ') : '—',
@@ -225,14 +219,16 @@ export async function fetchScheduleRange(
   }
 
   return { bookings, waitlistByHour };
-}
+});
 
-export async function assignCageAction(
+export const assignCageAction = ownerAction({ args: ['booking_id'], soft: true }, async function assignCageAction(
   bookingId: string,
   cageNumber: string | null,
 ): Promise<{ error?: string }> {
   try {
-    const { client } = await schedulingActor();
+    const { client, role } = await schedulingActor();
+    // Same rule and answer as the database function, which would see a team token's issuer instead.
+    if (role === 'coach') return { error: 'PERMISSION_DENIED' };
     const { error } = await client.rpc('assign_booking_cage', {
       p_booking_id: bookingId, p_cage_number: cageNumber == null ? null : String(cageNumber),
     });
@@ -245,7 +241,7 @@ export async function assignCageAction(
     if (code === 'resource_policy_required') return { error: 'That cage is not an active cage for this kind of session at this location. Use the exact cage name from the location\'s cage list.' };
     return { error: typeof code === 'string' ? code : 'Cage assignment failed.' };
   }
-}
+});
 
 async function loadAthleteMembershipMap(
   client: Awaited<ReturnType<typeof schedulingActor>>['client'],
@@ -288,22 +284,46 @@ async function loadAthleteMembershipMap(
   return map;
 }
 
-export async function getSchedulingOptions(initialAthleteId?: string) {
-  const { client, tenantId, role } = await schedulingActor();
-  const [locations, types, resources, capacities] = await Promise.all([
-    client.from('locations').select('id, name').eq('tenant_id', tenantId).order('name'),
-    client.from('session_types').select('id, name, type_category, duration_minutes').eq('tenant_id', tenantId).eq('is_active', true).order('name'),
-    client.from('scheduling_resources').select('location_id, cage_number, purpose').eq('tenant_id', tenantId).eq('is_active', true),
-    client.from('scheduling_location_rules').select('location_id, lesson_capacity, rental_capacity, capacity_source, approved_at').eq('tenant_id', tenantId),
-  ]);
-  if (locations.error || types.error || resources.error || capacities.error) throw new Error(locations.error?.message ?? types.error?.message ?? resources.error?.message ?? capacities.error?.message);
+async function permittedLocations(client: Awaited<ReturnType<typeof schedulingActor>>['client'], tenantId: string, rows: {id:string; name:string; timezone?:string|null}[]) {
   // The RPC applies the same location permission check as creation.
-  const permitted = await Promise.all((locations.data ?? []).map(async location => {
+  const permitted = await Promise.all(rows.map(async location => {
     const { data, error } = await client.rpc('can_manage_booking_location', { p_tenant_id: tenantId, p_location_id: location.id });
     if (error) throw error;
     return data === true ? location : null;
   }));
-  const allowedLocations = permitted.filter((l): l is NonNullable<typeof l> => l !== null);
+  return permitted.filter((l): l is NonNullable<typeof l> => l !== null);
+}
+
+async function schedulingLocations(client:Awaited<ReturnType<typeof schedulingActor>>['client'],tenantId:string,role:string){
+  const load=()=>client.from('locations').select('id, name, timezone').eq('tenant_id',tenantId).order('name');
+  // Staff RLS, restricted owners and delegated transports may filter the list.
+  if(role==='owner' && !activeOwnerScope() && !execution.getStore()) {
+    const rows=await referenceRows(tenantId,'locations:name:timezone','*',load);
+    return permittedLocations(client,tenantId,rows);
+  }
+  const {data,error}=await load();
+  if(error) throw error;
+  return permittedLocations(client,tenantId,data ?? []);
+}
+
+export const getSchedulingOptions = ownerAction({ args: ['kid_id'] }, async function getSchedulingOptions(initialAthleteId?: string) {
+  const { client, tenantId, role } = await schedulingActor();
+  const loadTypes=()=>client.from('session_types').select('id, name, type_category, duration_minutes').eq('tenant_id', tenantId).eq('is_active', true).order('name');
+  const loadRules=()=>client.from('scheduling_location_rules').select('location_id, lesson_capacity, rental_capacity, capacity_source, approved_at').eq('tenant_id', tenantId);
+  const allowed=schedulingLocations(client,tenantId,role);
+  const [allowedLocations, types, resources, capacities] = await Promise.all([
+    allowed,
+    execution.getStore() ? loadTypes().then(({data,error})=>{if(error)throw error;return data??[];}) : referenceRows(tenantId,'types:active:name','*',loadTypes),
+    client.from('scheduling_resources').select('location_id, cage_number, purpose').eq('tenant_id', tenantId).eq('is_active', true),
+    allowed.then(async sites=>{
+      if(!sites.length) return [];
+      const ids=sites.map(s=>s.id).sort();
+      const read=()=>loadRules().in('location_id',ids);
+      if(execution.getStore()) {const {data,error}=await read();if(error)throw error;return data??[];}
+      return referenceRows(tenantId,'capacity',ids.join(','),read);
+    }),
+  ]);
+  if (resources.error) throw new Error(resources.error.message);
   let initialAthlete: (SchedulingAthlete & { locationId: string }) | null = null;
   if (initialAthleteId) {
     const { data, error } = await client.from('kids')
@@ -324,13 +344,13 @@ export async function getSchedulingOptions(initialAthleteId?: string) {
   }
   return {
     locations: allowedLocations, initialAthlete,
-    types: types.data ?? [], resources: resources.data ?? [], capacities: capacities.data ?? [],
+    types, resources: resources.data ?? [], capacities,
     canConfigureCapacity: role === 'owner' || role === 'super_admin',
     canConfigureOverrides: ['owner', 'admin', 'super_admin'].includes(role),
   };
-}
+});
 
-export async function saveManualLocationCapacity(locationId: string, lessonCapacity: number, rentalCapacity: number) {
+export const saveManualLocationCapacity = ownerAction({ args: ['location_id'] }, async function saveManualLocationCapacity(locationId: string, lessonCapacity: number, rentalCapacity: number) {
   const { client, role } = await requireSchedulingLocation(locationId);
   if (!['owner', 'super_admin'].includes(role)) throw new Error('Only a tenant owner can configure capacity.');
   if (![lessonCapacity, rentalCapacity].every(n => Number.isSafeInteger(n) && n > 0 && n <= 2147483647)) {
@@ -343,9 +363,10 @@ export async function saveManualLocationCapacity(locationId: string, lessonCapac
     throw new Error('These limits are below existing reservations. No bookings were changed. Review the schedule before reducing capacity.');
   }
   if (error) throw new Error(error.message);
-}
+  invalidateScheduleReferences();
+});
 
-export async function searchSchedulingAthletes(
+export const searchSchedulingAthletes = ownerAction({ args: ['location_id'] }, async function searchSchedulingAthletes(
   locationId: string,
   search: string,
 ): Promise<SchedulingAthlete[]> {
@@ -370,10 +391,10 @@ export async function searchSchedulingAthletes(
     name: [k.first_name, k.last_name].filter(Boolean).join(' '),
     membership: memberships.get(k.id),
   }));
-}
+});
 
 /** The URL identifies a destination, not a grant. Never switch locations on a GET. */
-export async function fetchBookedDay(locationId: string, day: string, bookingId: string) {
+export const fetchBookedDay = ownerAction({ args: ['location_id', null, 'booking_id'] }, async function fetchBookedDay(locationId: string, day: string, bookingId: string) {
   const { client, tenantId } = await requireSchedulingLocation(locationId);
   const { listPortalLocations, readPortalLocation } = await import('@/lib/portalLocations');
   const location = (await listPortalLocations()).find(item => item.id === locationId);
@@ -387,4 +408,4 @@ export async function fetchBookedDay(locationId: string, day: string, bookingId:
   const target = bookings.find(row => row.id === bookingId && row.locationId === locationId && !row.isLead);
   if (!target) return { kind: 'missing' } as const;
   return { kind: 'ready', location, zone, bookings, target } as const;
-}
+});

@@ -1,5 +1,6 @@
 'use client';
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { StaffPage, StaffPageHeader } from '@/components/staff/StaffUI';
@@ -10,7 +11,7 @@ import { labelsForPreset } from '@/lib/labels';
 import type { ScheduleBooking } from '@/lib/supabase/ownerQueries';
 import {
   MEMBER_CALENDAR_ID, appointmentToEvent, bookingToEvent, calendarHue, eventMatches,
-  formatDay, mergeStaff, parseDay, visibleRange, type CalendarSpan, type GridEvent, type StaffChoice, type UpcomingList,
+  formatDay, mergeStaff, parseDay, visibleRange, wallDate, type CalendarSpan, type GridEvent, type StaffChoice, type UpcomingList,
 } from '@/lib/calendar/grid';
 import type { CalendarSnapshot, LeadCalendar } from '@/lib/crm/calendar-types';
 import CRMLeadCalendars from '@/components/crm/CRMLeadCalendars';
@@ -38,13 +39,16 @@ type Sheet =
   | { mode: 'detail'; event: GridEvent };
 
 export function CalendarHub({
-  roleBase, tenantId, locationId, memberBookingPath, initialBookings,
+  roleBase, tenantId, locationId, memberBookingPath, initialBookings, timeZone, instructors,
 }: {
   roleBase: '/owner' | '/admin';
   tenantId: string;
   locationId: string;
   memberBookingPath: string | null;
   initialBookings: ScheduleBooking[];
+  /** The selected location's zone. Times are always shown on the gym's clock. */
+  timeZone: string;
+  instructors?: ReturnType<typeof fetchCheckInInstructors>;
 }) {
   const pathname = usePathname();
   const search = useNavigationSearch();
@@ -56,26 +60,41 @@ export function CalendarHub({
   const allMembers = view === 'calendar' && roleBase === '/owner' && params.get('members') !== 'current';
   const spanParam = params.get('span');
   const span: CalendarSpan = spanParam === 'day' || spanParam === 'month' ? spanParam : 'week';
-  const dateKey = params.get('date') || formatDay(new Date());
+  // On first open the address gains `view`. A server action started before
+  // that never returns and blocks the ones after it, so wait.
+  const addressReady = params.has('view');
+  const gymToday = wallDate(new Date(), timeZone);
+  const dateKey = params.get('date') || formatDay(gymToday);
   const cursor = useMemo(() => parseDay(dateKey), [dateKey]);
   const [bookings, setBookings] = useState(initialBookings);
-  const [snapshot, setSnapshot] = useState<CalendarSnapshot | null>(null);
+  // Tagged with its location so a switch never shows the previous one's calendars.
+  const [loadedCalendars, setLoadedCalendars] = useState<{ locationId: string; snapshot: CalendarSnapshot } | null>(null);
+  const snapshot = loadedCalendars?.locationId === locationId ? loadedCalendars.snapshot : null;
+  const setSnapshot = (next: CalendarSnapshot) => setLoadedCalendars({ locationId, snapshot: next });
   const [locationStaff, setLocationStaff] = useState<StaffChoice[]>([]);
   const [scheduleError, setScheduleError] = useState('');
   const [loading, setLoading] = useState(false);
   const [revision, setRevision] = useState(0);
   const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [sheetLocation, setSheetLocation] = useState(locationId);
+  if (sheetLocation !== locationId) {
+    setSheetLocation(locationId);
+    setSheet(null);
+  }
   const restored = useRef(false);
 
   useEffect(() => {
     if (!locationId) { setLocationStaff([]); return; }
+    if (!addressReady) return;
     let active = true;
-    fetchCheckInInstructors(locationId).then(rows => {
+    // A promise streamed from the server is only a thenable: its `then` returns
+    // nothing, so adopt it before chaining.
+    Promise.resolve(instructors ?? fetchCheckInInstructors(locationId)).then(rows => {
       if (!active) return;
       setLocationStaff(rows.map(row => ({ id: row.id, name: [row.first_name, row.last_name].filter(Boolean).join(' ') })));
     }).catch(() => { if (active) setLocationStaff([]); });
     return () => { active = false; };
-  }, [locationId]);
+  }, [locationId, addressReady, instructors]);
 
   useEffect(() => {
     if (restored.current) return;
@@ -108,6 +127,8 @@ export function CalendarHub({
     navigate(`${pathname}?${next.toString()}`);
   }
 
+  const quietRefresh = useRef(false);
+
   useEffect(() => {
     const refresh = () => setRevision(value => value + 1);
     window.addEventListener('assistant:booking-changed', refresh);
@@ -115,44 +136,45 @@ export function CalendarHub({
   }, []);
 
   useEffect(() => {
-    if (focusId || view === 'calendars' || view === 'connections') return;
+    if (!addressReady || focusId || view === 'calendars' || view === 'connections') return;
     let cancelled = false;
-    const range = view === 'upcoming' ? upcomingWindow(list) : visibleRange(span, cursor);
-    setLoading(true);
+    const range = view === 'upcoming' ? upcomingWindow(list, wallDate(new Date(), timeZone)) : visibleRange(span, cursor);
+    // The gym's day can start hours before or after this device's day.
+    range.start.setDate(range.start.getDate() - 1);
+    range.end.setDate(range.end.getDate() + 1);
+    // A background refresh keeps the current events on screen.
+    if (!quietRefresh.current) setLoading(true);
+    quietRefresh.current = false;
     setScheduleError('');
     fetchScheduleRange(range.start.toISOString(), range.end.toISOString(), allMembers ? undefined : locationId || undefined).then(result => {
       if (!cancelled) setBookings(result.bookings);
     }).catch(() => {
-      if (!cancelled) setScheduleError('Appointments could not be loaded.');
+      if (!cancelled) setScheduleError('Appointments could not be loaded. No bookings changed. Refresh to retry.');
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [view, span, cursor, locationId, list, revision, tenantId, focusId, allMembers]);
+    // `search`: ask again if the address changes while a request is in flight.
+  }, [view, span, cursor, locationId, list, revision, tenantId, focusId, allMembers, search, timeZone, addressReady]);
 
   useEffect(() => {
-    if (view !== 'upcoming' || list !== 'today') return;
+    // Picks up check-ins, cancellations and coach changes made on the phone.
+    if (view !== 'calendar' && !(view === 'upcoming' && list === 'today')) return;
     const triggerRefresh = () => {
       if (document.visibilityState === 'visible') {
+        quietRefresh.current = true;
         setRevision(value => value + 1);
       }
     };
-    const timer = window.setInterval(triggerRefresh, 30_000);
-    window.addEventListener('focus', triggerRefresh);
-    document.addEventListener('visibilitychange', triggerRefresh);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('focus', triggerRefresh);
-      document.removeEventListener('visibilitychange', triggerRefresh);
-    };
+    return visiblePoll(triggerRefresh, 30_000, true);
   }, [view, list]);
 
   useEffect(() => {
-    if (!locationId) { setSnapshot(null); return; }
+    if (!locationId) { setLoadedCalendars(null); return; }
     let cancelled = false;
     fetch(`/api/crm/calendars?${new URLSearchParams({ location_id: locationId })}`, { cache: 'no-store' }).then(async response => {
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(body?.error || 'Calendars could not be loaded.');
-      if (!cancelled) setSnapshot(body?.snapshot as CalendarSnapshot);
-    }).catch(() => { if (!cancelled) setSnapshot(null); });
+      if (!cancelled) setLoadedCalendars({ locationId, snapshot: body?.snapshot as CalendarSnapshot });
+    }).catch(() => { if (!cancelled) setLoadedCalendars(null); });
     return () => { cancelled = true; };
   }, [locationId, revision]);
 
@@ -163,23 +185,31 @@ export function CalendarHub({
   const bookable = useMemo(() => bookableCalendars(snapshot?.calendars ?? [], staff), [snapshot?.calendars, staff]);
   const selectedIds = calendarSelection(params.get('cals'), bookable.map(item => item.id));
   const staffName = params.get('staff') || 'all';
-  const range = view === 'upcoming' ? upcomingWindow(list) : visibleRange(span, cursor);
+  const range = view === 'upcoming' ? upcomingWindow(list, gymToday) : visibleRange(span, cursor);
   const rangeKey = `${range.start.getTime()}:${range.end.getTime()}`;
   const calendarKey = selectedIds.join(',');
   const events = useMemo(() => {
     const [start, end] = rangeKey.split(':').map(Number);
     // CRM calendars and their management actions belong to the sidebar site.
     const rows = bookings.filter(b => !locationId || b.locationId === locationId ||
-      (allMembers && !b.isLead && !b.leadAppointmentId)).map(bookingToEvent);
+      (allMembers && !b.isLead && !b.leadAppointmentId)).map(booking => {
+      // The schedule row does not say which calendar took a lead booking; the appointment does.
+      const appointment = booking.leadAppointmentId
+        ? snapshot?.appointments?.find(item => item.id === booking.leadAppointmentId) : undefined;
+      return bookingToEvent(appointment
+        ? { ...booking, calendarId: appointment.calendar_id, calendarName: appointment.calendar_name } : booking);
+    });
     const known = new Set(rows.map(row => row.leadAppointmentId).filter(Boolean));
     for (const appointment of snapshot?.appointments ?? []) {
       if (known.has(appointment.id)) continue;
-      const when = new Date(appointment.starts_at).getTime();
-      if (when < start || when > end) continue;
-      rows.push(appointmentToEvent({ ...appointment, host: appointment.host ?? '' }, roleBase));
+      rows.push(appointmentToEvent({ ...appointment, host: appointment.host ?? '' }, roleBase, timeZone));
     }
-    return rows.filter(event => eventMatches(event, calendarKey ? calendarKey.split(',') : [], staffName));
-  }, [bookings, snapshot?.appointments, rangeKey, roleBase, calendarKey, staffName, locationId, allMembers]);
+    const inRange = rows.filter(event => {
+      const when = new Date(event.start).getTime();
+      return when >= start && when <= end;
+    });
+    return inRange.filter(event => eventMatches(event, calendarKey ? calendarKey.split(',') : [], staffName));
+  }, [bookings, snapshot?.appointments, rangeKey, roleBase, calendarKey, staffName, locationId, allMembers, timeZone]);
   const legend = bookable.filter(item => selectedIds.length === 0 || selectedIds.includes(item.id));
 
   return (
@@ -187,10 +217,10 @@ export function CalendarHub({
       <StaffPageHeader
         eyebrow="Front Desk"
         title="Calendar"
-        description="Appointments across your calendars and staff"
+        description={`Appointments across your calendars and staff. ${allMembers ? 'Each time is the gym’s local time.' : `Times are in ${zoneName(timeZone)}.`}`}
         actions={view === 'calendar' && !focusId ? (
           <>
-            <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" onClick={() => setSheet({ mode: 'create', start: new Date() })}>+ New appointment</button>
+            <button type="button" className="ui-btn ui-btn--primary ui-btn--sm" onClick={() => setSheet({ mode: 'create', start: gymToday })}>+ New appointment</button>
             {memberBookingPath ? <a className="ui-btn ui-btn--secondary ui-btn--sm" href={memberBookingPath}>Member booking page</a> : null}
           </>
         ) : undefined}
@@ -225,7 +255,7 @@ export function CalendarHub({
               <option value="all">All statuses</option>
               <option value="confirmed">Confirmed</option>
               <option value="pending">Pending</option>
-              <option value="showed">Showed</option>
+              <option value="showed">Checked in / Showed</option>
               <option value="cancelled">Cancelled</option>
               <option value="no_show">No-show</option>
             </HubSelect>
@@ -244,6 +274,7 @@ export function CalendarHub({
             cursor={cursor}
             legend={legend}
             loading={loading}
+            today={gymToday}
             onSpan={next => update({ span: next === 'week' ? null : next })}
             onCursor={next => update({ date: formatDay(next) })}
             onOpenDay={next => update({ date: formatDay(next), span: 'day' })}
@@ -259,6 +290,7 @@ export function CalendarHub({
               calendars={bookable}
               staff={staff}
               snapshot={snapshot}
+              timeZone={timeZone}
               onClose={() => setSheet(null)}
               onSaved={() => setRevision(value => value + 1)}
               onSnapshot={setSnapshot}
@@ -276,6 +308,7 @@ export function CalendarHub({
           staff={staff}
           snapshot={snapshot}
           status={params.get('status') || 'all'}
+          timeZone={timeZone}
           onList={next => update({ view: 'upcoming', list: next })}
           onSaved={() => setRevision(value => value + 1)}
           onSnapshot={setSnapshot}
@@ -344,9 +377,18 @@ function calendarSelection(raw: string | null, ids: string[]): string[] {
   return picked;
 }
 
-function upcomingWindow(list: UpcomingList): { start: Date; end: Date } {
-  const start = new Date();
-  const end = new Date();
+function zoneName(timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'long' })
+      .formatToParts(new Date()).find(part => part.type === 'timeZoneName')?.value ?? timeZone;
+  } catch {
+    return timeZone;
+  }
+}
+
+function upcomingWindow(list: UpcomingList, today: Date): { start: Date; end: Date } {
+  const start = new Date(today);
+  const end = new Date(today);
   if (list === 'today') {
     start.setHours(0, 0, 0, 0);
     end.setHours(23, 59, 59, 999);

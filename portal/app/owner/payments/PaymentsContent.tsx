@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import Link from 'next/link';
+import Link from '@/components/navigation/IntentLink';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { PageHeader, SectionHeader, OCard, OButton, Chip, KPICard } from '@/components/owner/ui';
@@ -15,7 +15,8 @@ import {
   formatProcessingFeeSummary,
   type ProcessingFeeConfig,
 } from '@/lib/stripe/processingFees';
-import { EmbeddedConnectWorkspace } from './EmbeddedConnectWorkspace';
+import dynamic from 'next/dynamic';
+const EmbeddedConnectWorkspace = dynamic(() => import('./EmbeddedConnectWorkspace').then(m => m.EmbeddedConnectWorkspace), { loading: () => <p role="status">Loading Stripe…</p> });
 import { OwnerRoyaltiesSection } from './OwnerRoyaltiesSection';
 import type {
   LocationAchMandate,
@@ -64,12 +65,7 @@ export function PaymentsContent({
   const router = useRouter();
   const [disconnecting, setDisconnecting] = useState<ConnectingState>({});
   const [syncing, setSyncing] = useState<ConnectingState>({});
-  const [expandedWorkspaces, setExpandedWorkspaces] = useState<Record<string, 'onboarding' | 'dashboard'>>(() => {
-    // Auto-open the embedded dashboard for the first connected location
-    const firstConnected = locations.find(l => l.stripe_onboarding_status === 'connected');
-    if (firstConnected) return { [firstConnected.id]: 'dashboard' };
-    return {};
-  });
+  const [expandedWorkspaces, setExpandedWorkspaces] = useState<Record<string, 'onboarding' | 'dashboard'>>({});
   const [flash, setFlash] = useState<{
     type: 'success' | 'error';
     text: string;

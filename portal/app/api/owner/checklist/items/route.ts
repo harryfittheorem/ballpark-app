@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 import { assertUuid, requireChecklistUser, resolveLocation } from '@/lib/checklist/access';
 import { setChecklistItem } from '@/lib/checklist/complete';
@@ -7,7 +8,7 @@ import type { UserLookup } from '@/lib/mobileStaffAuth';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function POST(request: Request, _ctx?: unknown, lookup?: UserLookup) {
+async function onPOST(request: Request, _ctx?: unknown, lookup?: UserLookup) {
   try {
     const actor = await requireChecklistUser('check', request, lookup);
     const body = await request.json().catch(() => null) as { itemId?: unknown; completed?: unknown; locationId?: unknown; via?: unknown } | null;
@@ -24,3 +25,5 @@ export async function POST(request: Request, _ctx?: unknown, lookup?: UserLookup
     return checklistError(error);
   }
 }
+
+export const POST = ownerRoute(onPOST);

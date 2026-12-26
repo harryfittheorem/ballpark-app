@@ -16,7 +16,6 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { ArrowLeft, MessageCircle, PlayCircle, Send } from 'lucide-react-native';
 import { useMemo } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   Image,
   Pressable,
@@ -25,6 +24,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonBubbles } from '@/components/ui/Skeleton';
 import type { ThreadMessage } from '@/api/parentMessages';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -94,9 +94,7 @@ export default function MessageThreadScreen() {
       </View>
 
       {isPending ? (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator color={colors.gold} />
-        </View>
+        <View style={{ flex: 1, padding: 16 }}><SkeletonBubbles /></View>
       ) : isError ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing['3xl'] }}>
           <Text style={{ color: colors.danger, fontFamily: fontFamilies.interMedium }}>

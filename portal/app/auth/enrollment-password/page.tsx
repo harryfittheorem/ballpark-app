@@ -6,6 +6,7 @@ import { GlassAlert, GlassAuthHeader, GlassPublicFrame } from '@/components/glas
 import { Button } from '@/components/ui/Button';
 import { BallLoader } from '@/components/ui/Loader';
 import { PasswordInput } from '@/components/ui/PasswordInput';
+import { OpenApp } from './OpenApp';
 
 export default function EnrollmentPasswordPage() {
   const [tokenHash, setTokenHash] = useState('');
@@ -81,9 +82,7 @@ export default function EnrollmentPasswordPage() {
             <p className="gx-auth-text gx-auth-text--strong">
               Your password is saved. Sign in to the Clubhouse mobile app with the parent email address used for enrollment and this password.
             </p>
-            <p className="gx-auth-text" style={{ fontSize: 13 }}>
-              You can close this page and continue in the app.
-            </p>
+            <OpenApp />
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="gx-auth-body" aria-busy={submitting || undefined}>

@@ -4,6 +4,8 @@ import { useCallback, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useGymZones } from '@/hooks/useGymZones';
+import { gymWallDate } from '@/utils/gymTime';
 import { coachingRequestId, getStaffCoachingRecords, saveManualMeasurement, savePrivateLessonNote, type ManualMeasurement } from '@/api/coaching';
 import { useAuth } from '@/hooks/useAuth';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
@@ -19,6 +21,7 @@ const today = () => {
 };
 
 export default function StaffCoachingRecordScreen({ route }: Props) {
+  const zoneOf = useGymZones();
   const { bookingId, kidId, kidName, locationId, bookingStart } = route.params;
   const { user } = useAuth();
   const [mode, setMode] = useState<Mode>('measurement');
@@ -77,7 +80,7 @@ export default function StaffCoachingRecordScreen({ route }: Props) {
   const games = query.data?.games ?? [];
   return <SafeAreaView style={styles.safe} edges={['bottom']}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <Text style={styles.eyebrow}>ROSTER RECORD</Text><Text style={styles.title}>{kidName}</Text>
-    <Text style={styles.meta}>Booking {bookingId.slice(0, 8)} · Location {locationId.slice(0, 8)} · {new Date(bookingStart).toLocaleString()}</Text>
+    <Text style={styles.meta}>Booking {bookingId.slice(0, 8)} · Location {locationId.slice(0, 8)} · {gymWallDate(bookingStart, zoneOf(locationId)).toLocaleString()}</Text>
     {!query.isPending && !query.isError && <View style={styles.ratingCard}>
       <Text style={styles.section}>Family lesson rating · read-only</Text>
       {query.data?.rating ? <>

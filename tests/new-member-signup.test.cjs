@@ -221,7 +221,7 @@ test('call sheet uses plain connection wording', () => {
 test('owner reload depends on the signed-in user id, not the session object', () => {
   const workspace = fs.readFileSync(path.join(repo, 'src/owner/workspace.tsx'), 'utf8');
   assert.match(workspace, /signedInUserId/);
-  assert.match(workspace, /\[dispatch, preview, signedInUserId\]/);
+  assert.match(workspace, /\[dispatch, loadOwner, preview, signedInUserId\]/);
   const reducer = fs.readFileSync(path.join(repo, 'src/owner/reducer.ts'), 'utf8');
   assert.match(reducer, /preserveSignupOnReplace/);
 });

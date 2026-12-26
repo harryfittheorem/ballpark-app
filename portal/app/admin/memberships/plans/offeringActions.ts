@@ -1,12 +1,13 @@
 'use server';
 
+import { ownerAction } from '@/lib/owner/scope';
 import { revalidatePath } from 'next/cache';
 import { getRequestAuth } from '@/lib/supabase/requestAuth';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { CatalogError, changeCatalog } from '@/lib/tenantOfferings';
 
-export async function saveOffering(form: FormData) {
+export const saveOffering = ownerAction({ tenantWide: true, soft: true }, async function saveOffering(form: FormData) {
   const { user, session } = await getRequestAuth();
   const tenantId = readTenantId(session);
   if (
@@ -28,4 +29,4 @@ export async function saveOffering(form: FormData) {
           : 'Could not save the offering. Reload and try again.',
     };
   }
-}
+});

@@ -36,7 +36,7 @@ export function useCustomCatalog({ locationId, preview }: CustomDataProps, scope
     const requestId = ++sequence.current;
     setLoading(true); setError("");
     try {
-      const response = await fetch(url, { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
+      const response = await fetch(url, { signal: AbortSignal.timeout(8000), credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
       const payload = await response.json() as { data?: CustomData; error?: string };
       if (requestId !== sequence.current) return null;
       if (!response.ok || !payload.data) throw new Error(payload.error || `Custom data unavailable (${response.status}).`);

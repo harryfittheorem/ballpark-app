@@ -51,20 +51,21 @@ function blockStyle(event: GridEvent, hours: { start: number; end: number }): { 
 }
 
 export function CalendarGrid({
-  events, span, cursor, legend, loading = false,   onSpan, onCursor, onOpenDay, onSelectEvent, onSelectSlot,
+  events, span, cursor, legend, loading = false, today: gymToday, onSpan, onCursor, onOpenDay, onSelectEvent, onSelectSlot,
 }: {
   events: GridEvent[];
   span: CalendarSpan;
   cursor: Date;
   legend: { id: string; name: string }[];
   loading?: boolean;
+  today?: Date;
   onSpan: (span: CalendarSpan) => void;
   onCursor: (date: Date) => void;
   onOpenDay: (date: Date) => void;
   onSelectEvent: (event: GridEvent) => void;
   onSelectSlot: (start: Date) => void;
 }) {
-  const today = startOfDay(new Date());
+  const today = startOfDay(gymToday ?? new Date());
   const hours = gridHours(span === 'month' ? [] : events);
   const timeDays = span === 'month' ? [] : daysInView(span, cursor);
   const monthDays = span === 'month' ? daysInView('month', cursor) : [];
@@ -91,7 +92,7 @@ export function CalendarGrid({
       <div className="cal-toolbar">
         <div className="cal-toolbar-nav">
           <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" aria-label="Previous" onClick={() => onCursor(shiftCursor(span, cursor, -1))}><ChevronLeft size={15} /></button>
-          <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={() => onCursor(startOfDay(new Date()))}>Today</button>
+          <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={() => onCursor(today)}>Today</button>
           <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" aria-label="Next" onClick={() => onCursor(shiftCursor(span, cursor, 1))}><ChevronRight size={15} /></button>
           <h2 className="cal-toolbar-title">{titleFor(span, cursor)}</h2>
         </div>

@@ -832,10 +832,10 @@ export function HQRoyaltiesContent({ initialData }: Props) {
         </div>
 
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
             <thead>
               <tr style={{ background: brand.surfaceAlt }}>
-                <th style={{ padding: '10px 12px', width: 34, textAlign: 'center' }}>
+                <th style={{ padding: '10px 8px', width: 30, textAlign: 'center' }}>
                   <input
                     type="checkbox"
                     aria-label="Select all ready locations"
@@ -860,7 +860,7 @@ export function HQRoyaltiesContent({ initialData }: Props) {
                   <th
                     key={h}
                     style={{
-                      padding: '10px 12px',
+                      padding: '10px 8px',
                       textAlign: ['Gross Rev', 'Refunds', 'Net Eligible', 'Rate', 'Calculated', 'Adjustments', 'Total Due'].includes(h)
                         ? 'right'
                         : 'left',

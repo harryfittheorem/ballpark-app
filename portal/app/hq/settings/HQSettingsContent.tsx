@@ -1,5 +1,6 @@
 'use client';
 
+import PerformanceHistory from './PerformanceHistory';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button, Card, Input, Table, Td, Th, Tr } from '@/components/ui';
@@ -12,7 +13,7 @@ import {
   sanitizeEmailUrl,
   type EmailTheme,
 } from '@/lib/emailTheme';
-import { Settings, Globe, Percent, CheckCircle2, Save, Megaphone, Mail, CreditCard } from 'lucide-react';
+import { Activity, Settings, Globe, Percent, CheckCircle2, Save, Megaphone, Mail, CreditCard } from 'lucide-react';
 import type { ProcessingFeeConfig } from '@/lib/stripe/processingFees';
 
 interface Tenant {
@@ -575,6 +576,9 @@ export function HQSettingsContent({ settings, tenants }: Props) {
             </tbody>
           </Table>
         )}
+      </SectionCard>
+      <SectionCard title="Portal performance" icon={Activity}>
+        <PerformanceHistory />
       </SectionCard>
     </div>
   );

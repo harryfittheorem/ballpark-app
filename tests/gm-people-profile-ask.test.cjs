@@ -39,7 +39,7 @@ const { sellNavigation, SELL_PLACEHOLDER } = loadSrc('src/owner/sellPath.ts');
 const { timelineFromProfile } = loadSrc('src/owner/profileTimeline.ts');
 const { waitlistLoadError, WAITLIST_PORTAL_MISSING } = loadSrc('src/owner/waitlistCopy.ts');
 const { memberMatches, findMember } = loadSrc('src/owner/logic.ts');
-const { askPortalAssistant } = loadSrc('src/owner/askAssistant.ts');
+const { askPortalAssistant, summaryQuestion } = loadSrc('src/owner/askAssistant.ts');
 const { previewSuggestedReply, draftSuggestedReply } = loadSrc('src/owner/suggestedReply.ts');
 const { previewCallRecap, recapFromVoiceSession } = loadSrc('src/owner/callRecap.ts');
 
@@ -107,13 +107,20 @@ test('profile timeline combines visits, payments, and messages', () => {
   assert.doesNotMatch(profile, /SELL_PLACEHOLDER|arrives with Take Payment/);
 });
 
-test('Ask uses the portal assistant and holds writes until confirm', async () => {
+test('Ask uses the portal assistant, runs routine work, and asks once for critical changes', async () => {
   const askBar = fs.readFileSync(path.join(repo, 'src/screens/Owner/AskBar.tsx'), 'utf8');
   assert.match(askBar, /askPortalAssistant/);
   assert.doesNotMatch(askBar, /reviewAsk/);
   const route = fs.readFileSync(path.join(repo, 'portal/app/api/assistant/route.ts'), 'utf8');
-  assert.match(route, /assistantContextFromBearer/);
-  assert.match(route, /holdWrites/);
+  // The route resolves identity through requestContext, which handles the phone's bearer token.
+  assert.match(route, /requestContext\(request/);
+  const context = fs.readFileSync(path.join(repo, 'portal/lib/assistant/context.ts'), 'utf8');
+  assert.match(context, /if \(token\) return \{ \.\.\.\(await assistantContextFromBearer\(token/);
+  assert.doesNotMatch(route, /holdWrites/);
+  assert.match(askBar, /decideAssistantConfirmation/);
+  const client = fs.readFileSync(path.join(repo, 'src/owner/askAssistant.ts'), 'utf8');
+  assert.match(client, /\/api\/assistant\/confirm/);
+  assert.doesNotMatch(client, /confirmed: |hold_writes/, 'the question is never resent to confirm');
   const preview = await askPortalAssistant({
     question: 'Who is Maya Chen?',
     preview: true,
@@ -127,6 +134,22 @@ test('Ask uses the portal assistant and holds writes until confirm', async () =>
     state: createOwnerState(),
   });
   assert.equal(pending.needsConfirmation, true);
+  assert.equal(pending.confirmations.length, 1);
+  const routine = await askPortalAssistant({ question: 'Swap Marcus for Elena at 6 PM', preview: true, state: createOwnerState() });
+  assert.equal(routine.needsConfirmation, false);
+  const lost = await askPortalAssistant({ question: 'Book Maya', preview: false, state: createOwnerState() });
+  assert.match(lost.error, /couldn't confirm whether anything changed/);
+  assert.doesNotMatch(lost.error, /try again|failed/i);
+});
+
+test('A member summary names the exact player, so shared names are not ambiguous', () => {
+  const kidId = '11111111-1111-4111-8111-111111111111';
+  const question = summaryQuestion('Harry Singh', kidId);
+  assert.match(question, new RegExp(`kidId ${kidId}`));
+  assert.match(question, /Read only/);
+  assert.doesNotMatch(summaryQuestion('Jordan Ellis'), /kidId/);
+  const profile = fs.readFileSync(path.join(repo, 'src/screens/Owner/MemberProfileScreen.tsx'), 'utf8');
+  assert.match(profile, /kidId: lead \? null : member\.kidId/);
 });
 
 test('Save lead validates phone and posts to the CRM endpoint', () => {

@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireStaffPosAuth } from '@/lib/pos/staffAuth';
@@ -11,7 +12,7 @@ export const dynamic = 'force-dynamic';
  * Read-only promo code validation for Front-Desk POS checkout.
  * Body: { code: string, subtotal_cents: number }
  */
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const auth = await requireStaffPosAuth(req);
   if (!auth.ok) return auth.response;
 
@@ -78,3 +79,5 @@ export async function POST(req: NextRequest) {
     discount_cents: discountCents,
   });
 }
+
+export const POST = ownerRoute(onPOST);

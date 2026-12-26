@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 import { requireChecklistUser, resolveLocation } from '@/lib/checklist/access';
 import { checklistError } from '@/lib/checklist/http';
@@ -7,7 +8,7 @@ import { readChecklist } from '@/lib/checklist/read';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET(request: Request, _ctx?: unknown, lookup?: UserLookup) {
+async function onGET(request: Request, _ctx?: unknown, lookup?: UserLookup) {
   try {
     const actor = await requireChecklistUser('view', request, lookup);
     const locationId = new URL(request.url).searchParams.get('locationId');
@@ -18,3 +19,5 @@ export async function GET(request: Request, _ctx?: unknown, lookup?: UserLookup)
     return checklistError(error);
   }
 }
+
+export const GET = ownerRoute(onGET);

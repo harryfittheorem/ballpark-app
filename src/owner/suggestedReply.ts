@@ -26,7 +26,7 @@ export async function draftSuggestedReply(input: {
     question: `Draft one short staff SMS reply for this conversation. Do not send it. Do not change any records. Conversation:\n${transcript}`,
     preview: false,
     state: input.state,
-    confirmed: false,
+    readOnly: true,
   });
   if (!result.ok || !result.answer.trim()) {
     return { ok: false, error: result.error || 'The assistant could not draft a reply. Nothing was sent.' };

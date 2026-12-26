@@ -22,7 +22,7 @@ async function callRPC(ctx: CRMContext, name: "crm_contact_call_status" | "crm_c
   if (error) throw classify(error);
   return data;
 }
-function classify(error: unknown) {
+export function classifyCallingError(error: unknown) {
   const message = error && typeof error === "object" && "message" in error ? String(error.message) : "";
   // Fixed public messages only; psql exceptions can include query/row content.
   if (/does not exist|Could not find|PGRST202/.test(message))
@@ -37,10 +37,25 @@ function classify(error: unknown) {
     return new CallingError("This contact changed. Refresh and review before calling.", 409, "contact_changed");
   if (/unattempted|pending messages/.test(message))
     return new CallingError("This call may already be dialing. Refresh its status before another action.", 409, "reconcile");
-  if (/paused|not connected|not approved|permission|callback phone|calling service|blocked/.test(message))
-    return new CallingError("Calling is not ready for this contact. Refresh the contact and check the location connection.", 409);
+  if (/callback phone|staff_handset|handset/i.test(message))
+    return new CallingError("Add a callback phone on your staff profile before calling from your phone.", 409, "callback_phone_required");
+  if (/blocked.*DND|\bDND\b|blocked for this contact/i.test(message))
+    return new CallingError("Calling is blocked for this contact (DND).", 409, "contact_dnd");
+  if (/valid destination phone/i.test(message))
+    return new CallingError("A valid destination phone number is required for this contact.", 409, "invalid_phone");
+  if (/paused/i.test(message))
+    return new CallingError("Calling is paused for this location.", 409, "location_paused");
+  if (/not connected/i.test(message))
+    return new CallingError("Calling is not connected for this location.", 409, "location_not_connected");
+  if (/calling service|unavailable/i.test(message))
+    return new CallingError("The calling service is unavailable right now. Try refreshing shortly.", 503, "service_unavailable");
+  if (/not approved/i.test(message))
+    return new CallingError("This recipient is not approved for the current calling connection.", 409, "recipient_not_approved");
+  if (/permission|blocked/i.test(message))
+    return new CallingError("Calling is not ready for this contact. Refresh the contact and check location calling settings.", 409);
   return new CallingError("The call request could not be confirmed. Refresh status before dialing again.", 503, "reconcile");
 }
+const classify = classifyCallingError;
 export const readCalling = (ctx: CRMContext, location: string, thread: string | null): Promise<CallingSnapshot> =>
   callRPC(ctx, "crm_contact_call_status", { p_location: location, p_thread: thread });
 export const startContactCall = (ctx: CRMContext, location: string, thread: string, key: string, revision: number): Promise<CallingSnapshot> =>

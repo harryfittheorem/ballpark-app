@@ -395,7 +395,7 @@ async function defaultCreateBatch(
   const { data, error } = await db.rpc("crm_bulk_create_batch", {
     p_tenant: ctx.tenantId,
     p_actor: ctx.userId,
-    p_role: ctx.role,
+    p_role: ctx.dbRole ?? ctx.role,
     p_location: loc,
     p_args: args,
   });
@@ -425,7 +425,7 @@ async function defaultListBatches(
   const { data, error } = await db.rpc("crm_bulk_list_batches", {
     p_tenant: ctx.tenantId,
     p_actor: ctx.userId,
-    p_role: ctx.role,
+    p_role: ctx.dbRole ?? ctx.role,
     p_location: loc,
     p_batch_id: batchId ? assertUUID(batchId) : null,
   });
@@ -458,7 +458,7 @@ async function defaultControlBatch(
   const { data, error } = await db.rpc("crm_bulk_control_batch", {
     p_tenant: ctx.tenantId,
     p_actor: ctx.userId,
-    p_role: ctx.role,
+    p_role: ctx.dbRole ?? ctx.role,
     p_location: loc,
     p_batch_id: bid,
     p_action: action,

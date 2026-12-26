@@ -1,9 +1,10 @@
 import { useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { SkeletonList } from '@/components/ui/Skeleton';
 import type { OwnerPeopleStackParamList, OwnerTabParamList } from '@/navigation/types';
 import { membershipStateLabel } from '@/owner/logic';
 import { portalSend } from '@/owner/moneyLive';
@@ -16,7 +17,7 @@ import { fontFamilies } from '@/theme';
 
 import { ThemeToggle } from '@/theme/ownerTheme';
 
-import { Avatar, Notice, OwnerPage, Sheet, useOwnerFrame } from './chrome';
+import { AccountButton, Avatar, Notice, OwnerPage, Sheet, useOwnerFrame } from './chrome';
 import { PrimaryButton } from './moneyUi';
 
 const FILTERS: { id: PeopleFilter; label: string }[] = [
@@ -44,22 +45,27 @@ export default function PeopleScreen() {
   const [leadEmail, setLeadEmail] = useState('');
   const [leadError, setLeadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [remote, setRemote] = useState<MemberProfile[] | null>(null);
+  const [remote, setRemote] = useState<{ key: string; people: MemberProfile[] } | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
 
   const localPeople = useMemo(() => peopleDirectory(owner.state), [owner.state]);
   const searching = query.trim().length > 0 || filter != null;
-  const groups = filterPeople(remote ?? localPeople, query, filter);
+  const seqRef = useRef(0);
+  // Server results only count for the location and query that produced them.
+  const remoteKey = `${owner.state.locationId}|${query.trim()}`;
+  const groups = filterPeople(remote?.key === remoteKey ? remote.people : localPeople, query, filter);
 
   const runRemoteSearch = (value: string) => {
     setQuery(value);
+    setSearchError(null);
+    const requestId = ++seqRef.current;
     if (owner.preview || !value.trim()) {
       setRemote(null);
-      setSearchError(null);
       return;
     }
     void portalSend('GET', `/api/owner/people?location_id=${encodeURIComponent(owner.state.locationId)}&q=${encodeURIComponent(value.trim())}`)
       .then((result) => {
+        if (seqRef.current !== requestId) return;
         if (!result.ok) {
           setSearchError(result.message);
           setRemote(null);
@@ -97,10 +103,13 @@ export default function PeopleScreen() {
             packName: 'Lead',
           })),
         ];
-        setRemote(mapped);
+        setRemote({ key: `${owner.state.locationId}|${value.trim()}`, people: mapped });
         setSearchError(null);
       })
-      .catch(() => setSearchError('People search could not reach the front desk.'));
+      .catch(() => {
+        if (seqRef.current !== requestId) return;
+        setSearchError('People search could not reach the front desk.');
+      });
   };
 
   const saveLead = () => {
@@ -127,6 +136,7 @@ export default function PeopleScreen() {
             <Text style={styles.title}>People</Text>
             <View style={styles.titleActions}>
               <ThemeToggle />
+              <AccountButton />
               <Pressable testID="people-add" accessibilityRole="button" onPress={() => setAddOpen(true)} style={styles.add}>
                 <Text style={styles.addText}>Add</Text>
               </Pressable>
@@ -162,6 +172,10 @@ export default function PeopleScreen() {
           </View>
           {!searching ? (
             <Text testID="people-idle" style={styles.idle}>Search the whole location, or pick Leads, Members, or a follow-up list.</Text>
+          ) : owner.loading && !owner.preview && !groups.members.length && !groups.leads.length ? (
+            <View testID="people-loading" style={{ paddingHorizontal: 16 }}>
+              <SkeletonList rows={6} tone={{ bone: ownerBright.hairline, surface: ownerBright.card }} />
+            </View>
           ) : (
             <View testID="people-results">
               <ResultGroup title="Members" people={groups.members} onOpen={(id) => navigation.navigate('MemberProfile', { memberId: id })} />
@@ -183,6 +197,7 @@ export default function PeopleScreen() {
           accessibilityRole="button"
           style={styles.memberBtn}
           onPress={() => {
+            owner.resetSignup({ customerMode: 'new' });
             if (leadName || leadPhone || leadEmail) owner.patchSignup({ name: leadName, phone: leadPhone, email: leadEmail });
             setAddOpen(false);
             tabs?.navigate('Money', { screen: 'NewMember' });

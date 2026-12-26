@@ -5,8 +5,8 @@ import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import {
   LayoutDashboard, Users, Calendar, TrendingDown, TrendingUp, Sparkles,
-  MessageSquare, BookOpen, LogOut, ClipboardCheck,
-  Home, UserRound, BarChart3, ClipboardList, Settings, ShieldCheck, Network, Wrench, Rocket,
+  Bot, MessageSquare, BookOpen, LogOut, ClipboardCheck,
+  Home, UserRound, BarChart3, ClipboardList, Settings, ShieldCheck, Network, Rocket,
 } from 'lucide-react';
 import { signOut } from '@/app/login/actions';
 import { PortalFollowupNavigation } from './navigation/PortalSectionNavigation';
@@ -14,7 +14,9 @@ import { useNavigationSearch } from './navigation/useNavigationSearch';
 import { legacyPortalNavigation } from './navigation/legacyPortalNavigation';
 import { activeDestination, portalDestinations, portalSectionList } from './navigation/portalNavigation';
 import type { GlassItem, GlassSector } from './navigation/GlassNavigation';
-import { AskOrJump, type JumpDestination } from './navigation/AskOrJump';
+import dynamic from 'next/dynamic';
+import type { JumpDestination } from './navigation/AskOrJump';
+const AskOrJump = dynamic(() => import('./navigation/AskOrJump').then(m => m.AskOrJump));
 import { GlassShellFrame, type Crumb } from './navigation/GlassShellFrame';
 import { UserMenu } from './navigation/UserMenu';
 import { LocationSwitcher } from './navigation/LocationSwitcher';
@@ -26,7 +28,7 @@ import { FormSubmit } from "@/components/ui/FormSubmit";
 
 const SECTOR_ICONS: Record<string, React.ElementType> = {
   Home, Leads: UserRound, 'Front Desk': UserRound, Members: Users, Reports: BarChart3, Operations: ClipboardList, 'Training Playbook': BookOpen, Settings,
-  Network, Analytics: TrendingUp, Revenue: BarChart3, Retention: ShieldCheck, Growth: Rocket, Config: Wrench,
+  Network, Analytics: TrendingUp, Revenue: BarChart3, Retention: ShieldCheck, Growth: Rocket,
 };
 
 interface NavItem {
@@ -47,6 +49,12 @@ const COACH_BASE_NAV: NavSection = {
     { label: 'My Sessions', href: '/coach/sessions', icon: ClipboardCheck },
     { label: 'Assignments', href: '/coach/assignments', icon: BookOpen },
   ],
+};
+
+// Personal to each coach, so it is shown whatever the owner's staff access settings are.
+const COACH_SETTINGS: NavSection = {
+  label: 'Settings',
+  items: [{ label: 'Agent Connectors', href: '/coach/agents', icon: Bot }],
 };
 
 const COACH_STAFF_EXTRA: NavSection = {
@@ -74,7 +82,7 @@ function buildCoachNav(isStaff: boolean, accessConfig?: { instructor?: string[];
 
   if (!allowedKeys) {
     // No config: use defaults.
-    return isStaff ? [COACH_BASE_NAV, COACH_STAFF_EXTRA] : [COACH_BASE_NAV, { label: 'Operations', items: [{ label: 'Training Playbook', href: '/training', icon: BookOpen }] }];
+    return isStaff ? [COACH_BASE_NAV, COACH_STAFF_EXTRA, COACH_SETTINGS] : [COACH_BASE_NAV, { label: 'Operations', items: [{ label: 'Training Playbook', href: '/training', icon: BookOpen }] }, COACH_SETTINGS];
   }
 
   const allowedHrefs = new Set(allowedKeys.map(k => SECTION_KEY_MAP[k]).filter(Boolean));
@@ -82,9 +90,9 @@ function buildCoachNav(isStaff: boolean, accessConfig?: { instructor?: string[];
   // Filter staff extra items to those in allowedHrefs.
   const filteredExtra: NavItem[] = COACH_STAFF_EXTRA.items.filter(item => allowedHrefs.has(item.href));
   if (filteredExtra.length === 0) {
-    return [COACH_BASE_NAV];
+    return [COACH_BASE_NAV, COACH_SETTINGS];
   }
-  return [COACH_BASE_NAV, { label: 'Operations', items: filteredExtra }];
+  return [COACH_BASE_NAV, { label: 'Operations', items: filteredExtra }, COACH_SETTINGS];
 }
 
 const FRANCHISOR_NAV: NavSection[] = [
@@ -271,7 +279,7 @@ export function PortalShell({
       )}
       beforeContent={groupedNavigation ? <PortalFollowupNavigation role={role as 'owner' | 'admin'} /> : undefined}
       palette={({ open, onClose, onNavigate, recentHrefs }) => (
-        <AskOrJump
+        open && <AskOrJump
           open={open}
           onClose={onClose}
           role={role}

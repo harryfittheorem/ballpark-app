@@ -146,6 +146,7 @@ async function ensureAuthUser(id, email, userMeta, emailConfirm = false) {
     password: `PortalSeed-${id.slice(-8)}-2026!`,
     email_confirm: emailConfirm,
     user_metadata: userMeta,
+    app_metadata: { app_role: userMeta.app_role ?? null, tenant_slug: userMeta.tenant_slug ?? null },
   });
   return { user, created: true };
 }

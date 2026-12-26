@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonList } from '@/components/ui/Skeleton';
 import { useStaffLocation } from '@/hooks/useStaffLocation';
 import { useTenantKids } from '@/hooks/useTenantKids';
 import type { CoachInboxStackScreenProps } from '@/navigation/types';
@@ -52,7 +53,7 @@ export default function FamilyAthletePickerScreen() {
         autoCorrect={false}
       />
       <ScrollView contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
-        {loading ? <Text style={styles.muted}>Loading families…</Text> : null}
+        {loading ? <SkeletonList rows={6} tone={{ bone: palette.hairline, surface: palette.card }} /> : null}
         {!loading && !rows.length ? <Text style={styles.muted}>No matching athletes.</Text> : null}
         {rows.map((kid) => {
           const active = kid.kidId === selectedKidId;

@@ -153,6 +153,12 @@ export async function POST(req: NextRequest) {
     );
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Camp enrollment failed after payment.';
+    if (msg.includes('camp_sales_disabled')) {
+      return err(
+        409,
+        'This camp is no longer open. Your payment was received but you are not registered. Please contact the front desk for a refund.',
+      );
+    }
     if (msg.includes('camp_capacity_reached')) {
       return err(
         409,

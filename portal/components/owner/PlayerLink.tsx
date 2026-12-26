@@ -10,7 +10,7 @@ export function PlayerLink({ name, reference, section }: {
 }) {
   const href = playerHref(reference, section);
   return href ? (
-    <Link href={href} onClick={e => e.stopPropagation()} style={{ color: 'inherit', textDecoration: 'underline', textUnderlineOffset: 3 }}>
+    <Link prefetch={false} href={href} onClick={e => e.stopPropagation()} style={{ color: 'inherit', textDecoration: 'underline', textUnderlineOffset: 3 }}>
       {name}
     </Link>
   ) : (

@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 /**
  * Edit an existing training video (v0.7 task #121 follow-up).
  *
@@ -24,7 +25,7 @@ type Row = {
   published_at: string | null;
 };
 
-export default async function EditTrainingVideoPage({
+async function EditTrainingVideoPage({
   params,
   searchParams,
 }: {
@@ -77,3 +78,5 @@ export default async function EditTrainingVideoPage({
     </StaffPage>
   );
 }
+
+export default ownerPage(EditTrainingVideoPage);

@@ -2,7 +2,7 @@ import { Mic } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { askPortalAssistant, type AssistantAnswer } from '@/owner/askAssistant';
+import { askPortalAssistant, decideAssistantConfirmation, type AssistantAnswer } from '@/owner/askAssistant';
 import { useOwner } from '@/owner/workspace';
 import { startVoiceInput, VOICE_LISTENING, VOICE_UNAVAILABLE, voiceInputAvailable } from '@/owner/voiceInput';
 import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
@@ -15,7 +15,8 @@ import { PrimaryButton, QuietButton } from './moneyUi';
 /**
  * Floating Ask bar for owners and location managers.
  * Questions go to the same portal assistant as the web Ask bar.
- * A mutating command only runs after Confirm. Cancel and Edit change nothing.
+ * Most changes run right away. Payments, refunds and cancellations show one
+ * card first, and only its button runs them.
  */
 export function AskBar() {
   const ownerBright = useOwnerPalette();
@@ -26,13 +27,13 @@ export function AskBar() {
   const [listening, setListening] = useState(false);
   const [answer, setAnswer] = useState<AssistantAnswer | null>(null);
 
-  const review = (confirmed = false) => {
+  const review = () => {
+    if (busy) return;
     setBusy(true);
     void askPortalAssistant({
       question: draft,
       preview: owner.preview,
       state: owner.state,
-      confirmed,
     }).then((result) => {
       setBusy(false);
       setAnswer(result);
@@ -40,11 +41,17 @@ export function AskBar() {
   };
 
   const close = () => setAnswer(null);
+  const card = answer?.confirmations[0];
 
-  const confirm = () => {
-    if (!answer?.needsConfirmation) return;
-    setAnswer(null);
-    review(true);
+  const decide = (decision: 'confirm' | 'decline') => {
+    if (!card || busy) return;
+    setBusy(true);
+    const waiting = answer?.confirmations.slice(1) ?? [];
+    void decideAssistantConfirmation({ id: card.id, decision, preview: owner.preview }).then((result) => {
+      setBusy(false);
+      const confirmations = [...result.confirmations, ...waiting];
+      setAnswer({ ...result, confirmations, needsConfirmation: confirmations.length > 0 });
+    });
   };
 
   const onMic = () => {
@@ -54,6 +61,7 @@ export function AskBar() {
         ok: false,
         answer: VOICE_UNAVAILABLE,
         pendingActions: [],
+        confirmations: [],
         needsConfirmation: false,
         error: VOICE_UNAVAILABLE,
       });
@@ -70,6 +78,7 @@ export function AskBar() {
           ok: false,
           answer: message,
           pendingActions: [],
+          confirmations: [],
           needsConfirmation: false,
           error: message,
         });
@@ -94,7 +103,7 @@ export function AskBar() {
           testID="ask-input"
           value={draft}
           onChangeText={setDraft}
-          onSubmitEditing={() => review(false)}
+          onSubmitEditing={() => review()}
           placeholder="Ask or do anything…"
           placeholderTextColor={ownerBright.muted}
           style={styles.input}
@@ -104,25 +113,28 @@ export function AskBar() {
           testID="ask-go"
           accessibilityRole="button"
           accessibilityLabel="Ask"
-          onPress={() => review(false)}
+          onPress={() => review()}
           style={styles.go}
         >
           <Text style={styles.goText}>{busy ? '…' : 'Go'}</Text>
         </Pressable>
       </View>
       {listening ? <Text testID="ask-voice-state" style={styles.listening}>{VOICE_LISTENING}</Text> : null}
-      <Sheet testID="ask-sheet" visible={answer != null} title={answer?.needsConfirmation ? 'Confirm this change' : 'Ask'} onClose={close}>
+      <Sheet testID="ask-sheet" visible={answer != null} title={card?.action ?? 'Ask'} onClose={close}>
         {draft ? <Text testID="ask-quote" style={styles.quote}>“{draft}”</Text> : null}
         <Text testID={answer?.error ? 'ask-error' : 'ask-summary'} style={styles.summary}>
           {answer?.error || answer?.answer}
         </Text>
-        {answer?.needsConfirmation ? (
+        {card ? (
           <>
+            {([['For', card.person], ['Location', card.location], ['Amount', card.amount]] as const).map(([label, value]) => (
+              value ? <Text key={label} testID={`ask-card-${label.toLowerCase()}`} style={styles.detail}>{label}: {value}</Text> : null
+            ))}
+            <Text testID="ask-consequence" style={styles.summary}>{card.consequence}</Text>
             <View style={styles.actions}>
-              <View style={styles.action}><QuietButton testID="ask-edit" label="Edit" onPress={close} /></View>
-              <View style={styles.action}><QuietButton testID="ask-cancel" label="Cancel" onPress={close} /></View>
+              <View style={styles.action}><QuietButton testID="ask-cancel" label="Don’t do it" onPress={() => decide('decline')} /></View>
             </View>
-            <PrimaryButton testID="ask-confirm" label="Confirm" onPress={confirm} />
+            <PrimaryButton testID="ask-confirm" label={busy ? 'Working…' : card.confirmLabel} onPress={() => decide('confirm')} />
           </>
         ) : (
           <QuietButton testID="ask-dismiss" label="Close" onPress={close} />
@@ -201,6 +213,7 @@ function makeStyles(ownerBright: OwnerPalette) {
     color: ownerBright.secondary,
     marginBottom: 14,
   },
+  detail: { fontFamily: fontFamilies.interSemiBold, fontSize: 14, lineHeight: 20, color: ownerBright.ink, marginBottom: 4 },
   actions: { flexDirection: 'row', gap: 8, marginBottom: 10 },
   action: { flex: 1 },
 });

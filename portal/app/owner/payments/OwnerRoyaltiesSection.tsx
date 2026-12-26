@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { loadStripe } from '@stripe/stripe-js';
+
 import { brand, fonts } from '@/lib/ownerBrandTokens';
 import { SectionHeader, OCard, OButton, Chip } from '@/components/owner/ui';
 import { formatCentsUsd } from '@/lib/royalties/calculations';
@@ -87,7 +87,7 @@ export function OwnerRoyaltiesSection({
       }
 
       // 2. Open Stripe Financial Connections bank picker & mandate acceptance
-      const stripe = await loadStripe(initData.publishableKey);
+      const stripe = await (await import('@stripe/stripe-js/pure')).loadStripe(initData.publishableKey);
       if (!stripe) throw new Error('Unable to load Stripe.js in this browser.');
 
       const collectRes = await stripe.collectBankAccountForSetup({
@@ -283,9 +283,9 @@ export function OwnerRoyaltiesSection({
                             : ''}
                         </>
                       ) : status === 'pending' ? (
-                        'Bank verification is pending. Once verified, Infinite Hitting HQ can collect monthly royalties via ACH.'
+                        'Bank verification is pending. Once verified, Infinite Hitting HQ can collect the 6% monthly franchisor royalty via ACH.'
                       ) : (
-                        'Link a checking or savings account via Stripe Financial Connections to authorize monthly franchisor royalty ACH billing (no per-transaction royalty deductions).'
+                        'Link a checking or savings account via Stripe Financial Connections to authorize 6% monthly franchisor royalty ACH billing (no per-transaction royalty deductions).'
                       )}
                     </div>
                   </div>

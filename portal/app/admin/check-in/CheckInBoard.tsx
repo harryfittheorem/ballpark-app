@@ -1,8 +1,9 @@
 'use client';
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { checkInBookingAction, markNoShowAction, undoCheckInAction, fetchCheckInRoster, fetchCheckInInstructors, correctInstructorAction, fetchCheckInWaitlistCounts } from './actions';
+import { checkInBookingAction, markNoShowAction, undoCheckInAction, undoNoShowAction, fetchCheckInRoster, fetchCheckInInstructors, correctInstructorAction, fetchCheckInWaitlistCounts } from './actions';
 import { Check, CheckCircle, CheckCircle2, XCircle, RotateCcw, Users, UserCheck, CalendarClock, AlertTriangle } from 'lucide-react';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -35,7 +36,7 @@ export type WaitlistCount = {
   count: number;
 };
 
-type BookingState = CheckInBooking & { pending?: 'checkin' | 'noshow' | 'undo' };
+type BookingState = CheckInBooking & { pending?: 'checkin' | 'noshow' | 'undo' | 'undonoshow' };
 
 const STATUS_BADGE: Record<string, { label: string; tone: BadgeTone }> = {
   confirmed: { label: 'Confirmed', tone: 'accent' },
@@ -146,21 +147,21 @@ export function CheckInBoard({ initialBookings, waitlistCounts, tenantId }: Prop
       )
       .subscribe(status => { if (status === 'SUBSCRIBED') void reload(); });
     void reload();
-    const timer = setInterval(() => { void reload(); }, 30000);
-    const refresh = () => { void reload(); };
+    const timer = visiblePoll(() => { void reload(); }, 30000, true);
+    const refresh = () => { if (!document.hidden) void reload(); };
     window.addEventListener('online', refresh);
-    window.addEventListener('focus', refresh);
+
     return () => {
-      clearInterval(timer); window.removeEventListener('online', refresh); window.removeEventListener('focus', refresh);
+      timer(); window.removeEventListener('online', refresh);
       void supabase.removeChannel(channel);
     };
   }, [tenantId, reload]);
 
   const callRpc = useCallback(
     async (
-      rpc: 'check_in_booking' | 'mark_no_show' | 'undo_check_in',
+      rpc: 'check_in_booking' | 'mark_no_show' | 'undo_check_in' | 'undo_no_show',
       bookingId: string,
-      pendingState: 'checkin' | 'noshow' | 'undo',
+      pendingState: 'checkin' | 'noshow' | 'undo' | 'undonoshow',
     ) => {
       setBookings((prev) =>
         prev.map((b) => (b.id === bookingId ? { ...b, pending: pendingState } : b)),
@@ -170,6 +171,7 @@ export function CheckInBoard({ initialBookings, waitlistCounts, tenantId }: Prop
         check_in_booking: checkInBookingAction,
         mark_no_show: markNoShowAction,
         undo_check_in: undoCheckInAction,
+        undo_no_show: undoNoShowAction,
       };
       const result = await (rpc === 'check_in_booking'
         ? checkInBookingAction(bookingId, chosen[bookingId])
@@ -198,6 +200,7 @@ export function CheckInBoard({ initialBookings, waitlistCounts, tenantId }: Prop
         check_in_booking: 'Checked in!',
         mark_no_show: 'Marked no-show.',
         undo_check_in: 'Check-in undone.',
+        undo_no_show: 'No-show undone.',
       };
       if (rpc === 'check_in_booking') flashConfirmation(bookingId, 'checkin');
       if (rpc === 'mark_no_show') flashConfirmation(bookingId, 'noshow');
@@ -388,7 +391,19 @@ export function CheckInBoard({ initialBookings, waitlistCounts, tenantId }: Prop
                         <span className="st-checkin-hint">Arrived</span>
                       )}
                       {b.status === 'no_show' && (
-                        <span className="st-checkin-hint">No show recorded</span>
+                        <>
+                          <span className="st-checkin-hint">No show recorded</span>
+                          <button
+                            type="button"
+                            disabled={isLoading}
+                            aria-busy={b.pending === 'undonoshow' || undefined}
+                            onClick={() => callRpc('undo_no_show', b.id, 'undonoshow')}
+                            className="st-touch st-touch--quiet"
+                          >
+                            {b.pending === 'undonoshow' ? <Spinner size={16} /> : <RotateCcw size={17} aria-hidden="true" />}
+                            Undo no-show
+                          </button>
+                        </>
                       )}
                     </div>
                   </article>

@@ -16,8 +16,11 @@ Module._resolveFilename = function (request, ...rest) {
 };
 const { renderToStaticMarkup } = require('react-dom/server');
 require.extensions['.css'] = m => { m.exports = {}; };
+const resolve = Module._resolveFilename;
+Module._resolveFilename = function(name,...args) { return resolve.call(this, name.startsWith("@/") ? require("node:path").join(__dirname,"..",name.slice(2)) : name,...args); };
 const Inbox = require('../components/crm/CRMInboxExperience.tsx').default;
 const CallingProvider = require('../components/crm/CRMContactCalling.tsx').default;
+Module._resolveFilename = resolve;
 const withCalling = inbox => React.createElement(CallingProvider, { actorId: 'test-actor', locationId: 'test-location', preview: true }, inbox);
 const contact = {
   id: 'test-thread', parent: 'Staff tester', athlete: 'Athlete not yet verified', phone: '+15005550101',

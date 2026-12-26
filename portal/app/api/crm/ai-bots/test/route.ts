@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { randomUUID } from 'node:crypto';
 import { after } from 'next/server';
 import { z } from 'zod';
@@ -55,7 +56,7 @@ async function loadOwnConversation(ctx: StaffCtx, conversationId: string) {
   return data;
 }
 
-export async function POST(request: Request) {
+async function onPOST(request: Request) {
   const ctx = await staffContext(request, { needsModel: true });
   if (ctx instanceof Response) return ctx;
 
@@ -129,7 +130,7 @@ interface ReplyMeta {
   route_reason: string | null; signals: string[]; sticky: boolean;
 }
 
-export async function GET(request: Request) {
+async function onGET(request: Request) {
   const ctx = await staffContext(request);
   if (ctx instanceof Response) return ctx;
   const id = uuid.safeParse(new URL(request.url).searchParams.get('conversation_id'));
@@ -206,3 +207,6 @@ export async function GET(request: Request) {
     return json({ error: 'The test chat could not be loaded. Try again shortly.' }, 503);
   }
 }
+
+export const POST = ownerRoute(onPOST, { crm: true });
+export const GET = ownerRoute(onGET, { crm: true });

@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { enrollmentAuth } from '@/lib/enrollmentAuth';
@@ -122,7 +123,7 @@ function mapThreadLeadToOption(thread: ThreadRow): EnrollContactOption {
 const FAMILY_SELECT =
   'id, tenant_id, parent_first_name, parent_last_name, parent_email, parent_phone, primary_location_id, kids(id, first_name, last_name, age_group, birthday, sport_type), memberships(id, plan_name, plan_type, status, amount_cents, sessions_remaining, expires_at, created_at, stripe_subscription_id, cancel_at_period_end)';
 
-export async function GET(req: NextRequest) {
+async function onGET(req: NextRequest) {
   const { session } = await enrollmentAuth(req);
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -296,3 +297,5 @@ export async function GET(req: NextRequest) {
     { headers: { 'Cache-Control': 'no-store' } },
   );
 }
+
+export const GET = ownerRoute(onGET);

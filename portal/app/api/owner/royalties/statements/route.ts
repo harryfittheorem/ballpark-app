@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * GET /api/owner/royalties/statements
  *
@@ -12,7 +13,7 @@ import { getOwnerRoyaltyOverview } from '@/lib/royalties/service';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+async function onGET() {
   const auth = await assertOwnerApiAuth({ allowAdmin: true });
   if (!auth) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
@@ -20,3 +21,5 @@ export async function GET() {
   const overview = await getOwnerRoyaltyOverview(service, auth.tenantId);
   return NextResponse.json({ ok: true, ...overview });
 }
+
+export const GET = ownerRoute(onGET);

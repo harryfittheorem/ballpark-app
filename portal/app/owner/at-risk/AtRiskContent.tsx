@@ -376,7 +376,9 @@ export function AtRiskContent({ members: rawMembers }: Props) {
                             <div style={{ fontSize: typography.cardTitle, fontWeight: 700, lineHeight: typography.leadingSnug }}><PlayerLink name={m.name} reference={{ kidId: m.kidId, membershipId: m.id }} /></div>
                             <Chip color={m.churnRisk === 'high' ? 'danger' : 'warning'}>{m.churnRisk.toUpperCase()} RISK</Chip>
                           </div>
-                          <div style={{ fontSize: typography.helper, color: brand.textMuted, marginTop: 4, lineHeight: typography.leadingSnug }}>{m.age} · {m.program} · {m.planType === 'eft' ? `$${m.mrr}/mo` : 'one-time pack'} · LTV ${m.lifetime.toLocaleString()}</div>
+                          <div style={{ fontSize: typography.helper, color: brand.textMuted, marginTop: 4, lineHeight: typography.leadingSnug }}>
+                            {m.age} · {m.program} · {m.planType === 'otc' ? 'One-time' : `$${m.mrr}/mo`} · LTV ${m.lifetime.toLocaleString()}
+                          </div>
                         </div>
                         <div style={{ textAlign: 'right' }}>
                           <div style={{ fontSize: typography.caption, color: brand.textMuted, fontWeight: 700, letterSpacing: 1 }}>LAST SESSION</div>

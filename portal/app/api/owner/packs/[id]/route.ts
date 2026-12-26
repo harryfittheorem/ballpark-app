@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireOwnerContext } from '@/lib/ownerAccess';
@@ -15,7 +16,7 @@ import {
 
 const TEN_MINUTES_MS = 10 * 60_000;
 
-export async function GET(
+async function onGET(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -237,9 +238,12 @@ async function handlePost(
   }
 }
 
-export async function POST(
+async function onPOST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
   return withIdempotencyHold((hold) => handlePost(req, context, hold));
 }
+
+export const GET = ownerRoute(onGET, { ids: { id: 'membership' } });
+export const POST = ownerRoute(onPOST, { ids: { id: 'membership' } });

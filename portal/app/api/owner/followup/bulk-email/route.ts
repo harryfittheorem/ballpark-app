@@ -1,3 +1,6 @@
+import { ownerRoute, parentEmailRefs } from '@/lib/owner/scope';
+import { activeOwnerScope } from '@/lib/owner/scopeStore';
+import { agentTarget } from '@/lib/agent/requestScope';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -45,13 +48,32 @@ function isValidCategory(value: unknown): value is FollowUpCategory {
   return typeof value === 'string' && VALID_CATEGORIES.has(value as FollowUpCategory);
 }
 
-export async function GET(req: Request) {
+/** The send log is kept for the whole business; an owner of some locations sees only their own families in it. */
+async function sentHistory(tenantScope: string, category: FollowUpCategory, now: number) {
+  const history = {
+    lastSentAt: getCategoryLastSentAt(tenantScope, category),
+    recentSentEmails: getRecentSentEmails(tenantScope, category, now),
+    logs: getFollowUpSentLogs(tenantScope, category),
+  };
+  if (!activeOwnerScope()) return history;
+  const { data, error } = await createServiceClient().from('families').select('parent_email').eq('tenant_id', tenantScope);
+  if (error) return { lastSentAt: null, recentSentEmails: [], logs: [] };
+  const mine = new Set((data ?? []).map((row) => normalizeRecipientEmail(row.parent_email)));
+  const logs = history.logs.filter((entry) => entry.parentEmail && mine.has(entry.parentEmail));
+  return {
+    lastSentAt: logs.map((entry) => entry.sentAt).sort().at(-1) ?? null,
+    recentSentEmails: history.recentSentEmails.filter((email) => mine.has(email)),
+    logs,
+  };
+}
+
+async function onGET(req: Request) {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return NextResponse.json({ error: 'Unauthenticated' }, { status: 401 });
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'super_admin') {
+  if (role !== 'owner' && role !== 'super_admin' && !agentTarget(session?.user?.id)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
@@ -61,14 +83,12 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Invalid follow-up category' }, { status: 400 });
   }
 
-  const tenantScope = readTenantId(session) ?? session.user.id;
+  const tenantScope = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session) ?? session.user.id;
   const now = Date.now();
   return NextResponse.json(
     {
       category,
-      lastSentAt: getCategoryLastSentAt(tenantScope, category),
-      recentSentEmails: getRecentSentEmails(tenantScope, category, now),
-      logs: getFollowUpSentLogs(tenantScope, category),
+      ...(await sentHistory(tenantScope, category, now)),
     },
     { headers: { 'Cache-Control': 'no-store' } },
   );
@@ -80,7 +100,7 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   if (!session) return NextResponse.json({ error: 'Unauthenticated' }, { status: 401 });
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'super_admin') {
+  if (role !== 'owner' && role !== 'super_admin' && !agentTarget(session?.user?.id)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
@@ -99,7 +119,7 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
     return NextResponse.json({ error: 'No recipients provided' }, { status: 400 });
   }
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   const tenantScope = tenantId ?? session.user.id;
 
   // Idempotency-Key lock so double-clicks / retries cannot send duplicate batches.
@@ -279,9 +299,7 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
     skippedNoEmailCount,
     failedCount,
     notConfigured,
-    lastSentAt: getCategoryLastSentAt(tenantScope, category),
-    recentSentEmails: getRecentSentEmails(tenantScope, category, now),
-    logs: getFollowUpSentLogs(tenantScope, category),
+    ...(await sentHistory(tenantScope, category, now)),
   };
 
   if (scopedIdemKey) {
@@ -291,6 +309,9 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   return NextResponse.json(responsePayload, { headers: { 'Cache-Control': 'no-store' } });
 }
 
-export async function POST(req: Request) {
+async function onPOST(req: Request) {
   return withIdempotencyHold((hold) => handlePost(req, hold));
 }
+
+export const GET = ownerRoute(onGET, { refs: parentEmailRefs });
+export const POST = ownerRoute(onPOST, { refs: parentEmailRefs });

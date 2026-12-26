@@ -1,5 +1,6 @@
+import { receiptCardLabel, receiptDate, type EnrollmentReceipt } from './enrollReceipt';
 import { initials } from './format';
-import { findPromo, isE2eLabel, signupFullName, splitPersonName } from './money';
+import { blankCheckout, blankSignup, findPromo, isE2eLabel, moneyExact, signupFullName, splitPersonName } from './money';
 import type {
   CheckoutDraft,
   DeskTask,
@@ -14,6 +15,7 @@ export type MoneyAction =
   | { type: 'checkout-patch'; patch: Partial<CheckoutDraft> }
   | { type: 'apply-promo'; code: string }
   | { type: 'remember-promo'; promo: PromoOffer }
+  | { type: 'pos-catalog'; items: MoneyDesk['catalog'] }
   | { type: 'fail-charge'; message: string }
   | { type: 'complete-charge'; status: 'paid' | 'link-sent' | 'later'; receipt: string; last4: string | null; totalCents: number }
   | { type: 'retry-failed'; id: string; outcome: 'retried' | 'failed'; error: string | null }
@@ -25,8 +27,12 @@ export type MoneyAction =
   | { type: 'save-draft' }
   | { type: 'resume-draft'; id: string }
   | { type: 'signup-patch'; patch: Partial<SignupForm> }
-  | { type: 'create-member'; memberId: string }
+  | { type: 'signup-reset'; customerMode?: 'new' | 'existing'; keepPlan?: boolean }
+  | { type: 'create-member'; memberId: string; familyId?: string | null; kidId?: string | null; membershipId?: string | null; receipt?: EnrollmentReceipt | null;
+    /** Money taken (or knowingly deferred) without a portal receipt. */
+    confirmed?: { amountCents: number | null; paymentMethod: string } | null }
   | { type: 'close-book-prompt' }
+  | { type: 'close-payment-confirmation'; next?: 'book' }
   | { type: 'purge-e2e' };
 
 function clone<T>(value: T): T {
@@ -61,6 +67,10 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
         money.checkout.promoCode = action.promo.code;
         money.checkout.promoError = null;
       });
+    case 'pos-catalog':
+      return withMoney(state, (money) => {
+        money.catalog = [...money.catalog.filter((item) => item.category === 'membership'), ...action.items];
+      });
     case 'apply-promo': {
       const promo = findPromo(state.money.promos, action.code);
       return withMoney(state, (money) => {
@@ -90,6 +100,15 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
         money.checkout.receipt = action.receipt;
         money.checkout.last4 = action.last4;
         if (action.status === 'paid') {
+          // A finished sale leaves nothing behind that could be charged again.
+          money.checkout = {
+            ...blankCheckout('', ''),
+            category: money.checkout.category,
+            receiptOn: money.checkout.receiptOn,
+            status: 'paid',
+            receipt: action.receipt,
+            last4: action.last4,
+          };
           const book = money.books.find((row) => row.locationId === state.locationId);
           if (book) {
             book.todayCents += action.totalCents;
@@ -182,15 +201,17 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
           error: null,
           memberId: null,
           bookOpen: false,
+          confirmation: null,
+          enrollmentRequestId: null,
+          enrollmentMembershipId: null,
+          enrollmentFamilyId: null,
+          enrollmentKidId: null,
         };
-        if (draft.planId) {
-          money.checkout.itemId = draft.planId;
-          money.checkout.cart = [{ id: draft.planId, qty: 1 }];
-        }
       });
     case 'signup-patch':
       return withMoney(state, (money) => {
-        const next = { ...money.signup, ...action.patch };
+        const prev = money.signup;
+        const next = { ...prev, ...action.patch };
         if (action.patch.firstName != null || action.patch.lastName != null) {
           next.name = `${next.firstName} ${next.lastName}`.trim();
         } else if (action.patch.name != null && action.patch.firstName == null && action.patch.lastName == null) {
@@ -198,15 +219,50 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
           next.firstName = split.firstName;
           next.lastName = split.lastName;
         }
+        const identityKeys: Array<keyof SignupForm> = [
+          'name', 'firstName', 'lastName', 'phone', 'email',
+          'athlete', 'athleteFirstName', 'athleteLastName', 'birthday', 'ageGroup', 'sportType',
+          'customerMode', 'crmContactId', 'existingFamilyId', 'existingKidId',
+          'planId', 'waiver', 'signatureImageData',
+        ];
+        const identityChanged = identityKeys.some(
+          (key) => Object.prototype.hasOwnProperty.call(action.patch, key) && prev[key] !== next[key],
+        );
+        if (identityChanged && !Object.prototype.hasOwnProperty.call(action.patch, 'enrollmentRequestId')) {
+          next.enrollmentRequestId = null;
+          next.enrollmentMembershipId = null;
+          next.enrollmentFamilyId = null;
+          next.enrollmentKidId = null;
+        }
+        if (action.patch.status && action.patch.status !== 'created') next.confirmation = null;
         money.signup = next;
+      });
+    case 'signup-reset':
+      return withMoney(state, (money) => {
+        const defaultPlanId =
+          (action.keepPlan !== false ? money.signup.planId : '')
+          || money.catalog.find((item) => item.category === 'membership')?.id
+          || '';
+        money.signup = {
+          ...blankSignup(defaultPlanId),
+          customerMode: action.customerMode ?? 'new',
+        };
+        money.checkout.splitOn = false;
+        money.checkout.splitFirst = null;
+        money.checkout.splitSecond = null;
+        money.checkout.splitFirstCents = null;
       });
     case 'create-member': {
       const next = clone(state);
       const form = next.money.signup;
       const plan = next.money.catalog.find((item) => item.id === form.planId);
+      const resolvedKidId = action.kidId ?? `kid-${action.memberId}`;
+      const resolvedFamilyId = action.familyId ?? action.memberId;
+      const resolvedMembershipId = action.membershipId ?? `mem-${action.memberId}`;
       const member: MemberProfile = {
         id: action.memberId,
-        kidId: `kid-${action.memberId}`,
+        kidId: resolvedKidId,
+        familyId: resolvedFamilyId,
         name: form.name.trim(),
         initials: initials(form.name),
         status: 'active',
@@ -218,7 +274,7 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
         packName: plan?.name ?? 'Membership',
         credits: null,
         autoRenews: true,
-        membershipId: `mem-${action.memberId}`,
+        membershipId: resolvedMembershipId,
         atRisk: false,
         cancelling: false,
         expiringPack: false,
@@ -229,18 +285,48 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
         visits: [],
         purchases: [],
       };
+      const receipt = action.receipt ?? null;
+      if (receipt) {
+        member.autoRenews = receipt.plan_type === 'eft';
+        member.cardLabel = receiptCardLabel(receipt);
+        member.lifetimeCents = receipt.amount_cents;
+        member.purchases = [{
+          id: receipt.payment_event_id,
+          title: receipt.plan_name,
+          when: receiptDate(receipt.paid_at),
+          amount: moneyExact(receipt.amount_cents),
+          reference: receipt.receipt_id,
+        }];
+      }
       next.members = [member, ...next.members.filter((row) => row.id !== member.id)];
       const book = next.money.books.find((row) => row.locationId === next.locationId);
       if (book) book.newMembers += 1;
       next.money.signup.status = 'created';
       next.money.signup.error = null;
       next.money.signup.memberId = member.id;
-      next.money.signup.bookOpen = true;
+      // A confirmed enrollment shows its pop-up first; booking is its next step.
+      const summary = receipt
+        ? { amountCents: receipt.amount_cents, paymentMethod: receiptCardLabel(receipt) ?? 'Card' }
+        : action.confirmed ?? null;
+      next.money.signup.confirmation = summary
+        ? { memberName: member.name, planName: receipt?.plan_name ?? member.packName, ...summary, receipt }
+        : null;
+      next.money.signup.bookOpen = !summary;
+      if (summary) next.money.checkout.receipt = null;
+      next.money.signup.enrollmentRequestId = null;
+      next.money.signup.enrollmentMembershipId = null;
+      next.money.signup.enrollmentFamilyId = null;
+      next.money.signup.enrollmentKidId = null;
       return next;
     }
     case 'close-book-prompt':
       return withMoney(state, (money) => {
         money.signup.bookOpen = false;
+      });
+    case 'close-payment-confirmation':
+      return withMoney(state, (money) => {
+        money.signup.confirmation = null;
+        if (action.next === 'book') money.signup.bookOpen = true;
       });
     case 'purge-e2e': {
       const next = clone(state);
@@ -250,6 +336,7 @@ export function reduceMoney(state: OwnerState, action: MoneyAction): OwnerState 
       if (next.money.signup.memberId && isE2eLabel(next.money.signup.memberId)) {
         next.money.signup.memberId = null;
         next.money.signup.bookOpen = false;
+        next.money.signup.confirmation = null;
       }
       return next;
     }

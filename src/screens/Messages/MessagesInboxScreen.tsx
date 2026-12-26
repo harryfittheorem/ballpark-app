@@ -8,7 +8,6 @@
 import { useNavigation } from '@react-navigation/native';
 import { Send } from 'lucide-react-native';
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   RefreshControl,
@@ -17,6 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonList } from '@/components/ui/Skeleton';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import { useParentInbox } from '@/hooks/useParentMessages';
 import type { WorkStackScreenProps } from '@/navigation/types';
@@ -61,9 +61,7 @@ export default function MessagesInboxScreen() {
       </View>
 
       {isPending ? (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator color={colors.gold} />
-        </View>
+        <View style={{ flex: 1, padding: 16 }}><SkeletonList rows={6} /></View>
       ) : isError ? (
         <View
           style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing['3xl'] }}

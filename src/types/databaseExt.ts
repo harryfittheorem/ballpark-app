@@ -31,9 +31,32 @@ type CoachMessagesExtUpdate = CoachMessagesTable['Update'] & {
   recipient_coach_user_id?: string | null;
 };
 
+/** `public.re_evaluations` (migration 20261210001100), missing from the generated file. */
+type ReEvaluationRow = {
+  id: string;
+  tenant_id: string;
+  kid_id: string;
+  location_id: string;
+  evaluated_by: string;
+  evaluated_on: string;
+  avg_exit_velocity: number | null;
+  peak_exit_velocity: number | null;
+  notes: string | null;
+  next_evaluation_date: string | null;
+  created_at: string;
+  updated_at: string;
+};
+type ReEvaluationsTable = {
+  Row: ReEvaluationRow;
+  Insert: Partial<ReEvaluationRow> & Pick<ReEvaluationRow, 'tenant_id' | 'kid_id' | 'location_id' | 'evaluated_by'>;
+  Update: Partial<ReEvaluationRow>;
+  Relationships: [];
+};
+
 export type DatabaseExt = Omit<Database, 'public'> & {
   public: Omit<Database['public'], 'Tables'> & {
     Tables: Omit<Database['public']['Tables'], 'coach_messages'> & {
+      re_evaluations: ReEvaluationsTable;
       coach_messages: Omit<CoachMessagesTable, 'Row' | 'Insert' | 'Update'> & {
         Row: CoachMessagesExtRow;
         Insert: CoachMessagesExtInsert;

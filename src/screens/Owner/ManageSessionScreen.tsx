@@ -1,8 +1,8 @@
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { OwnerTodayStackParamList } from '@/navigation/types';
 import { formatClock, formatWeekdayDate } from '@/owner/format';
@@ -12,6 +12,7 @@ import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
 import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
+import { useAttendanceActions, useTodayRefresh } from './attendanceActions';
 import { Avatar, BackHeader, OwnerPage, Pill, Sheet, useOwnerFrame } from './chrome';
 
 export default function ManageSessionScreen() {
@@ -21,79 +22,162 @@ export default function ManageSessionScreen() {
   const frame = useOwnerFrame();
   const navigation = useNavigation<NativeStackNavigationProp<OwnerTodayStackParamList, 'ManageSession'>>();
   const route = useRoute<RouteProp<OwnerTodayStackParamList, 'ManageSession'>>();
-  const session = owner.session(route.params.sessionId);
-  const [refund, setRefund] = useState(session?.refundCredits ?? true);
+  const found = owner.session(route.params.sessionId);
+  const [refund, setRefund] = useState(found?.refundCredits ?? true);
   const [hoursOpen, setHoursOpen] = useState(false);
+  const [assigning, setAssigning] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [cancelledHere, setCancelledHere] = useState(false);
+  const attendance = useAttendanceActions();
+  const pull = useTodayRefresh(attendance.refreshFailed);
+  const busy = !!assigning || cancelling;
+  // Keeps the screen steady while a save reloads the day, and titled once the session is gone.
+  const last = useRef(found);
+  if (found) last.current = found;
+  const session = found ?? (busy ? last.current : null);
+  const shown = session ?? last.current;
   const timezone = owner.today?.timezone;
-  const booked = session ? activeRoster(session.roster).length : 0;
-  const sms = session
-    ? refund
+  const active = session ? activeRoster(session.roster) : [];
+  const booked = active.length;
+  const expected = active.filter((person) => person.status === 'expected').length;
+  const closed = booked - expected;
+  const cancellable = !!session && (owner.preview || expected > 0);
+  const sms = !owner.preview
+    ? `Cancels ${expected} ${expected === 1 ? 'booking' : 'bookings'}. The gym is cancelling, so each used session credit is returned.`
+    : refund
       ? `Sends an SMS to all ${booked} booked members and automatically returns session credits.`
-      : `Cancels the session for ${booked} members. Credits stay on the visits they already used.`
-    : '';
+      : `Cancels the session for ${booked} members. Credits stay on the visits they already used.`;
+
+  const assign = async (coachId: string) => {
+    if (!session || busy) return;
+    setAssigning(coachId);
+    attendance.clear();
+    const { nextId, result } = await owner.assignCoach(session.id, coachId);
+    // Keep showing this session under its new id.
+    if (nextId) navigation.setParams({ sessionId: nextId });
+    setAssigning(null);
+    attendance.show(result);
+  };
+
+  const cancel = async () => {
+    setConfirmOpen(false);
+    if (!session || busy) return;
+    setCancelling(true);
+    attendance.clear();
+    const result = await owner.cancelSession(session.id, refund);
+    setCancelledHere(result.ok);
+    setCancelling(false);
+    attendance.show(result);
+  };
 
   return (
     <OwnerPage testID="manage-screen">
       <View style={frame.page}>
         <BackHeader backLabel="Today" title="Manage Session" onBack={() => navigation.goBack()} />
-        <ScrollView contentContainerStyle={styles.scroll}>
-          <Text style={styles.title}>{session?.title ?? 'Session'}</Text>
-          <Text style={styles.sub}>
-            {session ? `${formatWeekdayDate(session.startIso, timezone)} ${formatClock(session.startIso, timezone)} · ${session.place} · ${booked} booked` : 'Session not found.'}
-          </Text>
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={ownerBright.gold} />}
+        >
+          <Text style={styles.title}>{shown?.title ?? 'Session'}</Text>
+          {shown ? (
+            <Text style={styles.sub}>
+              {formatWeekdayDate(shown.startIso, timezone)} {formatClock(shown.startIso, timezone)} · {shown.place}{session ? ` · ${booked} booked` : ''}
+            </Text>
+          ) : null}
           {session?.cancelled ? <Text testID="session-cancelled" style={styles.cancelled}>Session cancelled{session.refundCredits ? ' · credits returned' : ''}.</Text> : null}
-
-          <View style={styles.head}>
-            <Text style={styles.headTitle}>Coach availability · {session ? formatClock(session.startIso, timezone) : ''}</Text>
-            <Pressable testID="edit-hours" accessibilityRole="button" onPress={() => setHoursOpen(true)}>
-              <Text style={styles.link}>Edit hours</Text>
-            </Pressable>
-          </View>
-          <View style={styles.card}>
-            {session?.coaches.map((coach) => (
-              <View key={coach.id} testID={`coach-${coach.id}`} style={styles.row}>
-                <Avatar initials={coach.initials} gold={!coach.assigned} />
-                <View style={styles.copy}>
-                  <Text style={styles.name}>{coach.name}</Text>
-                  <Text style={styles.meta}>{coach.detail}</Text>
-                </View>
-                {coach.assigned ? (
-                  <Text testID={`assigned-${coach.id}`} style={styles.assigned}>Assigned</Text>
-                ) : (
-                  <Pill testID={`assign-${coach.id}`} label="Assign" tone="success" onPress={() => owner.assignCoach(session.id, coach.id)} />
-                )}
-              </View>
-            ))}
-          </View>
-
-          <View style={styles.cancelCard}>
-            <View style={styles.head}>
-              <Text style={styles.cancelTitle}>Cancel session</Text>
-              <Text style={styles.count}>{booked} members</Text>
+          {busy ? (
+            <View testID="manage-saving" style={styles.saving}>
+              <ActivityIndicator color={ownerBright.gold} />
+              <Text style={styles.meta}>{cancelling ? 'Cancelling the session…' : 'Assigning the coach…'}</Text>
             </View>
-            <Text testID="cancel-preview" style={styles.preview}>{sms} Texts go only to members who already have a message thread.</Text>
-            <Pressable
-              testID="refund-toggle"
-              accessibilityRole="switch"
-              accessibilityState={{ checked: refund }}
-              onPress={() => setRefund((value) => !value)}
-              style={styles.toggleRow}
-            >
-              <Text style={styles.name}>Automatic credit refund</Text>
-              <View style={[styles.switch, refund && styles.switchOn]}>
-                <View style={[styles.knob, refund && styles.knobOn]} />
+          ) : null}
+
+          {!session ? (
+            <View testID="session-gone" style={styles.gone}>
+              <Text style={styles.name}>{cancelledHere ? 'Session cancelled.' : 'This session has no active bookings.'}</Text>
+              {cancelledHere ? null : <Text style={styles.meta}>It may have been cancelled or changed on the web or another phone.</Text>}
+              <Pill testID="session-back" label="Back to Today" tone="ink" onPress={() => navigation.goBack()} />
+            </View>
+          ) : !booked && !session.cancelled ? (
+            <Text testID="session-empty" style={styles.meta}>No one is booked, so there is nothing to assign or cancel.</Text>
+          ) : (
+            <>
+              <View style={styles.head}>
+                <Text style={styles.headTitle}>Coach availability · {formatClock(session.startIso, timezone)}</Text>
+                {/* The only hours action writes a fixed 9–12, so it stays off for real data. */}
+                {owner.preview ? (
+                  <Pressable testID="edit-hours" accessibilityRole="button" onPress={() => setHoursOpen(true)}>
+                    <Text style={styles.link}>Edit hours</Text>
+                  </Pressable>
+                ) : null}
               </View>
-            </Pressable>
-            <Pill
-              testID="cancel-session"
-              label={refund ? 'Cancel Session & Auto-Refund Credits' : 'Cancel Session'}
-              tone="danger"
-              disabled={!session || session.cancelled}
-              onPress={() => session && owner.cancelSession(session.id, refund)}
-            />
-          </View>
+              <View style={styles.card}>
+                {session.coaches.map((coach) => (
+                  <View key={coach.id} testID={`coach-${coach.id}`} style={styles.row}>
+                    <Avatar initials={coach.initials} gold={!coach.assigned} />
+                    <View style={styles.copy}>
+                      <Text style={styles.name}>{coach.name}</Text>
+                      <Text style={styles.meta}>{coach.detail}</Text>
+                    </View>
+                    {coach.assigned ? (
+                      <Text testID={`assigned-${coach.id}`} style={styles.assigned}>Assigned</Text>
+                    ) : (
+                      <Pill testID={`assign-${coach.id}`} label={assigning === coach.id ? 'Saving…' : 'Assign'} tone="success" loading={assigning === coach.id} disabled={busy} onPress={() => { void assign(coach.id); }} />
+                    )}
+                  </View>
+                ))}
+              </View>
+
+              <View style={styles.cancelCard}>
+                <View style={styles.head}>
+                  <Text style={styles.cancelTitle}>Cancel session</Text>
+                  <Text style={styles.count}>{booked} booked</Text>
+                </View>
+                {cancellable ? (
+                  <Text testID="cancel-preview" style={styles.preview}>{sms} Texts go only to members who already have a message thread.</Text>
+                ) : null}
+                {!owner.preview && closed > 0 ? (
+                  <Text testID="cancel-closed" style={styles.preview}>Already checked in or marked no-show: {closed}. Those stay as recorded.</Text>
+                ) : null}
+                {/* The database decides credits by the cancellation policy, so real data has no switch. */}
+                {owner.preview ? (
+                  <Pressable
+                    testID="refund-toggle"
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: refund }}
+                    onPress={() => setRefund((value) => !value)}
+                    style={styles.toggleRow}
+                  >
+                    <Text style={styles.name}>Automatic credit refund</Text>
+                    <View style={[styles.switch, refund && styles.switchOn]}>
+                      <View style={[styles.knob, refund && styles.knobOn]} />
+                    </View>
+                  </Pressable>
+                ) : null}
+                {cancellable ? (
+                  <Pill
+                    testID="cancel-session"
+                    label={cancelling ? 'Cancelling…' : owner.preview && refund ? 'Cancel Session & Auto-Refund Credits' : 'Cancel Session'}
+                    tone="danger"
+                    loading={cancelling}
+                    disabled={session.cancelled || busy}
+                    onPress={() => setConfirmOpen(true)}
+                  />
+                ) : null}
+              </View>
+            </>
+          )}
         </ScrollView>
       </View>
+      {attendance.overlays}
+      <Sheet testID="cancel-session-sheet" visible={confirmOpen} title="Cancel this session?" onClose={() => setConfirmOpen(false)}>
+        <Text style={styles.preview}>{sms}</Text>
+        <View style={styles.confirm}>
+          <Pill testID="cancel-session-confirm" label="Cancel session" tone="danger" onPress={() => { void cancel(); }} />
+          <Pill testID="cancel-session-keep" label="Keep session" tone="quiet" onPress={() => setConfirmOpen(false)} />
+        </View>
+      </Sheet>
       <Sheet testID="hours-sheet" visible={hoursOpen} title="Coach hours" onClose={() => setHoursOpen(false)}>
         <Text style={styles.meta}>Save today’s weekday hours for the assigned coach. Other days stay as they are on the front desk.</Text>
         {session?.coaches.filter((coach) => coach.assigned).map((coach) => (
@@ -162,6 +246,9 @@ function makeStyles(ownerBright: OwnerPalette) {
   switchOn: { backgroundColor: ownerBright.ink },
   knob: { width: 22, height: 22, borderRadius: 11, backgroundColor: ownerBright.card },
   knobOn: { alignSelf: 'flex-end' },
+  saving: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  gone: { gap: 12 },
+  confirm: { gap: 8, marginTop: 12 },
   hoursRow: { minHeight: ownerHit.row, justifyContent: 'center' },
 });
 }

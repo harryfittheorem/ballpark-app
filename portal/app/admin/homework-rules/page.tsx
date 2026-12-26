@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { redirect } from 'next/navigation';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -6,7 +7,7 @@ import { readTenantId } from '@/lib/auth';
 import { loadHomeworkRulesForTenant } from '@/lib/homeworkRules';
 import { HomeworkRulesContent } from '@/components/homework/HomeworkRulesContent';
 
-export default async function AdminHomeworkRulesPage() {
+async function AdminHomeworkRulesPage() {
   const { user, session } = await getRequestAuth();
   if (!user) redirect('/login?reason=unauthenticated');
   const tenantId = readTenantId(session);
@@ -15,3 +16,5 @@ export default async function AdminHomeworkRulesPage() {
   const data = await loadHomeworkRulesForTenant(service, tenantId);
   return <HomeworkRulesContent initialData={data} />;
 }
+
+export default ownerPage(AdminHomeworkRulesPage);

@@ -12,12 +12,13 @@ import {
   Dumbbell,
 } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { SkeletonCards, SkeletonList, SkeletonTiles } from '@/components/ui/Skeleton';
 import type { OwnerTabParamList, OwnerTodayStackParamList } from '@/navigation/types';
 import type { CallDueItem } from '@/owner/comms';
 import { countLabel, formatClock } from '@/owner/format';
-import { todayArrivals, todayFloorSchedule, unrepliedThreads } from '@/owner/logic';
+import { awaitingStart, isNoShowUndoAvailable, todayArrivals, todayFloorSchedule, unrepliedThreads } from '@/owner/logic';
 import { isWaitlistNotice } from '@/owner/waitlistCopy';
 import type { MemberProfile } from '@/owner/types';
 import { useOwner } from '@/owner/workspace';
@@ -25,9 +26,11 @@ import { ownerHit, type OwnerPalette } from '@/theme/ownerBright';
 import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
+import { useAttendanceActions, useTodayRefresh } from './attendanceActions';
+import { BookContactSearchSheet } from './BookContactSearchSheet';
 import { BookSessionSheet } from './BookSessionSheet';
 import { CallSheet } from './CallSheet';
-import { Notice, OwnerPage, Pill, Sheet, TopBar, useOwnerFrame, useScrollClearance } from './chrome';
+import { OwnerPage, Pill, Sheet, TopBar, useOwnerFrame, useScrollClearance } from './chrome';
 
 const ACTIONS = [
   { id: 'new-member', label: 'New Member', icon: UserPlus },
@@ -52,6 +55,7 @@ export default function TodayScreen() {
   const [callsOpen, setCallsOpen] = useState(false);
   const [bookPickOpen, setBookPickOpen] = useState(false);
   const [bookMember, setBookMember] = useState<MemberProfile | null>(null);
+  const [bookLead, setBookLead] = useState(false);
   const [callItem, setCallItem] = useState<CallDueItem | null>(null);
   const [doneCalls, setDoneCalls] = useState<Record<string, boolean>>({});
   const today = owner.today;
@@ -63,6 +67,12 @@ export default function TodayScreen() {
   const callsDue = useMemo(() => buildCallsDue(owner.state.threads, arrivals, today?.checklist ?? [], doneCalls), [owner.state.threads, arrivals, today?.checklist, doneCalls]);
   const clearance = useScrollClearance();
   const waitingForLive = !owner.preview && !today;
+  const attendance = useAttendanceActions(isWaitlistNotice(owner.notice) ? (
+    <Pressable testID="waitlist-retry" accessibilityRole="button" onPress={() => owner.refreshLive()} style={styles.retryWaitlist}>
+      <Text style={styles.retryWaitlistText}>Retry waitlist</Text>
+    </Pressable>
+  ) : null);
+  const pull = useTodayRefresh(attendance.refreshFailed);
 
   const runAction = (id: (typeof ACTIONS)[number]['id']) => {
     if (id === 'new-member') tabs?.navigate('Money', { screen: 'NewMember' });
@@ -78,24 +88,25 @@ export default function TodayScreen() {
   return (
     <OwnerPage testID="today-screen">
       <View testID="today-hydration" accessibilityLabel={owner.hydration} />
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={ownerBright.gold} />}
+      >
         <View style={frame.page}>
           <TopBar
             locationName={today?.locationName ?? 'Location'}
             onLocation={() => setLocationsOpen(true)}
             onSearch={() => tabs?.navigate('People', { screen: 'PeopleHome' })}
           />
-          <Notice text={owner.notice} onDismiss={owner.clearNotice} />
-          {isWaitlistNotice(owner.notice) ? (
-            <Pressable testID="waitlist-retry" accessibilityRole="button" onPress={() => owner.refreshLive()} style={styles.retryWaitlist}>
-              <Text style={styles.retryWaitlistText}>Retry waitlist</Text>
-            </Pressable>
-          ) : null}
           <Text style={styles.greeting}>{today?.greeting ?? 'Good morning'}</Text>
           <Text style={styles.summary}>{waitingForLive ? 'Loading today’s floor…' : today?.summary}</Text>
           {waitingForLive ? (
-            <View testID="today-loading" style={styles.checklistBody}>
-              <Text style={styles.empty}>Loading today’s floor…</Text>
+            <View testID="today-loading" style={{ gap: 12, paddingHorizontal: 16, marginTop: 12 }}>
+              <SkeletonTiles count={2} height={88} tone={{ bone: ownerBright.hairline, surface: ownerBright.card }} />
+              <SkeletonCards count={1} media={150} lines={0} tone={{ bone: ownerBright.hairline, surface: ownerBright.card }} />
+              <SkeletonList rows={1} tone={{ bone: ownerBright.hairline, surface: ownerBright.card }} />
+              <SkeletonList rows={3} tone={{ bone: ownerBright.hairline, surface: ownerBright.card }} />
             </View>
           ) : (
           <>
@@ -190,20 +201,38 @@ export default function TodayScreen() {
               <View key={session.id} testID={`session-${session.id}`} style={styles.session}>
                 <Text style={styles.when}>{formatClock(session.startIso, today?.timezone)} · {session.title}</Text>
                 <Text style={styles.rowSub}>{session.coachName}</Text>
-                {people.map((person) => (
-                  <View key={person.bookingId} testID={`arrival-${person.bookingId}`} style={styles.arrival}>
-                    <View style={styles.rowCopy}>
-                      <Text style={styles.rowTitle}>{person.name}</Text>
-                      <Text style={styles.rowSub}>{person.personKind === 'lead' ? 'Lead' : 'Member'} · {person.calendarName} · {person.status === 'here' ? 'Checked in' : person.status === 'no-show' ? 'No-show' : 'Expected'}</Text>
-                      {person.parentName ? <Text style={styles.rowSub}>Parent: {person.parentName}</Text> : null}
+                {people.map((person) => {
+                  const verb = owner.savingBookings[person.bookingId];
+                  const saving = !!verb;
+                  const booked = session.roster.find((row) => row.bookingId === person.bookingId);
+                  const early = !!booked && awaitingStart(booked, session, owner.nowMs());
+                  return (
+                    <View key={person.bookingId} testID={`arrival-${person.bookingId}`} style={styles.arrival}>
+                      <View style={styles.rowCopy}>
+                        <Text style={styles.rowTitle}>{person.name}</Text>
+                        <Text style={styles.rowSub}>{person.personKind === 'lead' ? 'Lead' : 'Member'} · {person.calendarName} · {saving ? 'Saving…' : person.status === 'here' ? 'Checked in' : person.status === 'no-show' ? 'No-show' : 'Expected'}</Text>
+                        {person.parentName ? <Text style={styles.rowSub}>Parent: {person.parentName}</Text> : null}
+                        {person.status === 'expected' && early ? <Text style={styles.rowSub}>Check In and No-show open when it starts.</Text> : null}
+                      </View>
+                      {person.status === 'expected' ? (
+                        <View style={styles.arrivalActions}>
+                          {early ? null : (
+                            <>
+                              <Pill testID={`arrival-checkin-${person.bookingId}`} label={verb === 'checkin' ? 'Checking in…' : 'Check In'} tone="ink" loading={verb === 'checkin'} disabled={saving} onPress={() => attendance.checkIn({ bookingId: person.bookingId, name: person.name, locationId: session.locationId })} />
+                              <Pill testID={`arrival-noshow-${person.bookingId}`} label={verb === 'noshow' ? 'Saving…' : 'No-show'} tone="quiet" loading={verb === 'noshow'} disabled={saving} onPress={() => attendance.noShow(person.bookingId)} />
+                            </>
+                          )}
+                          <Pill testID={`arrival-cancel-${person.bookingId}`} label={verb === 'cancel' ? 'Cancelling…' : 'Cancel'} tone="danger" loading={verb === 'cancel'} disabled={saving} onPress={() => attendance.askCancel(person.bookingId, person.name, person.personKind === 'lead')} />
+                        </View>
+                      ) : null}
+                      {person.status === 'no-show' && person.personKind !== 'lead' && !booked?.leadAppointmentId && isNoShowUndoAvailable(session.startIso, today?.timezone, owner.nowMs()) ? (
+                        <View style={styles.arrivalActions}>
+                          <Pill testID={`arrival-undo-noshow-${person.bookingId}`} label={verb === 'undo_noshow' ? 'Saving…' : 'Undo no-show'} tone="quiet" loading={verb === 'undo_noshow'} disabled={saving} onPress={() => attendance.undoNoShow(person.bookingId)} />
+                        </View>
+                      ) : null}
                     </View>
-                    <View style={styles.arrivalActions}>
-                      <Pill testID={`arrival-checkin-${person.bookingId}`} label="Check in" tone="ink" disabled={person.status === 'here'} onPress={() => owner.checkIn(person.bookingId)} />
-                      <Pill testID={`arrival-noshow-${person.bookingId}`} label="No-show" tone="quiet" onPress={() => owner.markNoShow(person.bookingId)} />
-                      <Pill testID={`arrival-cancel-${person.bookingId}`} label="Cancel" tone="danger" onPress={() => owner.cancelSpot(person.bookingId, true)} />
-                    </View>
-                  </View>
-                ))}
+                  );
+                })}
                 <View style={styles.sessionActions}>
                   <Pill testID={`session-attendance-${session.id}`} label="Full list" tone="quiet" onPress={() => navigation.navigate('Attendance', { sessionId: session.id })} />
                   <Pill testID={`session-manage-${session.id}`} label="Manage" tone="quiet" onPress={() => navigation.navigate('ManageSession', { sessionId: session.id })} />
@@ -217,6 +246,7 @@ export default function TodayScreen() {
           )}
         </View>
       </ScrollView>
+      {attendance.overlays}
 
       <Sheet testID="location-sheet" visible={locationsOpen} title="Location" onClose={() => setLocationsOpen(false)}>
         {owner.state.locations.map((location) => (
@@ -243,7 +273,15 @@ export default function TodayScreen() {
               <Text style={styles.rowTitle}>{item.name}</Text>
               <Text style={styles.rowSub}>{item.reason}</Text>
             </View>
-            <Pill testID={`call-due-call-${item.id}`} label="Call" tone="ink" onPress={() => setCallItem(item)} />
+            <Pill
+              testID={`call-due-call-${item.id}`}
+              label="Call"
+              tone="ink"
+              onPress={() => {
+                setCallsOpen(false);
+                setCallItem(item);
+              }}
+            />
             <Pill
               testID={`call-due-done-${item.id}`}
               label="Done"
@@ -255,24 +293,28 @@ export default function TodayScreen() {
         {!callsDue.length ? <Text style={styles.empty}>No calls due right now.</Text> : null}
       </Sheet>
 
-      <Sheet testID="book-pick-sheet" visible={bookPickOpen} title="Book Session" onClose={() => setBookPickOpen(false)}>
-        {owner.state.members.filter((member) => member.locationId === owner.state.locationId).map((member) => (
-          <Pressable
-            key={member.kidId}
-            testID={`book-pick-${member.kidId}`}
-            style={styles.sheetRow}
-            onPress={() => {
-              setBookMember(member);
-              setBookPickOpen(false);
-            }}
-          >
-            <Text style={styles.rowTitle}>{member.name}</Text>
-            <Text style={styles.rowSub}>{member.parentName}</Text>
-          </Pressable>
-        ))}
-      </Sheet>
+      <BookContactSearchSheet
+        visible={bookPickOpen}
+        onClose={() => setBookPickOpen(false)}
+        onSelect={(member) => {
+          setBookPickOpen(false);
+          setBookMember(member);
+        }}
+        onNewLead={() => {
+          setBookPickOpen(false);
+          setBookLead(true);
+        }}
+      />
 
-      <BookSessionSheet visible={!!bookMember} member={bookMember} onClose={() => setBookMember(null)} />
+      <BookSessionSheet
+        visible={!!bookMember || bookLead}
+        member={bookMember}
+        newLead={bookLead}
+        onClose={() => {
+          setBookMember(null);
+          setBookLead(false);
+        }}
+      />
       <CallSheet
         visible={!!callItem}
         thread={owner.state.threads.find((thread) => thread.id === callItem?.threadId) ?? null}
@@ -429,7 +471,7 @@ function makeStyles(ownerBright: OwnerPalette) {
     boxMark: { color: ownerBright.onInk, fontSize: 13 },
     callRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 8 },
     when: { fontFamily: fontFamilies.interSemiBold, color: ownerBright.secondary, fontSize: 14 },
-    retryWaitlist: { marginHorizontal: 16, marginBottom: 8, minHeight: 44, justifyContent: 'center' },
+    retryWaitlist: { minHeight: 44, justifyContent: 'center' },
     retryWaitlistText: { fontFamily: fontFamilies.interBold, color: ownerBright.gold, fontSize: 14 },
   });
 }

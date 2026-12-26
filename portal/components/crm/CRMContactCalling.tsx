@@ -1,5 +1,6 @@
 "use client";
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Phone, PhoneCall, PhoneOff, RefreshCw, X } from "lucide-react";
 import { callDisplay, callExplanation, mergeCallEvidence, type CallAgentMode, type CallMethod, type CallingSnapshot, type ContactCall } from "../../lib/crm/calling-types";
@@ -181,7 +182,7 @@ export function CRMCallingProvider({ actorId, locationId, locationName, preview,
     if (blocked && Date.now() < blocked.until) {
       throw new Error(blocked.message);
     }
-    const response = await fetch(queryFor(requestScope, threadId), { credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
+    const response = await fetch(queryFor(requestScope, threadId), { signal: AbortSignal.timeout(8000), credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
     const payload = await response.json() as { error?: string; calling?: CallingSnapshot };
     if (response.status === 503) {
       callingUnavailableUntil.set(stampKey, {
@@ -349,8 +350,8 @@ export function CRMCallingProvider({ actorId, locationId, locationName, preview,
     Object.values(voiceSessions).some(session => session.pending_jobs > 0 || session.deletion_pending);
   useEffect(() => {
     if (!shouldPoll) return;
-    const timer = window.setInterval(() => { void refreshRef.current(); voiceSessionRefreshRef.current(); }, 5000);
-    return () => window.clearInterval(timer);
+    const timer = visiblePoll(() => { void refreshRef.current(); voiceSessionRefreshRef.current(); }, 5000);
+    return () => timer();
   }, [stamp, shouldPoll]);
 
   const post = useCallback(async (threadId: string, body: Record<string, unknown>) => {

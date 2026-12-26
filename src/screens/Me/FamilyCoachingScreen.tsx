@@ -5,6 +5,8 @@ import { useCallback, useRef, useState } from 'react';
 import { AppState, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { gymWallDate } from '@/utils/gymTime';
+import { usePrimaryLocation } from '@/screens/Book/hooks/usePrimaryLocation';
 import { coachingRequestId, getFamilyCoachingRecords, rateLesson, saveGameStats } from '@/api/coaching';
 import type { GameInput, RateableLesson } from '@/api/coaching';
 import { useAuth } from '@/hooks/useAuth';
@@ -125,7 +127,9 @@ export default function FamilyCoachingScreen() {
 }
 
 function LessonCard({ lesson, draft, onChange, onSubmit }: { lesson: RateableLesson; draft?: RatingDraft; onChange: (patch: Partial<RatingDraft>) => void; onSubmit: () => void }) {
-  const date = new Date(lesson.scheduled_start);
+  // Lessons carry no location of their own, so use the family's gym.
+  const { data: home } = usePrimaryLocation();
+  const date = gymWallDate(lesson.scheduled_start, home?.timezone);
   const dateText = Number.isNaN(date.getTime()) ? lesson.scheduled_start : date.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   return <View style={styles.panel}><Text style={styles.panelTitle}>{lesson.type_name}</Text><Text style={styles.helper}>{dateText} · {lesson.instructor}</Text>{lesson.rating ? <View style={styles.rated}><Text style={styles.success}>Rating received · {lesson.rating.score}/5</Text>{lesson.rating.comment ? <Text style={styles.helper}>{lesson.rating.comment}</Text> : null}</View> : <>
     <Text style={styles.label}>YOUR RATING</Text><View style={styles.stars}>{[1,2,3,4,5].map(score => <Pressable key={score} onPress={() => onChange({ score, error: '' })} disabled={draft?.saving} accessibilityRole="radio" accessibilityLabel={`${score} out of 5`} accessibilityState={{ checked: draft?.score === score, disabled: !!draft?.saving }} style={[styles.starButton, draft?.saving && styles.disabled]}><Star size={30} color={colors.gold} fill={(draft?.score ?? 0) >= score ? colors.gold : 'transparent'} /></Pressable>)}</View>

@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 export const dynamic = 'force-dynamic';
 
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -5,7 +6,7 @@ import { getCancelledMemberships } from '@/lib/supabase/ownerQueries';
 import { CancellationsContent } from './CancellationsContent';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 
-export default async function CancellationsPage({
+async function CancellationsPage({
   searchParams,
 }: {
   searchParams: Promise<{ preset?: string; since?: string }>;
@@ -36,3 +37,5 @@ export default async function CancellationsPage({
     />
   );
 }
+
+export default ownerPage(CancellationsPage);

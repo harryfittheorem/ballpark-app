@@ -1,3 +1,5 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/owner/memberships/[id]/billing-date
  *
@@ -178,21 +180,24 @@ async function sendBillingDateEmail(opts: {
   });
 }
 
-export async function POST(
+async function onPOST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id: membershipId } = await params;
   if (!membershipId) return clientErr(400, 'Missing membership id');
 
-  const userClient = await createClient();
-  const { data: { session } } = await userClient.auth.getSession();
+  const phone = req.headers.get('authorization') != null
+    ? await (await import('@/lib/phoneStaff')).phoneStaff(req)
+    : null;
+  const userClient = phone?.client ?? await createClient();
+  const session = phone ? phone.session : (await userClient.auth.getSession()).data.session;
   if (!session) return clientErr(401, 'Unauthorized');
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'admin') return clientErr(403, 'Forbidden');
+  if (role !== 'owner' && role !== 'admin' && !agentTarget(session?.user?.id)) return clientErr(403, 'Forbidden');
 
-  const tenantId = readTenantId(session) ?? process.env.PORTAL_TENANT_ID ?? '';
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session) ?? process.env.PORTAL_TENANT_ID ?? '';
   if (!tenantId) return clientErr(403, 'No tenant in token — re-authenticate');
 
   const stripeKey = process.env.STRIPE_SECRET_KEY;
@@ -368,3 +373,5 @@ export async function POST(
     next_billing_at: effectiveDate.toISOString(),
   });
 }
+
+export const POST = ownerRoute(onPOST, { ids: { id: 'membership' } });

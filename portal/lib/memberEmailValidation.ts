@@ -1,3 +1,4 @@
+import { activeOwnerScope, outsideOwnerScope } from '@/lib/owner/scopeStore';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import {
   DUPLICATE_EMAIL_EDIT_ERROR,
@@ -92,10 +93,12 @@ export async function checkMemberEmailAvailability(
 
   // 2. Check tenant families table case-insensitively (handles legacy mixed-case emails)
   const serviceClient = opts.serviceClient ?? createServiceClient();
-  const { data: tenantFamilies, error: famErr } = await serviceClient
+  // Emails are unique across the business, so this looks past the caller's own
+  // locations. Only "already exists" is returned, never whose it is.
+  const { data: tenantFamilies, error: famErr } = await outsideOwnerScope(async () => serviceClient
     .from('families')
     .select('id, parent_email')
-    .eq('tenant_id', opts.tenantId);
+    .eq('tenant_id', opts.tenantId));
 
   if (famErr) {
     return {
@@ -123,4 +126,16 @@ export async function checkMemberEmailAvailability(
   }
 
   return { available: true, email, normalized };
+}
+
+/**
+ * For a location-scoped owner: whether a family at another location already uses
+ * this email. Returns nothing about that family. False for everyone else.
+ */
+export async function emailUsedOutsideOwnerScope(tenantId: string, normalized: string): Promise<boolean> {
+  if (!activeOwnerScope()) return false;
+  const { data, error } = await outsideOwnerScope(async () => createServiceClient()
+    .from('families').select('parent_email').eq('tenant_id', tenantId));
+  if (error) throw new Error('Could not verify email right now. Please retry.');
+  return (data ?? []).some((row) => typeof row.parent_email === 'string' && row.parent_email.trim().toLowerCase() === normalized);
 }

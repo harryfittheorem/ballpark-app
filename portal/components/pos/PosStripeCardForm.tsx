@@ -7,6 +7,7 @@ import { CreditCard, ArrowLeft } from 'lucide-react';
 import { brand } from '@/lib/ownerBrandTokens';
 import { OButton } from '@/components/owner/ui';
 import { formatUsd } from '@/lib/pos/calculations';
+import type { SaleSummary } from '@/lib/pos/sale';
 
 type CardFormInnerProps = {
   orderId: string;
@@ -18,6 +19,7 @@ type CardFormInnerProps = {
     cardLast4: string | null;
     receiptSent: boolean;
     totalCents: number;
+    sale: SaleSummary | null;
   }) => void;
   onCancel: () => void;
 };
@@ -94,6 +96,7 @@ function CardFormInner({ orderId, totalCents, onCompleted, onCancel }: CardFormI
         card_last4?: string | null;
         receipt_sent?: boolean;
         total_cents?: number;
+        sale?: SaleSummary;
       };
 
       if (!confirmRes.ok || !confirmJson.ok) {
@@ -109,6 +112,7 @@ function CardFormInner({ orderId, totalCents, onCompleted, onCancel }: CardFormI
         cardLast4: confirmJson.card_last4 ?? null,
         receiptSent: Boolean(confirmJson.receipt_sent),
         totalCents: confirmJson.total_cents ?? totalCents,
+        sale: confirmJson.sale ?? null,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unexpected payment error');

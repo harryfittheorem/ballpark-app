@@ -1,5 +1,6 @@
 "use server";
 
+import { ownerAction } from '@/lib/owner/scope';
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -35,7 +36,7 @@ function parseSessionsPerWeek(raw: string | null | undefined): number | null {
   return n;
 }
 
-export async function createMembershipPlan(formData: FormData) {
+export const createMembershipPlan = ownerAction({ tenantWide: true, redirectTo: '/admin/memberships/plans' }, async function createMembershipPlan(formData: FormData) {
   const { supabase, tenantId } = await requireAdmin();
 
   const name = (formData.get("name") as string | null)?.trim() ?? "";
@@ -86,9 +87,9 @@ export async function createMembershipPlan(formData: FormData) {
 
   revalidatePath(BASE);
   redirect(`${BASE}?ok=created`);
-}
+});
 
-export async function updateMembershipPlan(formData: FormData) {
+export const updateMembershipPlan = ownerAction({ tenantWide: true, redirectTo: '/admin/memberships/plans' }, async function updateMembershipPlan(formData: FormData) {
   const { supabase, tenantId } = await requireAdmin();
 
   const id = (formData.get("id") as string | null)?.trim();
@@ -141,9 +142,9 @@ export async function updateMembershipPlan(formData: FormData) {
 
   revalidatePath(BASE);
   redirect(`${BASE}?ok=updated`);
-}
+});
 
-export async function toggleMembershipPlan(formData: FormData) {
+export const toggleMembershipPlan = ownerAction({ tenantWide: true, redirectTo: '/admin/memberships/plans' }, async function toggleMembershipPlan(formData: FormData) {
   const { supabase, tenantId } = await requireAdmin();
 
   const id = formData.get("id") as string | null;
@@ -171,4 +172,4 @@ export async function toggleMembershipPlan(formData: FormData) {
 
   revalidatePath(BASE);
   redirect(`${BASE}?ok=updated`);
-}
+});

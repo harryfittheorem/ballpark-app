@@ -2,7 +2,6 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Film, Play } from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   Image,
   type ImageStyle,
@@ -21,6 +20,7 @@ import {
   type ActiveTrainingVideoCategory,
   type TrainingVideo,
 } from '@/api/trainingVideos';
+import { SkeletonCards } from '@/components/ui/Skeleton';
 import { youtubeThumbnailUrl } from '@/data/officialMlbVideos';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import { useTrainingProgress, useTrainingVideos } from '@/hooks/useTrainingVideos';
@@ -231,9 +231,7 @@ export default function DrillsBody() {
       </ScrollView>
 
       {isPending ? (
-        <View style={styles.loadingBox}>
-          <ActivityIndicator color={colors.gold} />
-        </View>
+        <View style={{ padding: spacing['2xl'] }}><SkeletonCards count={2} media={160} lines={1} /></View>
       ) : null}
 
       {featured && filter !== 'mlb_player' ? (

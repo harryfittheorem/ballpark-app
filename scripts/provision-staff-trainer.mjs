@@ -64,14 +64,15 @@ async function findUser(email) {
 }
 
 const metadata = { tenant_slug: TENANT_SLUG, app_role: 'coach', first_name: 'Staff', last_name: 'Trainer (Test)' };
+const trusted = { app_role: 'coach', tenant_slug: TENANT_SLUG };
 let user = await findUser(EMAIL);
 if (user) {
-  const { data, error } = await db.auth.admin.updateUserById(user.id, { password, email_confirm: true, user_metadata: metadata });
+  const { data, error } = await db.auth.admin.updateUserById(user.id, { password, email_confirm: true, user_metadata: metadata, app_metadata: trusted });
   must(error, 'update user'); user = data.user;
   console.log(`-> reused existing user ${user.id}`);
 } else {
   // handle_new_user inserts the public.coaches row from this metadata.
-  const { data, error } = await db.auth.admin.createUser({ email: EMAIL, password, email_confirm: true, user_metadata: metadata });
+  const { data, error } = await db.auth.admin.createUser({ email: EMAIL, password, email_confirm: true, user_metadata: metadata, app_metadata: trusted });
   must(error, 'create user'); user = data.user;
   console.log(`-> created user ${user.id}`);
 }
@@ -94,7 +95,7 @@ must(ee, 'editor check');
 if (edited.length) throw new Error(`Trainer is an editor of ${edited.length} course(s); remove manually before testing`);
 
 const assigner = await findUser(ASSIGNER_EMAIL);
-if (!assigner || assigner.user_metadata?.app_role !== 'owner') throw new Error('Demo review owner unavailable to assign courses');
+if (!assigner || (assigner.app_metadata?.app_role ?? assigner.user_metadata?.app_role) !== 'owner') throw new Error('Demo review owner unavailable to assign courses');
 const { data: courses, error: coe } = await db.from('training_courses').select('id,published_version,archived,draft').eq('tenant_id', TENANT_ID);
 must(coe, 'course lookup');
 for (const title of ENROLL_TITLES) {

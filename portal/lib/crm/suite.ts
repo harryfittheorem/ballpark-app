@@ -12,9 +12,6 @@ const LEGACY_WORKFLOW_TRIGGERS = new Set([
   'enrollment',
 ]);
 
-const lastAutoAdvanceByLocation = new Map<string, number>();
-const AUTO_ADVANCE_MIN_INTERVAL_MS = 15_000;
-
 const devTestWatchers = new Map<string, { timer: ReturnType<typeof setInterval>; expiresAt: number; busy: boolean }>();
 const DEV_TEST_POLL_MS = 5_000;
 const DEV_TEST_WINDOW_MS = 5 * 60_000;
@@ -54,22 +51,6 @@ function scheduleDevTestAdvance(location: string, preview: boolean) {
   devTestWatchers.set(key, entry);
 }
 
-function hasDispatchableWorkflowRuns(snap: SuiteSnapshot | null | undefined): boolean {
-  const records = snap?.records;
-  if (!Array.isArray(records)) return false;
-  const now = Date.now();
-  return records.some(r => {
-    if (r.kind !== 'run') return false;
-    const status = String(r.data?.status || '');
-    if (status === 'pending_sms' || status === 'pending_email') return true;
-    if (status === 'active' || status === 'waiting') {
-      const nextAt = typeof r.data?.next_at === 'string' ? Date.parse(r.data.next_at) : NaN;
-      return Number.isFinite(nextAt) && nextAt <= now;
-    }
-    return false;
-  });
-}
-
 function toLegacySafeWorkflowSave(command: SuiteCommand): SuiteCommand {
   const trigger = typeof command.trigger === 'string' && LEGACY_WORKFLOW_TRIGGERS.has(command.trigger)
     ? command.trigger
@@ -85,6 +66,22 @@ function toLegacySafeWorkflowSave(command: SuiteCommand): SuiteCommand {
     trigger,
     ...(filters ? { filters } : {}),
   };
+}
+
+// crm_suite_snapshot_json returns the same snapshot without rebuilding the run
+// history as jsonb. It needs a separately approved database install, so a
+// missing function is remembered for a while and the original is used.
+const JSON_SNAPSHOT_RETRY_MS = 10 * 60_000;
+let jsonSnapshotRetryAt = 0;
+
+async function readSnapshot(client: NonNullable<CRMContext['client']>, location: string, filter: Record<string, string>) {
+  const args = { p_location: location, p_filter: filter };
+  if (Date.now() >= jsonSnapshotRetryAt) {
+    const result = await client.rpc('crm_suite_snapshot_json', args);
+    if (result.error?.code !== 'PGRST202') return result;
+    jsonSnapshotRetryAt = Date.now() + JSON_SNAPSHOT_RETRY_MS;
+  }
+  return client.rpc('crm_suite_snapshot', args);
 }
 
 export async function suiteRPC(ctx: CRMContext, location: string, command?: SuiteCommand, filter: Record<string, string> = {}) {
@@ -155,7 +152,7 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
     scheduleDevTestAdvance(location, false);
     try {
       await advanceWorkflowsAcrossLocations({ locationId: location, preview: false });
-      const refreshed = await ctx.client.rpc('crm_suite_snapshot', { p_location: location, p_filter: filter });
+      const refreshed = await readSnapshot(ctx.client, location, filter);
       if (!refreshed.error && refreshed.data) snap = refreshed.data as SuiteSnapshot;
     } catch {
       // Best-effort immediate advancement; pg_cron worker will retry.
@@ -163,26 +160,17 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
     return snap;
   }
   const baseCommand = command?.kind === 'workflow_save' ? toLegacySafeWorkflowSave(command) : command;
-  const { data, error } = await ctx.client.rpc(rpc, { p_location: location, [command ? 'p_command' : 'p_filter']: baseCommand || filter });
+  const { data, error } = command
+    ? await ctx.client.rpc(rpc, { p_location: location, p_command: baseCommand })
+    : await readSnapshot(ctx.client, location, filter);
   if (error) throw new Error(error.code === 'PGRST202' ? 'CRM expansion migration is not applied to this target. Use the isolated staging release.' : error.message);
   let snap = data as SuiteSnapshot;
-  if (!command && hasDispatchableWorkflowRuns(snap)) {
-    const last = lastAutoAdvanceByLocation.get(location) ?? 0;
-    if (Date.now() - last >= AUTO_ADVANCE_MIN_INTERVAL_MS) {
-      lastAutoAdvanceByLocation.set(location, Date.now());
-      try {
-        await advanceWorkflowsAcrossLocations({ locationId: location, preview: false });
-        const refreshed = await ctx.client.rpc('crm_suite_snapshot', { p_location: location, p_filter: filter });
-        if (!refreshed.error && refreshed.data) snap = refreshed.data as SuiteSnapshot;
-      } catch {
-        // Best-effort dispatch; pg_cron worker will retry.
-      }
-    }
-  }
+  // Reads never dispatch: the scheduled worker (/api/crm/workflows/advance)
+  // sends due and pending runs. Only explicit commands advance immediately.
   if (command?.kind === 'workflow_enroll') {
     try {
       await advanceWorkflowsAcrossLocations({ locationId: location, preview: false });
-      const refreshed = await ctx.client.rpc('crm_suite_snapshot', { p_location: location, p_filter: filter });
+      const refreshed = await readSnapshot(ctx.client, location, filter);
       if (!refreshed.error && refreshed.data) snap = refreshed.data as SuiteSnapshot;
     } catch {
       // Best-effort immediate advancement; pg_cron worker will retry.
@@ -201,7 +189,7 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
         ...(Array.isArray(command.triggers) ? { p_triggers: command.triggers } : {}),
       });
       if (!settingsRes.error) {
-        const refreshed = await ctx.client.rpc('crm_suite_snapshot', { p_location: location, p_filter: filter });
+        const refreshed = await readSnapshot(ctx.client, location, filter);
         if (!refreshed.error && refreshed.data) snap = refreshed.data as SuiteSnapshot;
       } else if (settingsRes.error.code !== 'PGRST202') {
         throw new Error(settingsRes.error.message);
@@ -210,6 +198,16 @@ export async function suiteRPC(ctx: CRMContext, location: string, command?: Suit
   }
   return snap;
 }
+// The same database function the snapshot reports as capabilities.manage. It
+// covers location access itself, so no access reads as false.
+async function suiteManager(ctx: CRMContext, location: string): Promise<boolean> {
+  if (ctx.preview) return await localSQL(`SELECT crm_suite_manager('${assertUUID(location)}');`, ctx) === true;
+  if (!ctx.client) throw new Error('Authenticated staff client required');
+  const { data, error } = await ctx.client.rpc('crm_suite_manager', { p_location: location });
+  if (error) throw new Error(error.message);
+  return data === true;
+}
+
 export function suiteHandlers(resolve: (request: Request) => Promise<CRMContext>) {
   async function handle(request: Request, write: boolean) {
     try {
@@ -223,6 +221,10 @@ export function suiteHandlers(resolve: (request: Request) => Promise<CRMContext>
       if (!ctx.locations.some(l => l.id === location)) return Response.json({ code: 'permission_denied', error: 'Location not authorized. Ask the administrator to verify this account’s explicit location grant; opening the portal shell is not that grant.' }, { status: 403 });
       const command = body?.command as SuiteCommand | undefined;
       if (write && (!command || typeof command.kind !== 'string' || typeof command.key !== 'string')) return Response.json({ error: 'A typed action and stable key are required' }, { status: 400 });
+      // Callers that need only part of the suite say so. Location checks above
+      // apply to every part.
+      const part = url.searchParams.get('part');
+      if (!write && part === 'manage') return Response.json({ suite: { capabilities: { manage: await suiteManager(ctx, location) } }, actor_id: ctx.userId }, { headers: { 'Cache-Control': 'no-store' } });
       const filter = Object.fromEntries(['date_from','date_to','source'].map(key => [key, url.searchParams.get(key) || '']));
       for (const key of ['date_from','date_to']) if (filter[key] && !/^\d{4}-\d{2}-\d{2}$/.test(filter[key])) throw new Error('Use facility calendar dates YYYY-MM-DD');
       if (filter.date_from && filter.date_to && filter.date_from > filter.date_to) throw new Error('Start date must not follow end date');
@@ -231,7 +233,10 @@ export function suiteHandlers(resolve: (request: Request) => Promise<CRMContext>
         if (!suite.capabilities.export) return Response.json({ error: 'Separate export permission required' }, { status: 403 });
         return Response.json({ generated_at: suite.generated_at, timezone: suite.timezone, reports: suite.reports }, { headers: { 'Content-Disposition': 'attachment; filename="crm-cohort-report.json"', 'Cache-Control': 'no-store' } });
       }
-      return Response.json({ suite, actor_id: ctx.userId }, { headers: { 'Cache-Control': 'no-store' } });
+      // Run history is most of the payload and only Workflows, Recovery and a
+      // contact's workflow list read it.
+      const visible = part === 'no-runs' && Array.isArray(suite.records) ? { ...suite, records: suite.records.filter(r => r.kind !== 'run') } : suite;
+      return Response.json({ suite: visible, actor_id: ctx.userId }, { headers: { 'Cache-Control': 'no-store' } });
     } catch (failure) {
       const raw = failure instanceof Error ? failure.message : 'CRM request failed';
       const picked = raw.includes('ERROR:') ? raw.split('ERROR:')[1].split('\n')[0].trim() : raw;

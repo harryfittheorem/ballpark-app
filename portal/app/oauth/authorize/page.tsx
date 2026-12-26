@@ -1,3 +1,5 @@
+import {assistantContextFromCookies} from '@/lib/assistant/context';
+import {permittedGroups} from '@/lib/agent/connectors';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { GlassAlert, GlassPanel, GlassPublicFrame } from '@/components/glass/GlassPublicFrame';
@@ -29,12 +31,12 @@ export default async function AuthorizeAgentPage({ searchParams }: { searchParam
     const query = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => typeof e[1] === 'string')).toString();
     redirect(`/login?reason=unauthenticated&next=${encodeURIComponent(`/oauth/authorize?${query}`)}`);
   }
-  let role: string = readAppRole(session);
-  if (role === 'parent' && typeof user.app_metadata?.app_role === 'string') role = user.app_metadata.app_role;
+  const ctx=await assistantContextFromCookies().catch(()=>null);
+  const role=readAppRole(session);
   const req = check.request;
   const host = new URL(req.redirectUri).host;
 
-  if (!ROLE_LABEL[role]) {
+  if (!ctx||!ROLE_LABEL[role]) {
     return (
       <GlassPublicFrame showBrand>
         <GlassPanel><GlassAlert role="alert">Only staff accounts can connect an agent to Clubhouse.</GlassAlert></GlassPanel>
@@ -68,29 +70,35 @@ export default async function AuthorizeAgentPage({ searchParams }: { searchParam
           </label>
 
           <fieldset className="space-y-2 text-sm">
-            <legend className="font-medium">Access</legend>
+            <legend className="font-medium">Locations</legend>
+            {ctx.network&&<label><input type="checkbox" name="all" value="yes"/> All locations, including future locations and HQ</label>}
+            {ctx.allowedLocations.map(l=><label className="block" key={l.id}><input type="checkbox" name="location_ids" defaultChecked value={l.id}/> {l.tenantName} · {l.name}</label>)}
+          </fieldset><fieldset className="space-y-2 text-sm">
+            <legend>Access</legend>
+            <label className="flex gap-2"><input type="radio" name="access" value="read"/> Read-only</label>
             <label className="flex gap-2"><input type="radio" name="access" value="full" defaultChecked /> Everything my account can do (recommended)</label>
             <label className="flex gap-2"><input type="radio" name="access" value="limited" /> Only the areas ticked below</label>
             <div className="grid gap-1 pl-6">
-              {Object.entries(CAPABILITY_GROUPS).map(([key, text]) => (
-                <label key={key} className="flex gap-2"><input type="checkbox" name="groups" value={key} defaultChecked={key === 'read'} /> {text}</label>
+              {permittedGroups(ctx).map((key) => (
+                <label key={key} className="flex gap-2"><input type="checkbox" name="groups" value={key} defaultChecked={key === 'read'} /> {CAPABILITY_GROUPS[key]}</label>
               ))}
             </div>
           </fieldset>
 
-          <label className="block text-sm">
+          {permittedGroups(ctx).includes('payments')&&<label className="block text-sm">
             <span className="font-medium">Optional limit per payment action (USD)</span>
             <input name="max_amount" type="number" min="1" step="1" placeholder="No limit" className="mt-1 w-full rounded-lg border px-3 py-2" />
-          </label>
+          </label>}
 
           <label className="block text-sm">
             <span className="font-medium">Connection lasts</span>
             <select name="expires_days" defaultValue="90" className="mt-1 w-full rounded-lg border px-3 py-2">
-              <option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="180">180 days</option>
+              <option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="never">Never expires</option>
             </select>
+            <span className="mt-1 block text-xs">A connection that never expires works until it is revoked.</span>
           </label>
 
-          <p className="text-xs">You can revoke or emergency-stop this agent at any time from the agent itself or from Connected agents in Clubhouse.</p>
+          <p className="text-xs">You can revoke or emergency-stop this agent at any time from the agent itself or from Agent Connectors in Clubhouse Settings.</p>
           <div className="flex gap-3">
             <button type="submit" name="decision" value="approve" className="gx-btn gx-btn--primary rounded-lg px-4 py-2 font-semibold">Approve</button>
             <button type="submit" name="decision" value="deny" className="rounded-lg border px-4 py-2">Deny</button>

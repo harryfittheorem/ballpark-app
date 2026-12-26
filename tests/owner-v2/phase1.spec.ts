@@ -141,7 +141,14 @@ test.describe("who's here", () => {
     await page.getByTestId('move-to-private-515').click();
     await expect(page.getByTestId('roster-maya')).toHaveCount(0);
 
+    // Checked-in athletes no longer offer No-show or Cancel.
     await page.getByTestId('roster-chloe').click();
+    await expect(page.getByTestId('member-sheet')).toBeVisible();
+    await expect(page.getByTestId('mark-noshow')).toHaveCount(0);
+    await expect(page.getByTestId('cancel-spot')).toHaveCount(0);
+    await page.getByTestId('member-sheet').getByRole('button', { name: /close/i }).first().click();
+
+    await page.getByTestId('roster-liam').click();
     await page.getByTestId('mark-noshow').click();
     await expect(page.getByText('No-show').first()).toBeVisible();
 
@@ -150,6 +157,8 @@ test.describe("who's here", () => {
 
     await page.getByTestId('roster-noah').click();
     await page.getByTestId('cancel-spot').click();
+    await page.getByTestId('cancel-confirm').click();
+    await expect(page.getByTestId('attendance-feedback')).toContainText('cancelled');
     await expect(page.getByTestId('roster-noah')).toHaveCount(0);
   });
 });
@@ -167,6 +176,7 @@ test.describe('manage session', () => {
     await page.getByTestId('refund-toggle').click();
     await expect(page.getByTestId('cancel-preview')).toContainText('automatically returns session credits');
     await page.getByTestId('cancel-session').click();
+    await page.getByTestId('cancel-session-confirm').click();
     await expect(page.getByTestId('session-cancelled')).toContainText('credits returned');
     await page.getByTestId('edit-hours').click();
     await expect(page.getByTestId('hours-sheet')).toBeVisible();
@@ -235,13 +245,18 @@ test.describe('people', () => {
     await expect(page.getByTestId('points')).toHaveText('★ 450 pts');
     await expect(page.getByTestId('profile-credits')).toHaveText('1 credit left');
     await expect(page.getByTestId('profile-timeline')).toBeVisible();
-    await expect(page.getByTestId('visit-v1')).toBeVisible();
-    await expect(page.getByTestId('purchase-p1')).toBeVisible();
+    await expect(page.getByTestId('activity-visit-v1')).toBeVisible();
+    await expect(page.getByTestId('payment-p1')).toBeVisible();
     await page.getByTestId('profile-credit-plus').click();
     await page.getByTestId('profile-save-credit').click();
     await expect(page.getByTestId('profile-credits')).toHaveText('2 credits left');
+    // Pause opens a form; a reason is required before anything changes.
     await page.getByTestId('profile-pause').click();
-    await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('pause-membership-sheet')).toBeVisible();
+    await page.getByTestId('pause-reason-travel').click();
+    await page.getByTestId('pause-membership-submit').click();
+    await expect(page.getByTestId('pause-membership-sheet')).toBeHidden();
+    await expect(page.getByText('Paused', { exact: true }).first()).toBeVisible();
     await page.getByTestId('action-call').click();
     await expect(page.getByTestId('call-sheet')).toBeVisible();
     await expect(page.getByTestId('link-intent')).toHaveAttribute('aria-label', 'in-app-call');
@@ -258,11 +273,16 @@ test.describe('people', () => {
     await expect(page.getByTestId('profile-screen')).toBeVisible();
     await page.getByTestId('action-book').click();
     await expect(page.getByTestId('book-member-sheet')).toBeVisible();
-    await page.getByTestId('book-type-type-youth').click();
-    await page.getByTestId('book-time-open').click();
+    await page.getByTestId('book-calendar-select').click();
+    await page.getByTestId('book-calendar-option-cal-youth-strength').click();
+    await page.getByTestId('book-day-select').click();
+    await page.locator('[data-testid^="book-day-option-"]').first().click();
+    await page.getByTestId('book-time-select').click();
     await page.locator('[data-testid^="book-slot-"]').first().click();
     await expect(page.getByTestId('book-confirm')).toBeVisible();
     await page.getByTestId('book-confirm').click();
+    await expect(page.getByTestId('booking-confirmation-modal')).toBeVisible();
+    await page.getByTestId('success-confirm-done').click();
     await page.getByTestId('action-sell').click();
     await expect(page.getByTestId('take-payment-screen')).toBeVisible();
     await expect(page.getByTestId('checkout-member')).toContainText('Maya Chen');
@@ -302,10 +322,14 @@ test.describe('messages', () => {
     await expect(page.getByTestId('thread-card').getByText('Couldn’t send')).toHaveCount(0);
     await expect(page.getByText('See you Saturday')).toBeVisible();
 
-    await page.getByTestId('messages-search').fill('Sam');
+    await page.getByTestId('messages-search').fill('kendra');
+    await expect(page.getByTestId('messages-search-results')).toContainText('Kendra Patel');
+    await expect(page.getByTestId('messages-search-results')).not.toContainText('Ryan Gallagher');
+    await page.getByTestId('messages-search').fill('zzzz');
+    await expect(page.getByTestId('messages-search-empty')).toBeVisible();
+    await page.getByTestId('messages-search-clear').click();
+    await page.getByTestId('mode-unreplied').click();
     await expect(page.getByTestId('next-sam')).toBeVisible();
-    await expect(page.getByTestId('next-jordan')).toHaveCount(0);
-    await page.getByTestId('messages-search').fill('');
     await page.getByTestId('call-sam').click();
     await expect(page.getByTestId('call-sheet')).toBeVisible();
     await expect(page.getByTestId('messages-call-intent')).toHaveAttribute('aria-label', 'in-app-call');

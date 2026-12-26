@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { Suspense } from 'react';
 import { TableSkeleton } from '@/components/ui/RouteSkeletons';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -7,7 +8,7 @@ import { getOwnerRoyaltyOverview } from '@/lib/royalties/service';
 import { PaymentsContent } from './PaymentsContent';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 
-export default async function PaymentsPage() {
+async function PaymentsPage() {
   const { tenantId } = await requireOwnerContext();
   const supabase = createServiceClient();
   const [locations, processingFeeConfig, royaltyOverview] = await Promise.all([
@@ -25,3 +26,5 @@ export default async function PaymentsPage() {
     </Suspense>
   );
 }
+
+export default ownerPage(PaymentsPage);

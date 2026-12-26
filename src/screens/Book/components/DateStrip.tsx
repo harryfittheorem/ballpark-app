@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { Calendar as CalendarIcon, ChevronUp } from 'lucide-react-native';
 import {
-  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +9,7 @@ import {
 } from 'react-native';
 import type { ScrollView as ScrollViewType } from 'react-native';
 
+import { SkeletonTiles } from '@/components/ui/Skeleton';
 import {
   colors,
   fontFamilies,
@@ -136,9 +136,7 @@ export default function DateStrip({
       </View>
 
       {isLoading ? (
-        <View style={styles.loadingRow}>
-          <ActivityIndicator size="small" color={colors.gold} />
-        </View>
+        <SkeletonTiles count={6} height={64} />
       ) : (
         <ScrollView
           ref={scrollRef}

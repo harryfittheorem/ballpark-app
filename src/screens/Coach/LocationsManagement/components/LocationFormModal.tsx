@@ -6,9 +6,8 @@ import { X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
+  Keyboard,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,7 +15,9 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type {
   CreateLocationInput,
@@ -24,7 +25,9 @@ import type {
   TenantSummary,
   UpdateLocationInput,
 } from '@/api/locations';
+import { useKeyboardHeight } from '@/hooks/useKeyboardHeight';
 import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/theme';
+import { computeSheetKeyboardLayout } from '@/utils/sheetKeyboard';
 
 const COMMON_TIMEZONES = [
   { label: 'Eastern', value: 'America/New_York' },
@@ -68,6 +71,23 @@ export default function LocationFormModal({
   const [timezone, setTimezone] = useState('America/New_York');
   const [isActive, setIsActive] = useState(true);
   const [formError, setFormError] = useState('');
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const keyboardHeight = useKeyboardHeight(visible);
+  const layout = computeSheetKeyboardLayout({
+    windowHeight: height,
+    insetTop: insets.top,
+    insetBottom: insets.bottom,
+    keyboardHeight,
+    maxHeightRatio: 0.9,
+    baseBottomPadding: spacing['4xl'],
+    keyboardBottomPadding: spacing.lg,
+  });
+
+  const handleClose = () => {
+    Keyboard.dismiss();
+    onClose();
+  };
 
   useEffect(() => {
     if (!visible) return;
@@ -146,19 +166,18 @@ export default function LocationFormModal({
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={handleClose}
     >
-      <KeyboardAvoidingView
-        style={styles.backdrop}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      <View
+        style={[styles.backdrop, { paddingBottom: layout.backdropPaddingBottom }]}
       >
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { maxHeight: layout.sheetMaxHeight }]}>
           <View style={styles.header}>
             <Text style={styles.title}>
               {isEdit ? 'EDIT LOCATION' : 'ADD LOCATION'}
             </Text>
             <Pressable
-              onPress={onClose}
+              onPress={handleClose}
               disabled={saving}
               style={styles.closeBtn}
               accessibilityRole="button"
@@ -354,9 +373,9 @@ export default function LocationFormModal({
             ) : null}
           </ScrollView>
 
-          <View style={styles.footer}>
+          <View style={[styles.footer, { paddingBottom: layout.sheetPaddingBottom }]}>
             <Pressable
-              onPress={onClose}
+              onPress={handleClose}
               disabled={saving}
               style={styles.cancelBtn}
               accessibilityRole="button"
@@ -379,7 +398,7 @@ export default function LocationFormModal({
             </Pressable>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }

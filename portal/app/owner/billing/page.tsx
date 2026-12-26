@@ -1,3 +1,5 @@
+import { ownerPage } from '@/lib/owner/scope';
+import { stripeAccountsSharedOutsideScope } from '@/lib/owner/sharedAccounts';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { getBillingData, getFailedPayments, getLocationsStripeStatus } from '@/lib/supabase/ownerQueries';
 import { fetchLocationMrr } from '@/lib/stripe/mrrUtils';
@@ -6,7 +8,7 @@ import { requireOwnerContext } from '@/lib/ownerAccess';
 
 export const dynamic = 'force-dynamic';
 
-export default async function BillingPage() {
+async function BillingPage() {
   const { tenantId } = await requireOwnerContext();
   const supabase = createServiceClient();
 
@@ -32,7 +34,10 @@ export default async function BillingPage() {
     l => l.stripe_onboarding_status === 'connected' && l.stripe_account_id,
   );
 
-  const stripeConfigured = Boolean(stripeKey && connectedLocations.length > 0);
+  // A Stripe account shared with a location outside this owner's access cannot
+  // be split, so use the recorded memberships, which are filtered by location.
+  const shared = await stripeAccountsSharedOutsideScope(connectedLocations.map(l => l.stripe_account_id));
+  const stripeConfigured = Boolean(stripeKey && connectedLocations.length > 0 && !shared.size);
   let stripeMrrCents = 0;
   let stripeSubCount = 0;
   let stripeAnySucceeded = false;
@@ -81,3 +86,5 @@ export default async function BillingPage() {
     />
   );
 }
+
+export default ownerPage(BillingPage);

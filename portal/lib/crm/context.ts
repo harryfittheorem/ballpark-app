@@ -1,3 +1,4 @@
+import { agentTarget, teamScope } from '@/lib/agent/requestScope';
 import { getStaffRequestAuth } from '@/lib/staffRequestAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { assertUUID, fixtureLocation, fixtureTenant, literal, localSQL, previewReady } from './local';
@@ -25,7 +26,7 @@ export async function crmContext(request: Request): Promise<CRMContext> {
   const client = auth?.client;
   const user = auth?.user ?? null;
   const session = auth?.session ?? null;
-  const role = readAppRole(session), tenantId = readTenantId(session);
+  const role = readAppRole(session), tenantId = agentTarget(user?.id)?.tenantId ?? readTenantId(session);
   // A Supabase session id survives token refresh, but changes on a new login.
   // getRequestAuth verifies the token via getUser(); an arbitrary browser cookie is not identity.
   let sessionId: string | undefined;
@@ -77,6 +78,11 @@ export async function crmContext(request: Request): Promise<CRMContext> {
     return { preview, sessionId, userId: id, role, tenantId: fixtureTenant, locations: [{ id: fixtureLocation,
       name: scope ? `${candidates[0].name} • Isolated staff pilot` : 'Clearwater • Rehearsal' }] };
   }
+  // A team token has its own locations; the issuer's staff grants say nothing about it.
+  // These functions re-check location access for the issuer, who is at least an owner here.
+  const team = teamScope();
+  if (team) return { preview: false, sessionId, userId: user.id, role, dbRole: 'owner', tenantId, client,
+    locations: team.allowedLocations.filter(l => l.tenantId === tenantId).map(({ id, name }) => ({ id, name })) };
   // Same rule as can_manage_booking_location: an owner or super_admin may use
   // every location in their tenant. Admins still need an explicit staff grant.
   if (role === 'owner' || role === 'super_admin') {

@@ -4,6 +4,7 @@
 // to the real pause/resume route handlers with sign-in stubbed, against an
 // in-memory database.
 const { test, beforeEach } = require('node:test');
+const ownerScope = require('./helpers/owner-scope-passthrough.cjs');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -36,6 +37,7 @@ function stub(request, exports) {
   const file = Module._resolveFilename(request, module);
   require.cache[file] = { id: file, filename: file, loaded: true, exports };
 }
+for (const [id, exports] of Object.entries(ownerScope)) stub(id, exports);
 stub('@/lib/ownerAccess', { requireOwnerContext: async () => ({ tenantId: TENANT, user: session.user, session, client: null }) });
 stub('@/lib/supabase/requestAuth', { getRequestAuth: async () => auth });
 let auth = { user: session.user, session, client: null };
@@ -49,6 +51,9 @@ const { describePause } = require('../lib/assistant/tools.ts');
 const pause = require('../lib/owner/membershipPause.ts');
 const pauseRoute = require('../app/api/owner/memberships/pause/route.ts');
 const resumeRoute = require('../app/api/memberships/resume/route.ts');
+// Agent calls are scoped to the person's live, assigned locations.
+const SITE = { id: 'location-1', name: 'Test Club', tenantId: TENANT, tenantName: 'Test Tenant' };
+require('../lib/agent/accessContext.ts').liveAccess = async () => ({ effectiveRole: 'owner', tenantId: TENANT, coachId: null, email: 'owner@example.test', locations: [SITE], tenantWide: true });
 
 const addDays = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const TODAY = pause.pauseToday();
@@ -56,7 +61,7 @@ const TOMORROW = addDays(TODAY, 1);
 const NEXT_WEEK = addDays(TOMORROW, 7);
 
 function fakeDb() {
-  const tables = { agent_operations: [], agent_grants: [], agent_clients: [], membership_admin_events: [], memberships: [], kids: [{ id: KID, first_name: 'Pause MCP Test', last_name: 'Do Not Bill' }] };
+  const tables = { agent_operations: [], agent_grants: [], agent_clients: [], membership_admin_events: [], memberships: [], families: [{ id: 'family-1', tenant_id: TENANT, primary_location_id: 'location-1' }], kids: [{ id: KID, first_name: 'Pause MCP Test', last_name: 'Do Not Bill' }] };
   function query(table) {
     tables[table] ??= [];
     const filters = [];
@@ -68,7 +73,7 @@ function fakeDb() {
         op = 'insert';
         const dup = table === 'agent_operations' && tables[table].some(r => r.actor_user_id === row.actor_user_id && r.idempotency_key === row.idempotency_key);
         if (!dup) { inserted = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...row }; tables[table].push(inserted); }
-        else inserted = { error: { code: '23505' } };
+        else inserted = { duplicate: true };
         return api;
       },
       update(values) { op = 'update'; patch = values; return api; },
@@ -84,7 +89,7 @@ function fakeDb() {
       maybeSingle() { return Promise.resolve(run(true)); },
     };
     function run(one) {
-      if (op === 'insert') return inserted.error ? { data: null, error: inserted.error } : { data: inserted, error: null };
+      if (op === 'insert') return inserted.duplicate ? { data: null, error: { code: '23505' } } : { data: inserted, error: null };
       const found = tables[table].filter(r => filters.every(f => f(r)));
       if (op === 'update') found.forEach(r => Object.assign(r, patch));
       const rows = found.map(withJoins);
@@ -101,7 +106,7 @@ const membership = () => db.tables.memberships[0];
 beforeEach(() => {
   db = fakeDb();
   edgeCalls = [];
-  db.tables.memberships.push({ id: MEMBERSHIP, tenant_id: TENANT, kid_id: KID, plan_name: 'Monthly', plan_type: 'eft', status: 'active', pause_start: null, pause_end: null, paused_at: null });
+  db.tables.memberships.push({ id: MEMBERSHIP, tenant_id: TENANT, kid_id: KID, family_id: 'family-1', plan_name: 'Monthly', plan_type: 'eft', status: 'active', pause_start: null, pause_end: null, paused_at: null });
   serviceClient.createServiceClient = () => db.client;
   // Dispatch runs the real route handlers; the resume-membership Edge Function is stubbed.
   dispatchModule.dispatch = async (origin, method, p, body) => {
@@ -122,7 +127,7 @@ beforeEach(() => {
   };
 });
 
-const ctxFor = role => ({ userId: 'user-1', email: `${role}@example.test`, role, tenantId: TENANT, userClient: null, coachId: null, isStaff: false });
+const ctxFor = role => ({ userId: 'user-1', email: `${role}@example.test`, role, effectiveRole: role, tenantId: TENANT, userClient: null, coachId: null, isStaff: false, allowedLocations: [SITE], effectiveLocationIds: [SITE.id], tenantWide: true, network: false });
 function mcpContext() {
   const grant = { id: crypto.randomUUID(), clientId: 'external-client', clientName: 'External agent', userId: 'user-1', tenantId: TENANT, label: 'External agent', capabilityGroups: null, locationIds: null, limits: {}, stopped: false, expiresAt: null };
   db.tables.agent_grants.push({ id: grant.id, client_id: 'external-client', user_id: 'user-1', tenant_id: TENANT, label: grant.label, capability_groups: null, limits: {}, stopped_at: null, revoked_at: null });
@@ -263,7 +268,7 @@ async function pauseDirect(body, stripeReply = { ok: true, status: 200, json: as
 }
 function withSubscription() {
   Object.assign(membership(), { plan_type: 'eft', family_id: FAMILY, stripe_subscription_id: 'sub_123' });
-  db.tables.families = [{ id: FAMILY, primary_location_id: LOCATION }];
+  db.tables.families = [{ id: FAMILY, tenant_id: TENANT, primary_location_id: LOCATION }];
   db.tables.locations = [{ id: LOCATION, stripe_account_id: 'acct_location' }];
 }
 

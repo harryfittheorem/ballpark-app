@@ -1,5 +1,6 @@
 "use client";
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle, ArrowDownRight, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight,
@@ -240,13 +241,13 @@ export default function CRMReviews({ locationId, locationName = "Your facility",
     if (!autoRefresh || !connected || !hasLocationMapping || conflict || busy || data?.page_key !== "first") return;
     // Opt-in read-only background refresh for the visible signed-in page.
     // The same server location checks, lease, cooldown and backoff still apply.
-    const timer = window.setInterval(() => {
+    const timer = visiblePoll(() => {
       if (document.visibilityState !== "visible" || replyDraft || reviewPreview) return;
       if (Date.parse(data?.next_refresh_at || "") > Date.now()) return;
       if (Date.parse(data?.observed_at || "") > Date.now() - 300000) return;
       void post({ action: "sync" });
     }, 60000);
-    return () => window.clearInterval(timer);
+    return () => timer();
   }, [autoRefresh, connected, hasLocationMapping, conflict, busy, data?.revision, replyDraft, reviewPreview]);
 
   const startReply = (review: GoogleReview, kind: "put" | "delete") => {

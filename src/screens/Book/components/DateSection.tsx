@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
+import { SkeletonCards } from '@/components/ui/Skeleton';
 import { colors, fontFamilies, fontSizes, spacing } from '@/theme';
 
 import { useCoachAvailability } from '../hooks/useCoachAvailability';
@@ -61,9 +62,7 @@ export default function DateSection({
           <Text style={styles.placeholderText}>Calendar will appear here.</Text>
         </View>
       ) : isPending ? (
-        <View style={styles.state}>
-          <ActivityIndicator color={colors.gold} />
-        </View>
+        <SkeletonCards count={1} media={200} lines={0} />
       ) : isError ? (
         <View style={styles.state}>
           <Text style={styles.errorText}>

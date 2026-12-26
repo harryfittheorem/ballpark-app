@@ -1,9 +1,10 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { getFailedPayments } from '@/lib/supabase/ownerQueries';
 import { FailedPaymentsContent } from './FailedPaymentsContent';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 
-export default async function FailedPaymentsPage({
+async function FailedPaymentsPage({
   searchParams,
 }: {
   searchParams?: Promise<{ window?: string | string[] }>;
@@ -18,3 +19,5 @@ export default async function FailedPaymentsPage({
   const payments = await getFailedPayments(supabase, tenantId);
   return <FailedPaymentsContent payments={payments} initialWindow={initialWindow} />;
 }
+
+export default ownerPage(FailedPaymentsPage);

@@ -1,3 +1,4 @@
+import { scopedTransport } from '@/lib/agent/scopedFetch';
 import { createClient as createSupabaseClient, type Session } from '@supabase/supabase-js';
 import type { NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -16,7 +17,7 @@ export async function enrollmentAuth(req: NextRequest) {
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
       {
         auth: { persistSession: false, autoRefreshToken: false },
-        global: { headers: { Authorization: `Bearer ${token ?? ''}` } },
+        global: { ...scopedTransport().global, headers: { Authorization: `Bearer ${token ?? ''}` } },
       },
     );
     if (!token) return { supabase: client, session: null };

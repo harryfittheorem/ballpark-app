@@ -9,7 +9,7 @@ const { load, fixture } = require('./fixtures/billing-runtime.cjs');
 
 const MIGRATIONS = [
   '../supabase/migrations/20261216020000_scheduled_charges_cancelled_status.sql',
-  '../supabase/migrations/20261224220000_scheduled_charges_idempotency_and_retries.sql',
+  '../supabase/migrations/20261224220001_scheduled_charges_idempotency_and_retries.sql',
 ].map(p => path.join(__dirname, p));
 
 test('claim_due_scheduled_charges migration is idempotent, prevents double-claims, reclaims stale processing, and retries eligible failed charges', () => {

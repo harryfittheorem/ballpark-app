@@ -18,9 +18,13 @@
  *   a coach UUID from another tenant to a valid location.
  */
 
+import { ownerAction } from '@/lib/owner/scope';
+import {forgetCoachSessions} from '@/lib/agent/delegatedSession';
+import {agentTarget, teamScope} from '@/lib/agent/requestScope';
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/serviceClient";
 import { readAppRole, readTenantId } from "@/lib/auth";
 
 type RequireAdminResult = {
@@ -37,8 +41,8 @@ async function requireAdmin(): Promise<RequireAdminResult> {
   } = await supabase.auth.getSession();
   if (!session) redirect("/login?reason=unauthenticated");
   const role = readAppRole(session);
-  if (role !== "admin" && role !== "owner") redirect("/logout?reason=forbidden");
-  const tenantId = readTenantId(session);
+  if (role !== "admin" && role !== "owner" && !agentTarget(session.user.id)) redirect("/logout?reason=forbidden");
+  const tenantId = agentTarget(session.user.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) redirect("/logout?reason=no-tenant");
   return { supabase, tenantId, role, userId: session.user.id };
 }
@@ -98,7 +102,10 @@ async function authorizeLocation(
   // Admin only: additionally verify the location is in their staff_locations.
   // Owners have tenant-wide access and skip this check.
   if (role === "admin") {
-    const { data: staffLoc } = await supabase
+    const team = teamScope();
+    const { data: staffLoc } = team
+      ? { data: team.effectiveLocationIds.includes(locationId) }
+      : await supabase
       .from("staff_locations")
       .select("location_id")
       .eq("user_id", userId)
@@ -115,7 +122,12 @@ async function authorizeLocation(
   }
 }
 
-export async function assignCoachToLocation(formData: FormData) {
+// The coach_locations write rule names owners and admins only. A team token's
+// issuer is a superadmin, so after the checks above its write uses the server key.
+const writer = (supabase: Awaited<ReturnType<typeof createClient>>) =>
+  teamScope() ? (createServiceClient() as unknown as typeof supabase) : supabase;
+
+export const assignCoachToLocation = ownerAction({}, async function assignCoachToLocation(formData: FormData) {
   const { supabase, tenantId, role, userId } = await requireAdmin();
 
   const coachId = String(formData.get("coach_id") ?? "").trim();
@@ -131,7 +143,7 @@ export async function assignCoachToLocation(formData: FormData) {
   await authorizeCoach(supabase, coachId, tenantId);
   await authorizeLocation(supabase, coachId, locationId, tenantId, role, userId);
 
-  const { error } = await supabase.from("coach_locations").upsert(
+  const { error } = await writer(supabase).from("coach_locations").upsert(
     { coach_id: coachId, location_id: locationId, is_primary: false },
     { onConflict: "coach_id,location_id", ignoreDuplicates: true },
   );
@@ -142,11 +154,12 @@ export async function assignCoachToLocation(formData: FormData) {
     );
   }
 
+  await forgetCoachSessions(coachId);
   revalidatePath(`/admin/coaches/${coachId}/locations`);
   redirect(`/admin/coaches/${coachId}/locations?saved=1`);
-}
+});
 
-export async function removeCoachFromLocation(formData: FormData) {
+export const removeCoachFromLocation = ownerAction({}, async function removeCoachFromLocation(formData: FormData) {
   const { supabase, tenantId, role, userId } = await requireAdmin();
 
   const coachId = String(formData.get("coach_id") ?? "").trim();
@@ -162,7 +175,7 @@ export async function removeCoachFromLocation(formData: FormData) {
   await authorizeCoach(supabase, coachId, tenantId);
   await authorizeLocation(supabase, coachId, locationId, tenantId, role, userId);
 
-  const { error } = await supabase
+  const { error } = await writer(supabase)
     .from("coach_locations")
     .delete()
     .eq("coach_id", coachId)
@@ -174,6 +187,7 @@ export async function removeCoachFromLocation(formData: FormData) {
     );
   }
 
+  await forgetCoachSessions(coachId);
   revalidatePath(`/admin/coaches/${coachId}/locations`);
   redirect(`/admin/coaches/${coachId}/locations?removed=1`);
-}
+});

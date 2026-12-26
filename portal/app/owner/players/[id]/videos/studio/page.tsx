@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { notFound } from 'next/navigation';
 import { requireOwnerContext } from '@/lib/ownerAccess';
 import { getScopedPlayer } from '@/lib/supabase/playerProfile';
@@ -5,7 +6,7 @@ import { SwingStudio } from '@/components/player-videos/SwingStudio';
 
 export const metadata = { title: 'Swing studio — Clubhouse by Infinite Hitting' };
 
-export default async function PlayerVideoStudioPage({
+async function PlayerVideoStudioPage({
   params,
   searchParams,
 }: {
@@ -25,3 +26,5 @@ export default async function PlayerVideoStudioPage({
     />
   );
 }
+
+export default ownerPage(PlayerVideoStudioPage, { ids: { id: 'kid' } });

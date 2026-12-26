@@ -57,7 +57,7 @@ const dateTime = (value?: string | null, timezone?: string) => {
 };
 const shortTime = (value?: string) => value ? dateTime(value).replace(/,/, " ·") : "";
 
-export default function CRMWorkspace({ preview = false, portal = false, interfaceVersion = "approved", initialLocation, initialActor = '' }: { preview?: boolean; portal?: boolean; interfaceVersion?: "approved" | "legacy"; initialLocation?:string; initialActor?:string }) {
+export default function CRMWorkspace({ preview = false, portal = false, interfaceVersion = "approved", initialLocation, initialActor = '', botsEnabled = false }: { botsEnabled?: boolean; preview?: boolean; portal?: boolean; interfaceVersion?: "approved" | "legacy"; initialLocation?:string; initialActor?:string }) {
   // Presentation must never select a database, identity, transport or capability.
   const modern = interfaceVersion === "approved";
   const embedded = portal && modern;
@@ -138,6 +138,14 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
   const [rehearsalText, setRehearsalText] = useState("");
   const [queueFilter,setQueueFilter]=useState<"all"|"reply"|"callback"|"today">("all");
   const [canManage,setCanManage]=useState(false);
+  // Keep drafts mounted after first use, without starting hidden work on Overview.
+  const panelScope = `${actorId}:${locationId}:${preview}`;
+  const [contactsScope, setContactsScope] = useState("");
+  const [inboxScope, setInboxScope] = useState("");
+  useEffect(() => {
+    if (view === 'contacts') setContactsScope(panelScope);
+    if (view === 'inbox') setInboxScope(panelScope);
+  }, [panelScope, view]);
   const draftCache=useRef(new Map<string,{sms:string;note:string}>());
   const pendingCommands=useRef(new Map<string,CRMCommand>());
   const requestBusy=useRef(false);
@@ -153,7 +161,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
     if (chosen) query.set("location_id", chosen);
     const url = `/api/crm${query.size ? `?${query.toString()}` : ""}`;
     const cached = !silent ? peekCrmCache<CRMResponse>(url) : null;
-    if (cached?.state && (!chosen || cached.state.location?.id === chosen)) {
+    if (initialActor && cached?.actor_id === initialActor && cached.state && (!chosen || cached.state.location?.id === chosen)) {
       setState(normalizeCRMState(cached.state));
       setActorId(cached.actor_id || initialActor);
       setLocations(cached.locations ?? []);
@@ -163,7 +171,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
     }
     setLoadError("");
     try {
-      const response = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
+      const response = await fetch(url, { signal: AbortSignal.timeout(8000), credentials: "include", headers: { Accept: "application/json" } });
       const parsed = await readJsonResponse<CRMResponse>(response, "Could not load CRM");
       if (sequence !== loadSequence.current || chosen !== activeLocation.current) return;
       if (!parsed.ok || parsed.data.error || !parsed.data.state) {
@@ -192,8 +200,9 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       setWorkflowEnabled(Boolean(normalizedState.workflow?.enabled));
     } catch (error) {
       if (sequence !== loadSequence.current || chosen !== activeLocation.current) return;
-      setState(null);
-      setLoadError(error instanceof Error ? error.message : "The CRM connection could not be reached.");
+      const timeout = error instanceof Error && error.name === "TimeoutError";
+      if (!timeout) setState(null);
+      setLoadError(timeout ? "CRM took too long to respond. Nothing changed. Retry the connection." : error instanceof Error ? error.message : "The CRM connection could not be reached. Nothing changed. Retry the connection.");
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
     }
@@ -225,13 +234,23 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
     if(draftKey){draftCache.current.set(draftKey,updated);try{sessionStorage.setItem(draftKey,JSON.stringify(updated));}catch{setActionError("Draft kept in this page only. Save it before leaving.");}}
   };
   useEffect(()=>{
-    if(!actorId||!locationId)return;
+    if(!actorId||!locationId||["overview","reviews","forms","ai-bots","calendars"].includes(view))return;
     const q=new URLSearchParams({location_id:locationId,...(preview?{preview:"1"}:{})});
     let active=true;setCanManage(false);
-    // Runs alongside /api/crm; the suite panel reuses this same response on its first load.
-    void shareSuite(`/api/crm/suite?${q}`).then(r=>{const p=r.ok?r.payload as {suite?:{capabilities?:{manage?:boolean}}}|null:null;if(active)setCanManage(p?.suite?.capabilities?.manage===true);}).catch(()=>{if(active)setCanManage(false);});
+    void shareSuite(`/api/crm/suite?${q}&part=manage`).then(r=>{const p=r.ok?r.payload as {suite?:{capabilities?:{manage?:boolean}}}|null:null;if(active)setCanManage(p?.suite?.capabilities?.manage===true);}).catch(()=>{if(active)setCanManage(false);});
     return()=>{active=false;};
-  },[actorId,locationId,preview]);
+  },[actorId,locationId,preview,view]);
+  // Before the first state arrives, start the suite request the view's panel
+  // will read alongside /api/crm. Mounted panels load their own.
+  const awaitingState=state===null;
+  useEffect(()=>{
+    if(!awaitingState||!actorId||!locationId)return;
+    const history=view==="recovery"||(modern&&view==="workflows");
+    const summary=["contacts","audiences","reports","rollout"].includes(view)||(modern&&view==="inbox");
+    if(!history&&!summary)return;
+    const q=new URLSearchParams({location_id:locationId,...(preview?{preview:"1"}:{}),...(summary?{part:"no-runs"}:{})});
+    void shareSuite(`/api/crm/suite?${q}`).catch(()=>{});
+  },[actorId,locationId,preview,view,modern,awaitingState]);
   useEffect(() => { setSelectedSlot(savedSelection); }, [selectedId, savedSelection]);
   const savedParent = thread?.parent ?? "", savedAthlete = thread?.athlete ?? "", savedAge = thread?.age;
   useEffect(() => {
@@ -472,7 +491,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
       {view === "reviews" && locationId && <CRMReviews key={`reviews:${locationId}:${preview}`} locationId={locationId} locationName={state?.location.name || locations.find(l => l.id === locationId)?.name || "Your facility"} preview={preview} />}
       {view === "ai-bots" && locationId && <CRMAiBots key={`ai-bots:${locationId}:${preview}`} locationId={locationId} preview={preview} />}
       {view === "forms" && locationId && <CRMLeadCaptureStudio key={`forms:${locationId}:${preview}`} locationId={locationId} locationName={state?.location.name || locations.find(l => l.id === locationId)?.name || "Your facility"} preview={preview} onOpenContact={openExactContact} />}
-      {modern && state && <div hidden={view !== "contacts"} aria-hidden={view !== "contacts"}>
+      {modern && state && (view === "contacts" || contactsScope === panelScope) && <div hidden={view !== "contacts"} aria-hidden={view !== "contacts"}>
         <CRMSuitePanel key={`${actorId}:${locationId}:persistent-contacts`} portal={embedded} view="contacts" experience="contacts"
           contactsActive={view === "contacts"} locationId={locationId} preview={preview} state={state}
           actorId={actorId} grantedLocations={locations} onOpenThread={openThread} onRefresh={() => void reload()}
@@ -518,7 +537,7 @@ export default function CRMWorkspace({ preview = false, portal = false, interfac
         </div>
       </>}
 
-      {modern && state && <div hidden={view !== "inbox"} aria-hidden={view !== "inbox"}><CRMInboxExperience key={`${actorId}:${preview}:${locationId}`} state={state} actorId={actorId}
+      {modern && state && (view === "inbox" || inboxScope === panelScope) && <div hidden={view !== "inbox"} aria-hidden={view !== "inbox"}><CRMInboxExperience botsEnabled={botsEnabled} key={`${actorId}:${preview}:${locationId}`} state={state} actorId={actorId}
         grantedLocations={locations}
         selectedId={selectedId} navigationTarget={threadNavigation} active={view === "inbox"} canManage={canManage} preview={preview} busy={busy} smsDraft={smsDraft} noteDraft={noteDraft}
         onDraft={editDraft} onSelect={openThread} onCommand={sendCommand} onRefresh={() => reload(undefined, true)}

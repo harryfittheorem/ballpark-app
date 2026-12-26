@@ -1,4 +1,5 @@
 const { test } = require('node:test');
+const ownerScope = require('../portal/tests/helpers/owner-scope-passthrough.cjs');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -21,6 +22,7 @@ function loadTsModule(relPath, mocks = {}) {
   const mod = { exports: {} };
   const customRequire = (spec) => {
     if (spec in mocks) return mocks[spec];
+    if (ownerScope[spec]) return ownerScope[spec];
     return require(spec);
   };
   const fn = new Function('require', 'module', 'exports', transpiled);
@@ -289,7 +291,7 @@ test('PostgreSQL RPCs enforce every membership lifecycle state across booking, w
       '20261219070010_booking_waitlist_two_spot_cap.sql',
       '20261226000000_member_booking_entitlement_gate.sql',
       '20261228000000_booking_credit_debits.sql',
-      '20261231000000_waitlist_membership_entitlement_gate.sql',
+      '20261231000001_waitlist_membership_entitlement_gate.sql',
     ]) {
       sql(fs.readFileSync(path.join(root, 'supabase/migrations', mig), 'utf8'));
     }

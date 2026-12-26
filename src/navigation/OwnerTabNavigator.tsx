@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { unrepliedThreads } from '@/owner/logic';
 import { readOwnerShot } from '@/owner/qa';
 import { OwnerWorkspace, useOwner } from '@/owner/workspace';
+import { PurchaseConfirmationHost } from '@/screens/Owner/PurchaseConfirmationHost';
 import { AskBar } from '@/screens/Owner/AskBar';
 import AttendanceScreen from '@/screens/Owner/AttendanceScreen';
 import ManageSessionScreen from '@/screens/Owner/ManageSessionScreen';
@@ -177,6 +178,7 @@ export default function OwnerTabNavigator({ preview = false }: { preview?: boole
     <OwnerThemeProvider>
       <OwnerWorkspace preview={preview}>
         <OwnerTabs />
+        <PurchaseConfirmationHost />
       </OwnerWorkspace>
     </OwnerThemeProvider>
   );

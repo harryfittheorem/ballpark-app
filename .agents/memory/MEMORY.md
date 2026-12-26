@@ -5,7 +5,7 @@
 - [HitTrax v1.3 API flow](hittrax-v13-flow.md) — v1.3 is instant/synchronous; no email confirm; remove requires session token (AuthenticateCloudUserViaThirdParty first); all outbound are GET except CreateCloudUserAccount (POST).
 - [HitTrax poll debugging](hittrax-poll-debugging.md) — cron auth, --use-api deploy, FullPlays field names (TS/Elv/SnId/Res/PV), partial index ON CONFLICT bug, historic backfill SQL.
 - [Per-business branded sender email](per-business-sender-email.md) — shared buildEmailSender/sendResendEmail helper (duplicated portal+edge fns) replaces raw Resend fetch + flat RESEND_FROM_EMAIL everywhere.
-- [Supabase target verification](supabase-cli-link.md) — treat the target as shared with production; post-merge auto-pushes migrations, so keep unapproved schemas isolated.
+- [Supabase target verification](supabase-cli-link.md) — treat the target as shared with production; release holds can make post-merge skip all DB pushes; verify installation, never assume it.
 - [Published environment status](published-environment-status.md) — owner says there are no users yet; the published environment is pre-production.
 - [JWT claims vs app_metadata](jwt-claims-app-metadata.md) — Custom Access Token Hook injects claims into JWT payload only, never into raw_app_meta_data; edge functions must decode the JWT to read tenant_id/app_role.
 - [Supabase auth callback locking](supabase-auth-callback-lock.md) — defer session-dependent work outside auth subscribers or permission refreshes can deadlock.
@@ -28,6 +28,7 @@
 - [CRM adoption and filters](crm-adoption-ux.md) — familiar GHL patterns reduce retraining; preserve original Contacts filters and add optional advanced Smart Lists.
 - [Lead appointment calendars](lead-calendar-requirements.md) — support configurable self-booking; lead booking and attendance must not require coach assignment.
 - [Sandbox test isolation](sandbox-test-ports.md) — disable test WebSockets and isolate Vite dependency caches; middleware tests can otherwise disrupt the running preview.
+- [Browser download evidence](download-evidence.md) — remote browser download events can be unavailable; verify the saved file with an offline synthetic component test.
 - [Isolated PostgreSQL lifecycle](isolated-postgres-lifecycle.md) — persistent rehearsals need a managed workflow; detached shell readiness may not survive the next tool call.
 - [Workflow process lifecycle](workflow-process-lifecycle.md) — after removing a temporary rehearsal workflow, verify its server released the preview port before restoring the app.
 - [Enrollment recovery](enrollment-recovery.md) — reserve identity before Auth creation; card setup is not first-invoice payment, and recovery must reuse the original subscription.
@@ -43,7 +44,7 @@
 - [Training uploads](training-uploads.md) — storage caps objects at 50 MB; training videos go to Mux, documents to the private bucket.
 - [Web redesign direction](web-redesign-direction.md) — client chose Gold Glass + Ask or jump; web UI/navigation only, no functional changes.
 - [Portal speed rules](portal-speed-rules.md) — one verified auth per request, speculative reads must match, loading screens everywhere, measure on prod build.
-- [Assistant MCP policy](assistant-mcp-policy.md) — since Dec 16 Ask or jump and external agents share one MCP engine; no portal confirm cards or payment exclusion.
+- [Assistant MCP policy](assistant-mcp-policy.md) — since Dec 16 Ask or jump and external agents share one MCP engine; one-tap confirmation only for critical actions (Dec 22); rest immediate.
 - [Agent delegation (MCP)](agent-delegation.md) — owner authority via existing handlers; domain outcomes, durable dedupe keys, single-flight delegated sessions.
 - [Meta reporting priorities](meta-reporting-priorities.md) — minimize Facebook calls; page visits reuse saved reports and disclose the last successful sync.
 - [Supervised CRM calling](crm-supervised-calling.md) — review designs first; optional voice agent reuses MCP, with real audio and provider activation separately approved.
@@ -54,3 +55,21 @@
 - [CRM If/Else condition architecture](crm-if-else-conditions.md) — Condition steps use GHL Branches + Segments + None model; Tags (`Includes`/`Does not include`) first, future CRM metrics slot into the same system.
 - [CRM trigger column drift](crm-trigger-column-drift.md) — plpgsql resolves columns only at runtime; the crm-plpgsql check (rolled-back plpgsql_check) guards it.
 - [Scheduled membership pauses](membership-pause-scheduling.md) — future pause = active + pause_start; daily job starts it; resume cancels it; Chicago day; Edge fn needs manual deploy.
+- [Phone access to staff routes](mobile-staff-route-auth.md) — bearer is a separate branch; swapping the web auth helper breaks agent delegation and route tests
+- [Platform vs connected billing](platform-vs-connected-billing.md) — activated subs live on the platform account; platform invoice webhooks were rejected with billing safety on.
+- [Owner location scope](owner-location-scope.md) — wrap every owner page/route/action; scoping joins use FK column names or PostgREST steals the page filters.
+- [Bookings write rules](bookings-write-rules.md) — signed-in users cannot UPDATE bookings directly; preview-mode tests hide live failures.
+- [Live acceptance runs](live-acceptance-runs.md) — test accounts, email sink, Frisco-only cards; booking tests leave rows; signed-in refunds stay locked.
+- [Team token role limits](team-token-role-limits.md) — shared tokens run in the issuing superadmin’s session; new handlers must check the token role, not trust RLS.
+- [Replacing saved cards](replacing-saved-cards.md) — subscription-level cards override customer default; platform vs connected; dev double-open idempotency 409.
+- [Live DB can differ from migrations](live-db-lags-migrations.md) — read the installed function before mirroring booking rules; files and history table are not proof.
+- [Test bookings trigger automations](test-bookings-trigger-live-automations.md) — Plano appointments start live SMS/email workflows; use temp calendars and fictional contacts.
+- [Server actions during URL rewrite](server-action-url-change.md) — first-load address changes leave the action pending forever; wait for the final URL.
+- [Calendar tests reach live](calendar-tests-live-lookup.md) — public booking flag is on in the workspace; force preview=1 or route tests hit shared Supabase.
+- [CRM Suite reads must not send](crm-suite-read-side-effects.md) — dispatch belongs to the scheduled worker; older published builds still send on GET.
+- [Portal cold start](portal-cold-start.md) — boot, not the first request, dominates; plain JS Next config, no route preload, measure with evicted disk cache.
+- [Request logs for diagnosis](supabase-request-logs.md) — shared-project logs show which real phone/web calls failed; no test records needed.
+- [Staff attendance and Manage Session](staff-attendance-rules.md) — expected behavior of check-in/no-show/cancel/assign; parent self check-in hidden on purpose.
+- [Server-streamed promises](server-streamed-promises.md) — wrap promise props in Promise.resolve before .then().catch(), or the page crashes.
+- [POS checkout completion](pos-checkout-completion.md) — one server completion path for every tender; stable sale key on retry; card links need the reconcile job, not just the webhook.
+- [Staff role source of truth](staff-role-source.md) — roles only from app_metadata; copy the installed hook, never an old migration.

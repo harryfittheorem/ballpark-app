@@ -1,8 +1,9 @@
+import { blankCheckout } from './money';
 import { creditDetail } from './format';
 import { isUndoAvailable } from './logic';
 import { reduceMoney, type MoneyAction } from './moneyReducer';
 import { preserveSignupOnReplace } from './signupPreserve';
-import type { MemberProfile, OwnerSession, OwnerState, RosterPerson, TodaySnapshot } from './types';
+import type { MemberProfile, MessageThread, OwnerSession, OwnerState, RosterPerson, TodaySnapshot } from './types';
 
 export type OwnerAction =
   | { type: 'hydrate-today'; today: TodaySnapshot }
@@ -15,6 +16,7 @@ export type OwnerAction =
   | { type: 'promote'; waitlistId: string }
   | { type: 'save-credits'; memberId: string; credits: number | null }
   | { type: 'mark-no-show'; bookingId: string }
+  | { type: 'undo-no-show'; bookingId: string }
   | { type: 'mark-open-no-shows' }
   | { type: 'cancel-spot'; bookingId: string; refund: boolean }
   | { type: 'move-booking'; bookingId: string; toSessionId: string }
@@ -24,9 +26,10 @@ export type OwnerAction =
   | { type: 'pause-member'; memberId: string }
   | { type: 'book-member'; sessionId: string; memberId: string; bookingId: string }
   | { type: 'send-message'; threadId: string; messageId: string; text: string; atLabel: string }
-  | { type: 'fail-message'; threadId: string; messageId: string }
+  | { type: 'fail-message'; threadId: string; messageId: string; error?: string }
   | { type: 'retry-message'; threadId: string; messageId: string }
-  | { type: 'settle-message'; threadId: string; messageId: string }
+  | { type: 'settle-message'; threadId: string; messageId: string; revision?: number; serverThread?: MessageThread | null }
+  | { type: 'upsert-thread'; thread: MessageThread }
   | { type: 'announce'; id: string; title: string; body: string; atLabel: string }
   | { type: 'add-person'; person: MemberProfile }
   | MoneyAction;
@@ -74,15 +77,29 @@ function findPerson(state: OwnerState, bookingId: string): { today: TodaySnapsho
 
 export function ownerReducer(state: OwnerState, action: OwnerAction): OwnerState {
   switch (action.type) {
-    case 'replace':
+    case 'replace': {
+      // A roster reloaded right after enrollment may not list the new member yet,
+      // and they must stay selectable for their first booking.
+      const { signup } = state.money;
+      const enrolled = signup.status === 'created' && (signup.bookOpen || signup.confirmation)
+        ? state.members.find((row) => row.id === signup.memberId)
+        : undefined;
+      const missing = enrolled && !action.state.members.some((row) => row.id === enrolled.id);
+      // A reload of the same location must not wipe the sale being rung up.
+      const sale = state.money.checkout;
+      const keepSale = state.locationId === action.state.locationId
+        && Boolean(sale.cart?.length || sale.memberId || sale.promoCode);
       return {
         ...action.state,
+        members: missing ? [enrolled, ...action.state.members] : action.state.members,
         money: {
           ...action.state.money,
           signup: preserveSignupOnReplace(state.money.signup, action.state.money.signup),
           drafts: state.money.drafts.length ? state.money.drafts : action.state.money.drafts,
+          ...(keepSale ? { checkout: sale, promos: state.money.promos } : {}),
         },
       };
+    }
     case 'hydrate-today': {
       const next = clone(state);
       next.todayByLocation[action.today.locationId] = action.today;
@@ -90,7 +107,14 @@ export function ownerReducer(state: OwnerState, action: OwnerAction): OwnerState
     }
     case 'set-location': {
       if (!state.todayByLocation[action.locationId]) return state;
-      return { ...state, locationId: action.locationId, coachFilterId: null };
+      if (state.locationId === action.locationId) return { ...state, coachFilterId: null };
+      // The cart belongs to the location it was rung up at.
+      return {
+        ...state,
+        locationId: action.locationId,
+        coachFilterId: null,
+        money: { ...state.money, checkout: { ...blankCheckout('', ''), category: state.money.checkout.category } },
+      };
     }
     case 'set-coach-filter':
       return { ...state, coachFilterId: action.coachId };
@@ -115,6 +139,13 @@ export function ownerReducer(state: OwnerState, action: OwnerAction): OwnerState
       if (!action.force && !isUndoAvailable(found.person.checkedInAt, action.nowMs, found.person.status)) return state;
       found.person.status = 'expected';
       found.person.checkedInAt = null;
+      return next;
+    }
+    case 'undo-no-show': {
+      const next = clone(state);
+      const found = findPerson(next, action.bookingId);
+      if (!found || found.person.status !== 'no-show') return state;
+      found.person.status = 'expected';
       return next;
     }
     case 'promote': {
@@ -267,19 +298,59 @@ export function ownerReducer(state: OwnerState, action: OwnerAction): OwnerState
         ...thread.messages,
         { id: action.messageId, from: 'us', text: action.text, atLabel: action.atLabel, pending: true },
       ];
+      thread.atLabel = action.atLabel;
+      thread.lastAtMs = Date.now();
       thread.unreplied = false;
       thread.isNewLead = false;
       return next;
     }
-    case 'fail-message':
-    case 'retry-message':
-    case 'settle-message': {
+    case 'fail-message': {
       const next = clone(state);
       const thread = next.threads.find((item) => item.id === action.threadId);
       const message = thread?.messages.find((item) => item.id === action.messageId);
       if (!message) return state;
-      message.pending = action.type === 'retry-message';
-      message.failed = action.type === 'fail-message';
+      message.pending = false;
+      message.failed = true;
+      message.error = action.error?.trim() || undefined;
+      return next;
+    }
+    case 'retry-message': {
+      const next = clone(state);
+      const thread = next.threads.find((item) => item.id === action.threadId);
+      const message = thread?.messages.find((item) => item.id === action.messageId);
+      if (!message) return state;
+      message.pending = true;
+      message.failed = false;
+      message.error = undefined;
+      return next;
+    }
+    case 'settle-message': {
+      const next = clone(state);
+      const thread = next.threads.find((item) => item.id === action.threadId);
+      const message = thread?.messages.find((item) => item.id === action.messageId);
+      if (!thread || !message) return state;
+      message.pending = false;
+      message.failed = false;
+      message.error = undefined;
+      if (typeof action.revision === 'number' && Number.isFinite(action.revision)) {
+        thread.revision = action.revision;
+      }
+      if (action.serverThread) {
+        thread.revision = action.serverThread.revision;
+        if (action.serverThread.stage) thread.stage = action.serverThread.stage;
+        if (action.serverThread.atLabel) thread.atLabel = action.serverThread.atLabel;
+        if (action.serverThread.lastAtMs) thread.lastAtMs = action.serverThread.lastAtMs;
+      }
+      return next;
+    }
+    case 'upsert-thread': {
+      const next = clone(state);
+      const idx = next.threads.findIndex((item) => item.id === action.thread.id);
+      if (idx >= 0) {
+        next.threads[idx] = { ...next.threads[idx], ...action.thread };
+      } else {
+        next.threads = [action.thread, ...next.threads];
+      }
       return next;
     }
     case 'announce': {

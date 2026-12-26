@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireOwnerContext } from '@/lib/ownerAccess';
@@ -5,9 +6,17 @@ import { requireOwnerContext } from '@/lib/ownerAccess';
 const LEVELS = ['Rec', 'Travel', 'Both'] as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   try {
-    const { tenantId } = await requireOwnerContext();
+    let tenantId: string;
+    if (req.headers.get('authorization') != null) {
+      const { requireOwnerAdmin } = await import('@/lib/mobileStaffAuth');
+      const auth = await requireOwnerAdmin(req);
+      if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+      tenantId = auth.tenantId;
+    } else {
+      ({ tenantId } = await requireOwnerContext());
+    }
     let body: unknown;
     try {
       body = await req.json();
@@ -45,3 +54,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Unknown error' }, { status: 500 });
   }
 }
+
+export const POST = ownerRoute(onPOST);

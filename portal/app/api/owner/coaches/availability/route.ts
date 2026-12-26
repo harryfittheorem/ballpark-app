@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 
 import { persistCoachAvailability } from '@/lib/coaches/persistAvailability';
@@ -17,7 +18,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * weekly hours at one location. Uses the service role because the phone
  * cannot rely on a cookie session.
  */
-export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, db?: SupabaseClient) {
+async function onPOST(req: Request, _ctx?: unknown, lookup?: UserLookup, db?: SupabaseClient) {
   const auth = await requireOwnerAdmin(req, lookup);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
@@ -41,3 +42,5 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup, db
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 409 });
   return NextResponse.json({ ok: true });
 }
+
+export const POST = ownerRoute(onPOST);

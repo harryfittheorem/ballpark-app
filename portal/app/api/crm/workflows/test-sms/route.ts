@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { randomUUID } from "node:crypto";
 import { crmContext } from "@/lib/crm/context";
 import { applicationOrigin, connectionCredential } from "@/lib/crm/connections";
@@ -308,7 +309,7 @@ async function recordTestSmsExecutionLog(args: {
   }
 }
 
-export async function POST(request: Request) {
+async function onPOST(request: Request) {
   try {
     if (
       request.headers.get("origin") !== applicationOrigin(request) ||
@@ -640,3 +641,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = ownerRoute(onPOST, { crm: true });

@@ -1,3 +1,5 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/stripe/connect/sync-status
  *
@@ -40,16 +42,16 @@ function deriveOnboardingStatus(account: {
   return 'pending';
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
 
   if (!session) return err(401, 'Unauthorized');
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'admin') return err(403, 'Forbidden');
+  if (role !== 'owner' && role !== 'admin' && !agentTarget(session?.user?.id)) return err(403, 'Forbidden');
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) return err(401, 'No tenant in session');
 
   const body = await req.json().catch(() => ({})) as { location_id?: string };
@@ -207,3 +209,5 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ ok: true, status: newStatus, controller_mode: controllerMode });
 }
+
+export const POST = ownerRoute(onPOST);

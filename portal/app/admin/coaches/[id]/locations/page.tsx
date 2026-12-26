@@ -1,3 +1,4 @@
+import { ownerPage } from '@/lib/owner/scope';
 /**
  * Admin page: manage which locations a coach is assigned to.
  *
@@ -27,7 +28,7 @@ type Props = {
   searchParams: Promise<{ error?: string; saved?: string; removed?: string }>;
 };
 
-export default async function CoachLocationsPage({ params, searchParams }: Props) {
+async function CoachLocationsPage({ params, searchParams }: Props) {
   const { id: coachId } = await params;
   const sp = await searchParams;
 
@@ -168,3 +169,5 @@ export default async function CoachLocationsPage({ params, searchParams }: Props
     </StaffPage>
   );
 }
+
+export default ownerPage(CoachLocationsPage, { ids: { id: 'coach' } });

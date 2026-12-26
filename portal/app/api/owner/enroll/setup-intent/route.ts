@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * POST /api/owner/enroll/setup-intent
  *
@@ -53,7 +54,7 @@ function err(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const { session } = await enrollmentAuth(req);
 
   if (!session) return err(401, 'Unauthorized');
@@ -347,3 +348,5 @@ export async function POST(req: NextRequest) {
     first_charge_date: validatedFirstChargeDate,
   });
 }
+
+export const POST = ownerRoute(onPOST);

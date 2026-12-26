@@ -1,12 +1,12 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useMemo, useEffect, useState, type ReactNode } from 'react';
+import { Search, X } from 'lucide-react-native';
+import { useMemo, useRef, useEffect, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { OwnerMoneyStackParamList } from '@/navigation/types';
 import { AGE_GROUP_OPTIONS, deriveAgeGroupFromBirthday, SPORT_OPTIONS, validateAthleteBirthday } from '@/owner/athleteProfile';
 import {
-  clearSelectedContact,
   contactsSearchPath,
   prefillSignupFromContact,
   readEnrollContacts,
@@ -17,6 +17,7 @@ import {
 import { moneyExact, quoteCheckout, validateSignup } from '@/owner/money';
 import { portalSend } from '@/owner/moneyLive';
 import { readOwnerShot } from '@/owner/qa';
+import { rasterizeSignaturePaths } from '@/owner/signaturePng';
 import {
   SIGNUP_CASH_LABEL,
   SIGNUP_LATER_LABEL,
@@ -31,7 +32,9 @@ import { useOwnerPalette } from '@/theme/ownerTheme';
 import { fontFamilies } from '@/theme';
 
 import { BackHeader, Card, OwnerPage, Sheet, useOwnerFrame, useScrollClearance } from './chrome';
+import { BookSessionSheet } from './BookSessionSheet';
 import { PrimaryButton, QuietButton } from './moneyUi';
+import { PaymentConfirmationSheet } from './PaymentConfirmationSheet';
 import { CardFields } from './CardFields';
 import { SignaturePad, SignaturePreview } from './SignaturePad';
 import { SignupPaymentSheet } from './SignupPaymentSheet';
@@ -52,10 +55,16 @@ export default function NewMemberScreen() {
   const [padOpen, setPadOpen] = useState(shot === 'waiver');
   const [drawing, setDrawing] = useState(false);
   const [cardOpen, setCardOpen] = useState(false);
+  const [submittingCard, setSubmittingCard] = useState(false);
+  const [sendingLink, setSendingLink] = useState<'card-link' | 'text-link' | null>(null);
+  /** Set when booking was opened from a confirmed enrollment, which is finished. */
+  const resetAfterBooking = useRef(false);
+  const [lastMethod, setLastMethod] = useState<PayMethod | 'later'>('card');
   const [pan, setPan] = useState('');
   const [exp, setExp] = useState('');
   const [cvc, setCvc] = useState('');
   const [splitOpen, setSplitOpen] = useState(false);
+  const [contactSearchOpen, setContactSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<EnrollContactOption[]>([]);
   const [searching, setSearching] = useState(false);
@@ -64,6 +73,49 @@ export default function NewMemberScreen() {
   const paths = form.signaturePaths ?? [];
   const amount = plan?.priceCents ?? quote.totalCents;
   const existingMode = form.customerMode === 'existing';
+  // Once enrolled, the same details must not be charged or enrolled again.
+  const enrolled = form.status === 'created';
+
+  const clearCardFields = () => {
+    setPan('');
+    setExp('');
+    setCvc('');
+  };
+
+  const resetForNewUser = (mode: 'new' | 'existing') => {
+    clearCardFields();
+    setPicked(null);
+    setQuery('');
+    setResults([]);
+    setSearching(false);
+    setSearchError(null);
+    setCardOpen(false);
+    setPadOpen(false);
+    setSplitOpen(false);
+    owner.clearNotice();
+    owner.resetSignup({ customerMode: mode });
+  };
+
+  const finishEnrollment = () => {
+    setContactSearchOpen(false);
+    resetForNewUser('new');
+    owner.patchCheckout({ status: 'editing', receipt: null });
+  };
+
+  const closeBooking = () => {
+    owner.closeBookPrompt();
+    if (!resetAfterBooking.current) return;
+    resetAfterBooking.current = false;
+    finishEnrollment();
+  };
+
+  useEffect(() => {
+    if (form.status === 'created') {
+      setPan('');
+      setExp('');
+      setCvc('');
+    }
+  }, [form.status]);
 
   useEffect(() => {
     if (owner.preview && owner.hydration !== 'fresh') return;
@@ -111,25 +163,60 @@ export default function NewMemberScreen() {
     };
   }, [existingMode, form.crmContactId, owner.preview, owner.state.locationId, owner.state.members, owner.state.threads, query]);
 
-  const submit = (method: PayMethod | 'later', card?: { pan: string; exp: string; cvc: string }) => {
+  const submit = async (method: PayMethod | 'later', card?: { pan: string; exp: string; cvc: string }): Promise<boolean> => {
+    setLastMethod(method);
     if (method === 'card' && !desk.checkout.splitOn && !card) {
       const valid = validateSignup(form);
       if (!valid.ok) {
         owner.patchSignup({ status: 'failed', error: valid.error });
-        return;
+        return false;
       }
+      if (form.waiver === 'text') {
+        owner.patchSignup({
+          status: 'failed',
+          error: 'Have them sign on this phone to take a card here, or tap Text payment + waiver link.',
+        });
+        return false;
+      }
+      owner.patchSignup({ error: null });
       setCardOpen(true);
-      return;
+      return true;
     }
     if (method === 'later') {
-      owner.submitSignup({ method: 'later' });
+      return owner.submitSignup({ method: 'later' });
+    }
+    return owner.submitSignup({ method, ...card });
+  };
+
+  const sendLink = async (kind: 'card-link' | 'text-link'): Promise<boolean> => {
+    if (submittingCard || sendingLink) return false;
+    setSendingLink(kind);
+    setLastMethod('link');
+    owner.patchSignup({ error: null, ...(kind === 'text-link' ? { waiver: 'text', signed: false } : {}) });
+    try {
+      const ok = await submit('link');
+      if (ok && kind === 'card-link') {
+        setCardOpen(false);
+      }
+      return ok;
+    } finally {
+      setSendingLink(null);
+    }
+  };
+
+  const retryLast = () => {
+    if (submittingCard || sendingLink) return;
+    if (lastMethod === 'link') {
+      void sendLink(form.waiver === 'text' ? 'text-link' : 'card-link');
       return;
     }
-    owner.submitSignup({ method, ...card });
+    void submit(lastMethod);
   };
 
   const chooseContact = (contact: EnrollContactOption, athlete: EnrollContactAthlete | null) => {
+    clearCardFields();
     setPicked(contact);
+    setContactSearchOpen(false);
     owner.patchSignup(prefillSignupFromContact(contact, athlete ?? contact.athletes[0] ?? null));
   };
 
@@ -146,7 +233,10 @@ export default function NewMemberScreen() {
             <Pressable
               testID="signup-existing"
               accessibilityRole="button"
-              onPress={() => owner.patchSignup({ customerMode: 'existing' })}
+              onPress={() => {
+                resetForNewUser('existing');
+                setContactSearchOpen(true);
+              }}
               style={existingMode ? styles.switchOn : styles.switchOff}
             >
               <Text style={existingMode ? styles.switchOnText : styles.switchOffText}>Existing Member</Text>
@@ -155,16 +245,8 @@ export default function NewMemberScreen() {
               testID="signup-new"
               accessibilityRole="button"
               onPress={() => {
-                setPicked(null);
-                setQuery('');
-                setResults([]);
-                owner.patchSignup({
-                  customerMode: 'new',
-                  crmContactId: null,
-                  existingFamilyId: null,
-                  existingKidId: null,
-                  selectedContactName: '',
-                });
+                setContactSearchOpen(false);
+                resetForNewUser('new');
               }}
               style={!existingMode ? styles.switchOn : styles.switchOff}
             >
@@ -214,43 +296,25 @@ export default function NewMemberScreen() {
                     testID="signup-change-contact"
                     label="Change contact"
                     onPress={() => {
-                      setPicked(null);
-                      setQuery('');
-                      owner.patchSignup(clearSelectedContact());
+                      resetForNewUser('existing');
+                      setContactSearchOpen(true);
                     }}
                   />
                 </View>
               ) : (
-                <View testID="signup-contact-search">
-                  <Text style={styles.kicker}>Search by name, email, or phone</Text>
-                  <TextInput
-                    testID="signup-contact-query"
-                    value={query}
-                    onChangeText={setQuery}
-                    placeholder="Search contacts"
-                    placeholderTextColor={ownerBright.muted}
-                    autoCapitalize="none"
-                    style={styles.searchInput}
-                  />
-                  {searching ? <Text testID="signup-contact-searching" style={styles.kicker}>Searching contacts…</Text> : null}
-                  {searchError ? <Text testID="signup-contact-error" style={styles.error}>{searchError}</Text> : null}
-                  {!searching && query.trim() && results.length === 0 && !searchError ? (
-                    <Text testID="signup-contact-empty" style={styles.kicker}>No contacts matched “{query.trim()}”.</Text>
-                  ) : null}
-                  {results.map((contact) => (
-                    <Pressable
-                      key={contact.contact_id}
-                      testID={`signup-contact-${contact.contact_id}`}
-                      onPress={() => chooseContact(contact, contact.athletes[0] ?? null)}
-                      style={styles.contactRow}
-                    >
-                      <Text style={styles.planName}>{contact.full_name}</Text>
-                      <Text style={styles.kicker}>{contact.status_label} · {contact.email || 'No email'}{contact.phone ? ` · ${contact.phone}` : ''}</Text>
-                      {contact.athletes.length ? (
-                        <Text style={styles.kicker}>Athlete: {contact.athletes.map((athlete) => athlete.full_name).join(', ')}</Text>
-                      ) : null}
-                    </Pressable>
-                  ))}
+                <View testID="signup-contact-prompt" style={styles.contactPrompt}>
+                  <Text style={styles.kicker}>Find an existing family or lead by name, email, or phone.</Text>
+                  <Pressable
+                    testID="signup-contact-open"
+                    accessibilityRole="button"
+                    onPress={() => setContactSearchOpen(true)}
+                    style={styles.searchTrigger}
+                  >
+                    <Search size={16} color={ownerBright.secondary} />
+                    <Text style={styles.searchTriggerText}>
+                      {query.trim() ? `Search "${query.trim()}"` : 'Search existing contacts…'}
+                    </Text>
+                  </Pressable>
                 </View>
               )}
             </Card>
@@ -371,27 +435,48 @@ export default function NewMemberScreen() {
             <PrimaryButton
               testID="signup-pay"
               label={desk.checkout.splitOn ? `Charge split · ${moneyExact(amount)}` : `${SIGNUP_PRIMARY_PAY_LABEL} · ${moneyExact(amount)}`}
+              disabled={enrolled}
               onPress={() => submit(desk.checkout.splitOn ? 'cash' : 'card')}
             />
             <QuietButton
               testID="signup-text-link"
-              label={SIGNUP_TEXT_LINK_LABEL}
+              label={sendingLink === 'text-link' ? 'Sending payment + waiver link…' : SIGNUP_TEXT_LINK_LABEL}
+              disabled={enrolled || submittingCard || sendingLink !== null}
               onPress={() => {
-                owner.patchSignup({ waiver: 'text', signed: false });
-                submit('link');
+                void sendLink('text-link');
               }}
             />
             {form.error ? <Text testID="signup-error" style={styles.error}>{form.error}</Text> : null}
-            {form.status === 'link-sent' ? <Text testID="signup-link-sent" style={styles.good}>Checkout link sent. They sign on their phone. The waiver is not signed yet.</Text> : null}
+            {form.status === 'link-sent' ? <Text testID="signup-link-sent" style={styles.good}>{owner.notice || 'Checkout link sent. They sign on their phone. The waiver is not signed yet.'}</Text> : null}
             {form.status === 'created' ? <Text testID="signup-created" style={styles.good}>Profile created.</Text> : null}
             {desk.checkout.receipt && form.status === 'created' ? <Text testID="signup-receipt" style={styles.good}>{desk.checkout.receipt}</Text> : null}
-            {form.status === 'failed' ? <QuietButton testID="signup-retry" label="Retry" onPress={() => submit('card')} /> : null}
+            {form.status === 'failed' || form.error || form.status === 'created' || form.status === 'link-sent' ? (
+              <View style={styles.row}>
+                {form.status === 'failed' ? (
+                  <QuietButton
+                    testID="signup-retry"
+                    label="Retry"
+                    disabled={submittingCard || sendingLink !== null}
+                    onPress={retryLast}
+                  />
+                ) : null}
+                <QuietButton
+                  testID="signup-reset"
+                  label={form.status === 'created' || form.status === 'link-sent' ? 'Enroll another member' : 'Start over'}
+                  disabled={submittingCard || sendingLink !== null}
+                  onPress={() => {
+                    setContactSearchOpen(false);
+                    resetForNewUser('new');
+                  }}
+                />
+              </View>
+            ) : null}
             <View style={styles.row}>
               <QuietButton testID="signup-split" label={SIGNUP_SPLIT_LABEL} onPress={() => setSplitOpen(true)} />
-              <QuietButton testID="signup-later" label={SIGNUP_LATER_LABEL} onPress={() => submit('later')} />
+              <QuietButton testID="signup-later" label={SIGNUP_LATER_LABEL} disabled={enrolled} onPress={() => submit('later')} />
             </View>
             <View style={styles.row}>
-              <QuietButton testID="signup-cash" label={SIGNUP_CASH_LABEL} onPress={() => submit('cash')} />
+              <QuietButton testID="signup-cash" label={SIGNUP_CASH_LABEL} disabled={enrolled} onPress={() => submit('cash')} />
             </View>
             <Text testID="tap-to-pay-soon" style={styles.foot}>Tap to Pay is coming soon.</Text>
             <Text testID="signup-foot" style={styles.foot}>{form.waiver === 'text' ? 'Texts a checkout link. The waiver stays unsigned until they sign it.' : 'Creates the profile, activates the membership, and prompts to book the first session.'}</Text>
@@ -408,6 +493,90 @@ export default function NewMemberScreen() {
           onFailure={(message) => owner.failSignupPayment(message)}
         />
       ) : null}
+
+      <Sheet
+        testID="signup-contact-sheet"
+        visible={contactSearchOpen && existingMode && !form.crmContactId}
+        title="Find existing member"
+        onClose={() => setContactSearchOpen(false)}
+        header={
+          <View testID="signup-contact-search" style={styles.contactSearchHeader}>
+            <View style={styles.searchBar}>
+              <Search size={16} color={ownerBright.secondary} />
+              <TextInput
+                testID="signup-contact-query"
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Name, email, or phone"
+                placeholderTextColor={ownerBright.muted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoFocus
+                returnKeyType="search"
+                style={styles.searchBarInput}
+              />
+              {query.length > 0 ? (
+                <Pressable
+                  testID="signup-contact-clear"
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear search"
+                  onPress={() => {
+                    setQuery('');
+                    setResults([]);
+                    setSearchError(null);
+                  }}
+                  style={styles.searchClear}
+                >
+                  <X size={16} color={ownerBright.secondary} />
+                </Pressable>
+              ) : null}
+            </View>
+            <View style={styles.searchStatusRow}>
+              {searching ? (
+                <Text testID="signup-contact-searching" style={styles.kicker}>Searching contacts…</Text>
+              ) : searchError ? (
+                <Text testID="signup-contact-error" style={styles.error}>{searchError}</Text>
+              ) : query.trim() && results.length > 0 ? (
+                <Text testID="signup-contact-count" style={styles.searchCount}>
+                  {results.length === 1 ? '1 match' : `${results.length} matches`} · tap to select
+                </Text>
+              ) : !query.trim() ? (
+                <Text style={styles.kicker}>Type a parent name, athlete name, email, or phone.</Text>
+              ) : null}
+            </View>
+          </View>
+        }
+      >
+        {!searching && query.trim() && results.length === 0 && !searchError ? (
+          <Text testID="signup-contact-empty" style={styles.emptySearch}>
+            No contacts matched “{query.trim()}”.
+          </Text>
+        ) : null}
+        {results.map((contact) => (
+          <Pressable
+            key={contact.contact_id}
+            testID={`signup-contact-${contact.contact_id}`}
+            accessibilityRole="button"
+            onPress={() => chooseContact(contact, contact.athletes[0] ?? null)}
+            style={({ pressed }) => [styles.contactRow, pressed && styles.contactRowPressed]}
+          >
+            <View style={styles.contactRowTop}>
+              <Text style={styles.contactName} numberOfLines={1}>{contact.full_name}</Text>
+              <View style={styles.contactBadge}>
+                <Text style={styles.contactBadgeText}>{contact.status_label}</Text>
+              </View>
+            </View>
+            <Text style={styles.kicker} numberOfLines={1}>
+              {contact.email || 'No email'}{contact.phone ? ` · ${contact.phone}` : ''}
+            </Text>
+            {contact.athletes.length ? (
+              <Text style={styles.contactAthletes} numberOfLines={1}>
+                {contact.athletes.length === 1 ? 'Athlete' : 'Athletes'}: {contact.athletes.map((athlete) => athlete.full_name).join(', ')}
+              </Text>
+            ) : null}
+          </Pressable>
+        ))}
+      </Sheet>
 
       <Sheet testID="plan-sheet" visible={plansOpen} title="Membership" onClose={() => setPlansOpen(false)}>
         {desk.catalog.filter((item) => item.category === 'membership').map((item) => (
@@ -437,13 +606,21 @@ export default function NewMemberScreen() {
           disabled={!paths.length}
           onPress={() => {
             if (!paths.length) return;
-            owner.patchSignup({ waiver: 'phone', signed: true, signaturePaths: paths });
+            const signatureImageData = rasterizeSignaturePaths(paths);
+            owner.patchSignup({ waiver: 'phone', signed: true, signaturePaths: paths, signatureImageData });
             setPadOpen(false);
           }}
         />
       </Sheet>
 
-      <Sheet testID="signup-card-sheet" visible={cardOpen} title="Enter card or send a link" onClose={() => setCardOpen(false)}>
+      <Sheet
+        testID="signup-card-sheet"
+        visible={cardOpen}
+        title="Enter card or send a link"
+        onClose={() => {
+          if (!submittingCard && sendingLink === null) setCardOpen(false);
+        }}
+      >
         <Text style={styles.kicker}>Stripe test cards only. 4242 4242 4242 4242 succeeds. A real card number is refused, and nothing is charged.</Text>
         <CardFields
           pan={pan}
@@ -460,19 +637,34 @@ export default function NewMemberScreen() {
         <View style={styles.spacer} />
         <PrimaryButton
           testID="signup-card-submit"
-          label={`Charge test card · ${moneyExact(amount)}`}
+          label={submittingCard ? 'Charging test card…' : `Charge test card · ${moneyExact(amount)}`}
+          disabled={submittingCard || sendingLink !== null}
           onPress={() => {
-            submit('card', { pan, exp, cvc });
-            setCardOpen(false);
+            if (submittingCard || sendingLink !== null) return;
+            void (async () => {
+              setSubmittingCard(true);
+              owner.patchSignup({ error: null });
+              try {
+                const ok = await submit('card', { pan, exp, cvc });
+                if (ok) {
+                  setCardOpen(false);
+                  setPan('');
+                  setExp('');
+                  setCvc('');
+                }
+              } finally {
+                setSubmittingCard(false);
+              }
+            })();
           }}
         />
         <View style={styles.spacer} />
         <QuietButton
           testID="signup-card-link"
-          label="Text card link"
+          label={sendingLink === 'card-link' ? 'Sending card link…' : 'Text card link'}
+          disabled={submittingCard || sendingLink !== null}
           onPress={() => {
-            setCardOpen(false);
-            submit('link');
+            void sendLink('card-link');
           }}
         />
       </Sheet>
@@ -490,23 +682,23 @@ export default function NewMemberScreen() {
         />
       </Sheet>
 
-      <Sheet testID="book-prompt" visible={form.bookOpen} title="Book the first session" onClose={() => owner.closeBookPrompt()}>
-        <Text style={styles.kicker}>Membership is active. Pick a time that is already on today’s floor.</Text>
-        {(owner.today?.sessions ?? []).filter((session) => !session.cancelled).map((session) => (
-          <Pressable
-            key={session.id}
-            testID={`book-first-${session.id}`}
-            style={styles.planOption}
-            onPress={() => {
-              if (form.memberId) owner.bookMember(session.id, form.memberId);
-              owner.closeBookPrompt();
-            }}
-          >
-            <Text style={styles.planName}>{session.title}</Text>
-          </Pressable>
-        ))}
-        {(owner.today?.sessions ?? []).length === 0 ? <Text style={styles.kicker}>No sessions are on the floor yet.</Text> : null}
-      </Sheet>
+      <PaymentConfirmationSheet
+        confirmation={form.confirmation}
+        onBook={() => {
+          resetAfterBooking.current = true;
+          owner.closePaymentConfirmation('book');
+        }}
+        onEnrollAnother={() => {
+          setContactSearchOpen(false);
+          resetForNewUser('new');
+        }}
+        onDone={() => {
+          owner.closePaymentConfirmation();
+          finishEnrollment();
+        }}
+      />
+
+      <BookSessionSheet visible={form.bookOpen} member={form.memberId ? owner.member(form.memberId) : null} onClose={closeBooking} />
     </OwnerPage>
   );
 }
@@ -539,9 +731,61 @@ function makeStyles(ownerBright: OwnerPalette) {
   detailRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderTopWidth: 1, borderTopColor: ownerBright.hairline },
   detailLabel: { flexShrink: 0, fontFamily: fontFamilies.interMedium, fontSize: 14, lineHeight: 18, color: ownerBright.secondary },
   input: { flex: 1, minWidth: 0, minHeight: ownerHit.min, textAlign: 'right', fontFamily: fontFamilies.interSemiBold, fontSize: 15, color: ownerBright.ink },
-  searchInput: { minHeight: ownerHit.row, borderRadius: 14, backgroundColor: ownerBright.canvas, paddingHorizontal: 12, marginTop: 8, marginBottom: 8, fontFamily: fontFamilies.interMedium, color: ownerBright.ink },
+  contactPrompt: { gap: 10, paddingVertical: 8 },
+  searchTrigger: {
+    minHeight: ownerHit.row,
+    borderRadius: 14,
+    backgroundColor: ownerBright.canvas,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  searchTriggerText: { fontFamily: fontFamilies.interSemiBold, fontSize: 15, color: ownerBright.secondary },
+  contactSearchHeader: { gap: 8 },
+  searchBar: {
+    minHeight: ownerHit.row,
+    borderRadius: 14,
+    backgroundColor: ownerBright.canvas,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  searchBarInput: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: ownerHit.min,
+    fontFamily: fontFamilies.interMedium,
+    fontSize: 15,
+    color: ownerBright.ink,
+  },
+  searchClear: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: ownerBright.quiet,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  searchStatusRow: { minHeight: 20, justifyContent: 'center' },
+  searchCount: { fontFamily: fontFamilies.interSemiBold, fontSize: 13, color: ownerBright.ink },
+  emptySearch: { fontFamily: fontFamilies.interMedium, fontSize: 14, color: ownerBright.secondary, paddingVertical: 20, textAlign: 'center' },
   selectedContact: { gap: 8, paddingVertical: 8 },
-  contactRow: { paddingVertical: 10, borderTopWidth: 1, borderTopColor: ownerBright.hairline },
+  contactRow: {
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    backgroundColor: ownerBright.canvas,
+    marginBottom: 8,
+    gap: 3,
+  },
+  contactRowPressed: { opacity: 0.72 },
+  contactRowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  contactName: { flex: 1, fontFamily: fontFamilies.interBold, fontSize: 15, color: ownerBright.ink },
+  contactBadge: { borderRadius: 999, backgroundColor: ownerBright.quiet, paddingHorizontal: 8, paddingVertical: 2 },
+  contactBadgeText: { fontFamily: fontFamilies.interSemiBold, fontSize: 11, color: ownerBright.secondary },
+  contactAthletes: { fontFamily: fontFamilies.interMedium, fontSize: 12, color: ownerBright.ink },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 8 },
   chip: { minHeight: 36, borderRadius: 999, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: ownerBright.canvas, borderWidth: 1, borderColor: ownerBright.hairline },
   chipOn: { backgroundColor: ownerBright.ink, borderColor: ownerBright.ink },

@@ -1,3 +1,5 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { agentTarget } from '@/lib/agent/requestScope';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
@@ -22,7 +24,7 @@ function fmtK(n: number) {
   return fmt(n);
 }
 
-export async function POST(req: Request) {
+async function onPOST(req: Request) {
   const supabase = await createClient();
   const { data: { session } } = await supabase.auth.getSession();
 
@@ -31,14 +33,14 @@ export async function POST(req: Request) {
   }
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'super_admin') {
+  if (role !== 'owner' && role !== 'super_admin' && !agentTarget(session?.user?.id)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
   const body = await req.json() as Partial<Body>;
   const { eftTotal = 0, otcTotal = 0, transactionCount = 0, startDate = '', endDate = '' } = body;
 
-  const tenantId = readTenantId(session) ?? '';
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session) ?? '';
   const tenantName = await getTenantName(supabase, tenantId);
   const ownerEmail = session.user.email ?? '';
 
@@ -122,3 +124,5 @@ export async function POST(req: Request) {
 
   return NextResponse.json({ success: true, sentTo: ownerEmail });
 }
+
+export const POST = ownerRoute(onPOST);

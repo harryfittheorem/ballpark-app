@@ -1,3 +1,5 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/owner/members/message
  *
@@ -46,8 +48,11 @@ function clientErr(status: number, message: string) {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function handlePost(req: Request, hold: IdempotencyHold) {
-  const supabase = await createClient();
-  const { data: { session } } = await supabase.auth.getSession();
+  const phone = req.headers.get('authorization') != null
+    ? await (await import('@/lib/phoneStaff')).phoneStaff(req)
+    : null;
+  const supabase = phone?.client ?? await createClient();
+  const session = phone ? phone.session : (await supabase.auth.getSession()).data.session;
   if (!session) return clientErr(401, 'Unauthorized');
 
   const role = readAppRole(session);
@@ -55,7 +60,7 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
     return clientErr(403, 'Forbidden');
   }
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) {
     return clientErr(403, 'No tenant in session');
   }
@@ -284,6 +289,8 @@ async function handlePost(req: Request, hold: IdempotencyHold) {
   return NextResponse.json(payload);
 }
 
-export async function POST(req: Request) {
+async function onPOST(req: Request) {
   return withIdempotencyHold((hold) => handlePost(req, hold));
 }
+
+export const POST = ownerRoute(onPOST);

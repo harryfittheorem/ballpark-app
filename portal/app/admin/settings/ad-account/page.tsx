@@ -1,8 +1,9 @@
+import { ownerPage } from '@/lib/owner/scope';
 import { redirect } from 'next/navigation';
 import { AdAccountSettings } from '@/components/marketing/AdAccountSettings';
 import { Card, CardSectionLabel } from '@/components/ui/Card';
 import { readAppRole, type AppRole } from '@/lib/auth';
-import { createClient } from '@/lib/supabase/server';
+import { getRequestAuth } from '@/lib/supabase/requestAuth';
 
 export const metadata = { title: 'Ad account — Clubhouse' };
 
@@ -10,10 +11,8 @@ export const metadata = { title: 'Ad account — Clubhouse' };
  * Tenant admins see their tenant. Super admins see every location and can
  * mark an account as shared. The admin layout already allows both roles.
  */
-export default async function AdminAdAccountPage() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  const { data: { session } } = await supabase.auth.getSession();
+async function AdminAdAccountPage() {
+  const {user,session} = await getRequestAuth();
   if (!user || !session) redirect('/login?reason=unauthenticated');
 
   let role = readAppRole(session);
@@ -35,3 +34,5 @@ export default async function AdminAdAccountPage() {
     </Card>
   );
 }
+
+export default ownerPage(AdminAdAccountPage);

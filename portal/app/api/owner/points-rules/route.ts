@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 import { requireStaffPosAuth } from '@/lib/pos/staffAuth';
@@ -25,7 +26,7 @@ function toClientRule(r: PointsRuleRow) {
   };
 }
 
-export async function GET() {
+async function onGET() {
   const auth = await requireStaffPosAuth();
   if (!auth.ok) return auth.response;
 
@@ -46,7 +47,7 @@ export async function GET() {
   });
 }
 
-export async function POST(req: NextRequest) {
+async function onPOST(req: NextRequest) {
   const auth = await requireStaffPosAuth();
   if (!auth.ok) return auth.response;
 
@@ -86,7 +87,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ rule: toClientRule(data as PointsRuleRow) }, { status: 201 });
 }
 
-export async function PATCH(req: NextRequest) {
+async function onPATCH(req: NextRequest) {
   const auth = await requireStaffPosAuth();
   if (!auth.ok) return auth.response;
 
@@ -134,3 +135,7 @@ export async function PATCH(req: NextRequest) {
 
   return NextResponse.json({ rule: toClientRule(data as PointsRuleRow) });
 }
+
+export const GET = ownerRoute(onGET, { tenantWide: 'write' });
+export const POST = ownerRoute(onPOST, { tenantWide: 'write' });
+export const PATCH = ownerRoute(onPATCH, { tenantWide: 'write' });

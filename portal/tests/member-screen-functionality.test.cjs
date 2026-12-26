@@ -1,6 +1,7 @@
 'use strict';
 
 const test = require('node:test');
+const ownerScope = require('./helpers/owner-scope-passthrough.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -28,6 +29,7 @@ function load(relPath, mocks = {}, globals = {}) {
   const dir = path.dirname(filename);
   function scopedRequire(spec) {
     if (spec in mocks) return mocks[spec];
+    if (ownerScope[spec]) return ownerScope[spec];
     if (spec.endsWith('.css')) return {};
     if (spec.startsWith('@/')) {
       const target = spec.slice(2);

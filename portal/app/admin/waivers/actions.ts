@@ -1,5 +1,6 @@
 "use server";
 
+import { ownerAction } from '@/lib/owner/scope';
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -18,7 +19,7 @@ import { createServiceClient } from "@/lib/supabase/serviceClient";
  *   idx_waivers_one_active_per_tenant is never violated and the tenant is
  *   never left with zero active waivers — even under transient failures.
  */
-export async function publishNewWaiverVersion(
+export const publishNewWaiverVersion = ownerAction({ tenantWide: true, soft: true }, async function publishNewWaiverVersion(
   _prev: unknown,
   formData: FormData,
 ): Promise<{ ok?: boolean; version?: number; error?: string }> {
@@ -55,7 +56,7 @@ export async function publishNewWaiverVersion(
 
   revalidatePath("/admin/waivers");
   return { ok: true, version: newVersion };
-}
+});
 
 /**
  * Send a waiver-reminder email to a family.
@@ -64,7 +65,7 @@ export async function publishNewWaiverVersion(
  *   - A Ballpark deep-link (ballpark:///) that opens the app directly.
  *   - App store fallback instructions for families without the app.
  */
-export async function sendWaiverReminder(
+export const sendWaiverReminder = ownerAction({ args: ['family_id'], soft: true }, async function sendWaiverReminder(
   familyId: string,
 ): Promise<{ ok?: boolean; error?: string }> {
   const supabase = await createClient();
@@ -144,4 +145,4 @@ export async function sendWaiverReminder(
     text: textBody,
     html: htmlBody,
   });
-}
+});

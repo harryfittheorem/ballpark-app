@@ -1,6 +1,8 @@
+import { ownerRoute } from '@/lib/owner/scope';
 import { NextResponse } from 'next/server';
 
 import { requireOwnerAdmin, type UserLookup } from '@/lib/mobileStaffAuth';
+import { buildInitialLeadThreadData } from '@/lib/owner/leadThreadData';
 import { createServiceClient } from '@/lib/supabase/serviceClient';
 
 export const runtime = 'nodejs';
@@ -17,7 +19,7 @@ function digits(value: string): string {
  * Saves a walk-in lead onto crm_threads for this location so staff can follow up.
  * Does not create a family or charge a card.
  */
-export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup) {
+async function onPOST(req: Request, _ctx?: unknown, lookup?: UserLookup) {
   const auth = await requireOwnerAdmin(req, lookup);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
@@ -56,9 +58,30 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup) {
     .maybeSingle();
   if (existing.error) return NextResponse.json({ error: existing.error.message }, { status: 500 });
   if (existing.data) {
+    const existingData = (existing.data.data && typeof existing.data.data === 'object')
+      ? existing.data.data as Record<string, unknown>
+      : {};
+    const revision = typeof existingData.revision === 'number' && Number.isFinite(existingData.revision)
+      ? existingData.revision
+      : 0;
+    const hasEvents = Array.isArray(existingData.events);
+    if (typeof existingData.revision !== 'number' || !hasEvents) {
+      await service
+        .from('crm_threads')
+        .update({
+          data: {
+            ...existingData,
+            revision,
+            events: hasEvents ? existingData.events : [],
+          },
+        })
+        .eq('id', existing.data.id)
+        .eq('tenant_id', auth.tenantId);
+    }
     return NextResponse.json({
       ok: true,
       thread_id: existing.data.id,
+      revision,
       reused: true,
       lead: { id: existing.data.id, name, phone, email },
     });
@@ -70,13 +93,7 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup) {
     phone,
     family_id: null,
     kid_id: null,
-    data: {
-      parent: name,
-      email,
-      source: body?.source?.trim() || 'GM phone',
-      stage: 'New Lead',
-      verified: false,
-    },
+    data: buildInitialLeadThreadData({ name, email, source: body?.source }),
   }).select('id').single();
   if (inserted.error || !inserted.data) {
     return NextResponse.json({ error: inserted.error?.message || 'The lead was not saved.' }, { status: 500 });
@@ -84,7 +101,10 @@ export async function POST(req: Request, _ctx?: unknown, lookup?: UserLookup) {
   return NextResponse.json({
     ok: true,
     thread_id: inserted.data.id,
+    revision: 0,
     reused: false,
     lead: { id: inserted.data.id, name, phone, email },
   });
 }
+
+export const POST = ownerRoute(onPOST);

@@ -11,7 +11,8 @@ import { exportCsv } from '@/lib/exportCsv';
 import { updateCoachPreset } from './actions';
 import { CoachAvailabilityModal } from '@/components/coaches/CoachAvailabilityModal';
 
-type Props = { coaches: OwnerCoach[]; tenantId: string };
+/** `locationIds` is null for an owner of every location. */
+type Props = { coaches: OwnerCoach[]; tenantId: string; locationIds?: string[] | null };
 
 const PRESET_META = {
   instructor: {
@@ -100,7 +101,7 @@ function retentionColor(pct: number): string {
   return brand.danger;
 }
 
-export function CoachesContent({ coaches: rawCoaches }: Props) {
+export function CoachesContent({ coaches: rawCoaches, locationIds = null }: Props) {
   const [coaches, setCoaches] = useState<OwnerCoach[]>(rawCoaches);
 
   const totalStudents = coaches.reduce((s, c) => s + c.students, 0);
@@ -143,10 +144,12 @@ export function CoachesContent({ coaches: rawCoaches }: Props) {
   const loadLocations = useCallback(async () => {
     try {
       const sb = createClient() as unknown as import('@supabase/supabase-js').SupabaseClient;
-      const { data } = await sb.from('locations').select('id, name').order('name', { ascending: true });
+      let query = sb.from('locations').select('id, name');
+      if (locationIds) query = query.in('id', locationIds);
+      const { data } = await query.order('name', { ascending: true });
       if (data) setAddLocations(data as { id: string; name: string }[]);
     } catch { /* ignore */ }
-  }, []);
+  }, [locationIds]);
 
   useEffect(() => {
     if (toast) { const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t); }

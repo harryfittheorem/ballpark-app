@@ -1,3 +1,4 @@
+import { ownerRoute } from '@/lib/owner/scope';
 /**
  * Admin-only proxy that mints a Mux Direct Upload for a training video
  * (v0.7 task #121). Mirrors `api/coach/drill-uploads` but pinned to
@@ -20,7 +21,7 @@ function clientErr(status: number, code: string, message: string) {
   );
 }
 
-export async function POST() {
+async function onPOST() {
   const supabase = await createClient();
   const {
     data: { session },
@@ -84,3 +85,5 @@ export async function POST() {
     { headers: { "Cache-Control": "no-store" } },
   );
 }
+
+export const POST = ownerRoute(onPOST, { tenantWide: true });

@@ -1,5 +1,6 @@
 "use client";
 
+import { visiblePoll } from '@/lib/visiblePoll';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Bell, Briefcase, Check, CheckSquare, ChevronDown, ChevronRight, ChevronUp, Clock, FileText, Film, GitBranch, LogOut, Mail, MessageSquare, Paperclip, Plus, PlusCircle, Search, Tag, Trash2, Upload, User, Workflow, X, XCircle } from "lucide-react";
 import CRMWorkflowListView from "./CRMWorkflowListView";
@@ -970,12 +971,12 @@ export default function CRMWorkflowExperience(p: Props) {
     if (!p.busy) {
       void onRefreshRef.current?.();
     }
-    const timer = window.setInterval(() => {
+    const timer = visiblePoll(() => {
       if (document.visibilityState !== "visible") return;
       if (p.busy) return;
       void onRefreshRef.current?.();
     }, 10000);
-    return () => window.clearInterval(timer);
+    return () => timer();
   }, [tab, p.busy]);
   const savedTimeWindow = (workflow?.time_window ?? (record?.data.time_window as WorkflowTimeWindow | null | undefined)) ?? null;
   const timeWindow = parseTimeWindow(p.value("time_window", ""), savedTimeWindow);

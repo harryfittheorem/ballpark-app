@@ -77,6 +77,8 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
   const loadVersion = useRef(0);
+  const shownLocation = useRef(locationId);
+  shownLocation.current = locationId;
   const draftKey = snapshot?.viewer_id ? calendarDraftKey(snapshot.viewer_id, locationId) : null;
 
   const load = useCallback(async () => {
@@ -365,7 +367,7 @@ export default function CRMLeadCalendars({ locationId, onOpenThread, live = fals
       </div>
       {error && <div className="clc-alert" role="alert">{error}<button className="clc-link-button" onClick={() => setError("")}>Dismiss</button></div>}
       <section className={`${cardClass} clc-section`}>
-        {upcoming.length ? <div className="clc-appointments">{upcoming.map(appointment => <div key={appointment.id}><AppointmentRow appointment={appointment} timezone={snapshot?.timezone ?? ""} manageable={!!snapshot} busy={busy} onThread={() => appointment.thread_id && onOpenThread(appointment.thread_id)} onAction={(kind, status) => void updateAppointment(appointment, kind, status)} />{snapshot && <CRMAppointmentReschedule appointment={appointment} snapshot={snapshot} locationId={locationId} live={live} onSaved={setSnapshot}/>}</div>)}</div>
+        {upcoming.length ? <div className="clc-appointments">{upcoming.map(appointment => <div key={appointment.id}><AppointmentRow appointment={appointment} timezone={snapshot?.timezone ?? ""} manageable={!!snapshot} busy={busy} onThread={() => appointment.thread_id && onOpenThread(appointment.thread_id)} onAction={(kind, status) => void updateAppointment(appointment, kind, status)} /><CRMAppointmentReschedule key={locationId} appointment={appointment} locationId={locationId} live={live} onSaved={next => { if (shownLocation.current === locationId) setSnapshot(next); }}/></div>)}</div>
           : <div className="clc-empty"><strong>No appointments in this view</strong><p>New public lead bookings will appear here when the calendar service is connected.</p></div>}
       </section>
     </> : screen === "connections" ? (

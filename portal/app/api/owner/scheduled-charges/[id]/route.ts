@@ -1,3 +1,5 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * PATCH /api/owner/scheduled-charges/[id]
  *
@@ -131,7 +133,7 @@ async function sendScheduledChargeUpdateEmail(opts: {
   });
 }
 
-export async function PATCH(
+async function onPATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -140,14 +142,17 @@ export async function PATCH(
     return err(400, 'Invalid scheduled charge ID');
   }
 
-  const userClient = await createClient();
-  const { data: { session } } = await userClient.auth.getSession();
+  const phone = req.headers.get('authorization') != null
+    ? await (await import('@/lib/phoneStaff')).phoneStaff(req)
+    : null;
+  const userClient = phone?.client ?? await createClient();
+  const session = phone ? phone.session : (await userClient.auth.getSession()).data.session;
   if (!session) return err(401, 'Unauthorized');
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'admin') return err(403, 'Forbidden');
+  if (role !== 'owner' && role !== 'admin' && !agentTarget(session?.user?.id)) return err(403, 'Forbidden');
 
-  const tenantId = readTenantId(session);
+  const tenantId = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenantId) return err(401, 'No tenant in session');
 
   let body: { action?: unknown; charge_date?: unknown };
@@ -315,3 +320,5 @@ export async function PATCH(
     },
   });
 }
+
+export const PATCH = ownerRoute(onPATCH, { ids: { id: 'charge' } });

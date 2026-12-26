@@ -3,8 +3,8 @@ import { GlassPublicFrame } from "@/components/glass/GlassPublicFrame";
 import { PublicThemeScope } from "@/components/glass/PublicThemeScope";
 
 export const metadata: Metadata = {
-  title: "Support — Ballpark",
-  description: "Get help with the Ballpark app.",
+  title: "Support — Clubhouse",
+  description: "Get help with the Clubhouse app.",
 };
 
 export default function SupportPage() {
@@ -16,7 +16,7 @@ export default function SupportPage() {
           Support
         </h1>
         <p className="mb-8 text-lg text-text-light">
-          Need help with the Ballpark app? We&apos;re here for you.
+          Need help with the Clubhouse app? We&apos;re here for you.
         </p>
 
         <section className="mb-8">
@@ -96,7 +96,7 @@ export default function SupportPage() {
 
         <div className="mt-10 border-t pt-6 text-sm text-text-light">
           <p>
-            Ballpark is operated by Fit Theorem &middot;{" "}
+            Clubhouse is operated by Fit Theorem &middot;{" "}
             <a href="/privacy" className="text-gold underline">
               Privacy Policy
             </a>

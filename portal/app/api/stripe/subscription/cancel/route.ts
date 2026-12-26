@@ -1,3 +1,5 @@
+import { ownerRoute } from '@/lib/owner/scope';
+import { agentTarget } from '@/lib/agent/requestScope';
 /**
  * POST /api/stripe/subscription/cancel
  *
@@ -15,6 +17,7 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { enrollmentAuth } from '@/lib/enrollmentAuth';
 import { readAppRole, readTenantId } from '@/lib/auth';
 import { parseIsoDate } from '@/lib/owner/membershipLifecycle';
 
@@ -25,14 +28,20 @@ function clientErr(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
 }
 
-export async function POST(req: NextRequest) {
-  const supabase = await createClient();
-  const { data: { session } } = await supabase.auth.getSession();
+async function onPOST(req: NextRequest) {
+  let supabase;
+  let session;
+  if (req.headers.get('authorization') != null) {
+    ({ supabase, session } = await enrollmentAuth(req));
+  } else {
+    supabase = await createClient();
+    ({ data: { session } } = await supabase.auth.getSession());
+  }
 
   if (!session) return clientErr(401, 'Unauthorized');
 
   const role = readAppRole(session);
-  if (role !== 'owner' && role !== 'admin') return clientErr(403, 'Forbidden');
+  if (role !== 'owner' && role !== 'admin' && !agentTarget(session?.user?.id)) return clientErr(403, 'Forbidden');
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!supabaseUrl) return clientErr(500, 'NEXT_PUBLIC_SUPABASE_URL not configured');
@@ -50,7 +59,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const tenant = readTenantId(session);
+  const tenant = agentTarget(session?.user?.id)?.tenantId ?? readTenantId(session);
   if (!tenant) return clientErr(403, 'No tenant in session');
   if (body.immediate !== true) {
     const { data: membership, error } = await supabase.from('memberships').select('plan_type, stripe_subscription_id')
@@ -105,3 +114,5 @@ export async function POST(req: NextRequest) {
     return clientErr(500, msg);
   }
 }
+
+export const POST = ownerRoute(onPOST);

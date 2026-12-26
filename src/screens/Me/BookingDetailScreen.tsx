@@ -28,6 +28,9 @@ import {
 import { CheckCircle, ChevronLeft } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { gymWallDate } from '@/utils/gymTime';
+import { useGymZones } from '@/hooks/useGymZones';
+import { SkeletonDetail } from '@/components/ui/Skeleton';
 import type { FamilyBooking } from '@/api/bookings';
 import { useBooking } from '@/hooks/useBooking';
 import { useCancelBookingPolicy } from '@/hooks/useCancelBookingPolicy';
@@ -37,6 +40,7 @@ import { colors, fontFamilies, fontSizes, radius, spacing, tracking } from '@/th
 import { errorMessage } from '@/utils/error';
 import {
   canMemberSelfCheckIn,
+  PARENT_SELF_CHECK_IN_ENABLED,
   formatSelfCheckInError,
   isBookingCheckedIn,
 } from '@/utils/selfCheckIn';
@@ -51,13 +55,13 @@ const MONTHS = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ] as const;
 
-function formatLongDate(iso: string): string {
-  const d = new Date(iso);
+function formatLongDate(iso: string, timeZone: string): string {
+  const d = gymWallDate(iso, timeZone);
   return `${WEEKDAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`;
 }
 
-function formatTime(iso: string): string {
-  const d = new Date(iso);
+function formatTime(iso: string, timeZone: string): string {
+  const d = gymWallDate(iso, timeZone);
   const h24 = d.getHours();
   const m = d.getMinutes().toString().padStart(2, '0');
   const period = h24 >= 12 ? 'PM' : 'AM';
@@ -65,8 +69,8 @@ function formatTime(iso: string): string {
   return `${h12}:${m} ${period}`;
 }
 
-function formatTimeRange(startISO: string, endISO: string): string {
-  return `${formatTime(startISO)} – ${formatTime(endISO)}`;
+function formatTimeRange(startISO: string, endISO: string, timeZone: string): string {
+  return `${formatTime(startISO, timeZone)} – ${formatTime(endISO, timeZone)}`;
 }
 
 function isCancellable(b: FamilyBooking): boolean {
@@ -99,6 +103,7 @@ export default function BookingDetailScreen() {
   const { bookingId } = route.params;
 
   const { data: booking, isPending, isError, error, refetch } = useBooking(bookingId);
+  const zoneOf = useGymZones();
   const cancelMut = useCancelBookingPolicy();
   const selfCheckInMut = useMemberSelfCheckIn();
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -213,9 +218,7 @@ export default function BookingDetailScreen() {
   if (isPending) {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}>
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.gold} size="large" />
-        </View>
+        <SkeletonDetail rows={4} />
       </SafeAreaView>
     );
   }
@@ -248,7 +251,7 @@ export default function BookingDetailScreen() {
     : 'Session';
 
   const checkedIn = isBookingCheckedIn(booking);
-  const showSelfCheckIn = canMemberSelfCheckIn(booking, nowMs);
+  const showSelfCheckIn = PARENT_SELF_CHECK_IN_ENABLED && canMemberSelfCheckIn(booking, nowMs);
 
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
@@ -268,9 +271,9 @@ export default function BookingDetailScreen() {
           <StatusBadge status={booking.status} />
         </View>
 
-        <Text style={styles.dateLine}>{formatLongDate(booking.scheduled_start)}</Text>
+        <Text style={styles.dateLine}>{formatLongDate(booking.scheduled_start, zoneOf(booking.location_id))}</Text>
         <Text style={styles.timeLine}>
-          {formatTimeRange(booking.scheduled_start, booking.scheduled_end)}
+          {formatTimeRange(booking.scheduled_start, booking.scheduled_end, zoneOf(booking.location_id))}
         </Text>
 
         {checkedIn ? (
@@ -278,7 +281,7 @@ export default function BookingDetailScreen() {
             <CheckCircle size={18} color="#34D399" />
             <Text style={styles.checkedInBannerText}>
               {booking.attended_at
-                ? `Checked In · ${formatTime(booking.attended_at)}`
+                ? `Checked In · ${formatTime(booking.attended_at, zoneOf(booking.location_id))}`
                 : 'Checked In'}
             </Text>
           </View>
@@ -329,7 +332,7 @@ export default function BookingDetailScreen() {
           <View style={styles.card}>
             <Field
               label="Cancelled"
-              value={booking.cancelled_at ? formatLongDate(booking.cancelled_at) : '—'}
+              value={booking.cancelled_at ? formatLongDate(booking.cancelled_at, zoneOf(booking.location_id)) : '—'}
             />
             {booking.cancellation_reason ? (
               <Field label="Reason" value={booking.cancellation_reason} />

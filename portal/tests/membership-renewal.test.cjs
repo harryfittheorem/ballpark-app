@@ -1,6 +1,7 @@
 'use strict';
 
 const test = require('node:test');
+const ownerScope = require('./helpers/owner-scope-passthrough.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -26,6 +27,7 @@ function loadTsWithMocks(relPath, mocks = {}) {
 
   function resolveAlias(specifier, fromFile) {
     if (mocks[specifier]) return { mocked: true, value: mocks[specifier] };
+    if (ownerScope[specifier]) return { mocked: true, value: ownerScope[specifier] };
     if (specifier.startsWith('@/')) {
       const base = path.join(PORTAL_DIR, specifier.slice(2));
       for (const ext of ['.ts', '.tsx', '.js', '.cjs', '']) {
@@ -542,7 +544,7 @@ test('MemberDetail query exposes expires_at and MemberDetailContent wires Renew 
   const queriesSrc = fs.readFileSync(path.join(ROOT, 'portal/lib/supabase/ownerQueries.ts'), 'utf8');
   const getDetailIdx = queriesSrc.indexOf('export async function getMemberDetail(');
   assert.ok(getDetailIdx > 0);
-  const detailFnSrc = queriesSrc.slice(getDetailIdx, getDetailIdx + 24000);
+  const detailFnSrc = queriesSrc.slice(getDetailIdx, getDetailIdx + 26000);
   assert.match(detailFnSrc, /\bexpires_at,/);
   assert.match(detailFnSrc, /expiresAt:\s*\(mem\.expires_at as string \| null\) \?\? null/);
 

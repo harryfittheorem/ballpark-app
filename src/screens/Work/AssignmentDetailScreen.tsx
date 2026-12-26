@@ -20,6 +20,7 @@ import { CheckCircle2, Clock, Coins, Star } from 'lucide-react-native';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SkeletonDetail } from '@/components/ui/Skeleton';
 import { Button } from '@/components/ui/Button';
 import { useAssignment } from '@/hooks/useAssignment';
 import { useCompleteAssignment } from '@/hooks/useCompleteAssignment';
@@ -69,9 +70,7 @@ export default function AssignmentDetailScreen() {
   if (isPending) {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}>
-        <View style={styles.centered}>
-          <Text style={styles.muted}>Loading…</Text>
-        </View>
+        <SkeletonDetail media={190} rows={3} />
       </SafeAreaView>
     );
   }

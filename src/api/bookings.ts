@@ -37,7 +37,10 @@ export interface LocationCage {
   purpose: string;
 }
 
-export async function listLocationCages(locationId: string): Promise<LocationCage[]> {
+export async function listLocationCages(
+  locationId: string,
+  use: 'rental' | 'instruction' = 'rental',
+): Promise<LocationCage[]> {
   const { data, error } = await supabase
     .from('scheduling_resources')
     .select('id, cage_number, purpose, is_active')
@@ -46,7 +49,7 @@ export async function listLocationCages(locationId: string): Promise<LocationCag
     .order('cage_number', { ascending: true });
   if (error) throw error;
   return (data ?? [])
-    .filter((row) => row.purpose === 'rental' || row.purpose === 'both')
+    .filter((row) => row.purpose === use || row.purpose === 'both')
     .map((row) => ({ id: row.id, cage_number: row.cage_number, purpose: row.purpose }));
 }
 
@@ -54,10 +57,9 @@ export async function listLocationCages(locationId: string): Promise<LocationCag
  * Fetch coach_availability rows the caller can see (RLS scopes by tenant).
  * Returns recurring weekly windows; one row per coach + day_of_week.
  *
- * When `locationId` is provided, only returns availability for coaches that
- * are assigned to that location via the `coach_locations` junction table.
- * coach_availability has no location_id column, so we resolve the coach
- * set first, then filter availability by coach_id.
+ * When `locationId` is provided, only returns the hours saved for that location
+ * (`coach_availability.location_id`), for coaches still assigned to it in
+ * `coach_locations`. Hours saved for another location never apply here.
  *
  * coach_locations is a Phase 2 table not yet in generated database.ts types;
  * the untyped client is used for that query only.
@@ -83,6 +85,7 @@ export async function listCoachAvailability(
     const { data, error } = await supabase
       .from('coach_availability')
       .select('*')
+      .eq('location_id', locationId)
       .in('coach_id', coachIds);
     if (error) throw error;
     return data ?? [];
@@ -104,14 +107,21 @@ export async function listDayBookings(
   startISO: string,
   endISO: string,
 ): Promise<Booking[]> {
-  const { data, error } = await supabase
-    .from('bookings')
-    .select('*')
-    .gte('scheduled_start', startISO)
-    .lt('scheduled_start', endISO)
-    .not('status', 'in', '("cancelled","no_show")');
-  if (error) throw error;
-  return data ?? [];
+  // The API returns at most 1000 rows at once; a whole booking horizon can hold more.
+  const rows: Booking[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from('bookings')
+      .select('*')
+      .gte('scheduled_start', startISO)
+      .lt('scheduled_start', endISO)
+      .not('status', 'in', '("cancelled","no_show")')
+      .order('id')
+      .range(from, from + 999);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if ((data?.length ?? 0) < 1000) return rows;
+  }
 }
 
 /**
@@ -251,6 +261,15 @@ export async function cancelBookingRpc(
     p_reason: reason?.trim() || null,
     p_override: override,
   });
+  if (error) throw error;
+  return data as CancelBookingResult;
+}
+
+/** Staff: the gym is the one cancelling, so the session credit is returned whatever the notice. */
+export async function cancelBookingByGymRpc(bookingId: string): Promise<CancelBookingResult> {
+  const { data, error } = await (
+    supabase as unknown as import('@supabase/supabase-js').SupabaseClient
+  ).rpc('cancel_booking_by_gym', { p_booking_id: bookingId });
   if (error) throw error;
   return data as CancelBookingResult;
 }
@@ -497,6 +516,14 @@ export async function memberSelfCheckInRpc(bookingId: string): Promise<Booking> 
   ).rpc('member_self_check_in', { p_booking_id: bookingId });
   if (error) throw error;
   return data as Booking;
+}
+
+/** Puts a member’s no-show back to expected, until the end of the session’s day. */
+export async function undoNoShowRpc(bookingId: string): Promise<void> {
+  const { error } = await (
+    supabase as unknown as import('@supabase/supabase-js').SupabaseClient
+  ).rpc('record_booking_attendance', { p_booking_id: bookingId, p_action: 'undo_noshow' });
+  if (error) throw error;
 }
 
 /**

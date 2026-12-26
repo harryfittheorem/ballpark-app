@@ -2,7 +2,6 @@ import { useNavigation } from '@react-navigation/native';
 import { ZapOff } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   StyleSheet,
@@ -10,6 +9,7 @@ import {
   View,
 } from 'react-native';
 
+import { SkeletonList } from '@/components/ui/Skeleton';
 import type { Swing } from '@/api/swings';
 import { useSelectedKid } from '@/hooks/useSelectedKid';
 import {
@@ -50,9 +50,7 @@ export default function SwingsBody() {
 
   if (familyLoading || (kid && (swingsPending || sessionsPending))) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator color={colors.gold} />
-      </View>
+      <View style={{ flex: 1, padding: 16 }}><SkeletonList rows={5} /></View>
     );
   }
   if (!kid) {
