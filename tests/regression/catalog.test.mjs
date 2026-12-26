@@ -57,6 +57,7 @@ test('the existing e2e scenarios are included once and point at their suite', ()
     assert.equal(matches.length, 1, id);
     assert.equal(matches[0].status, 'automated');
     assert.match(matches[0].test, /^tests\/e2e\/suites\//);
+    assert.match(matches[0].regression_spec, /^tests\/regression\/specs\//);
   }
 });
 

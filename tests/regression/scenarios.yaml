@@ -766,6 +766,7 @@ scenarios:
   steps: Sign in as the owner fixture and load /owner.
   expected: Returns 200, renders Dashboard with zero 5xx/pageerrors, and hides the multi-location switcher when the pilot location is the only active location.
   test: tests/e2e/suites/auth.mjs
+  regression_spec: tests/regression/specs/auth-roles.spec.mjs
 
 - id: AUTH-03
   title: Coach role boundary enforcement
@@ -778,6 +779,7 @@ scenarios:
   steps: Sign in as the coach fixture and visit /owner and /admin.
   expected: Coach is redirected away from owner and admin routes and never sees the owner dashboard or billing UI.
   test: tests/e2e/suites/auth.mjs
+  regression_spec: tests/regression/specs/auth-roles.spec.mjs
 
 - id: AUTH-04
   title: Public health and legal pages
@@ -817,6 +819,7 @@ scenarios:
   steps: Navigate to /owner/today and /owner/follow-up.
   expected: Both pages return 200, render headings and cards, and report zero 5xx/pageerrors.
   test: tests/e2e/suites/home.mjs
+  regression_spec: tests/regression/specs/home-hub.spec.mjs
 
 - id: CRM-01
   title: Front Desk workspace bootstrap
@@ -829,6 +832,7 @@ scenarios:
   steps: Open /owner/crm and wait for workspace hydration.
   expected: Workspace loads for the active location. /api/crm and /api/crm/suite return 200, with zero 5xx/pageerrors.
   test: tests/e2e/suites/crm.mjs
+  regression_spec: tests/regression/specs/crm-workspace.spec.mjs
 
 - id: CRM-02
   title: Contacts tab and search
@@ -841,6 +845,7 @@ scenarios:
   steps: Switch to the Contacts tab in /owner/crm and filter with the search input.
   expected: Contacts view renders. /api/crm/contacts returns 200. Zero 5xx/pageerrors.
   test: tests/e2e/suites/crm.mjs
+  regression_spec: tests/regression/specs/crm-workspace.spec.mjs
 
 - id: CRM-03
   title: Conversations and rapid tab switching
@@ -853,6 +858,7 @@ scenarios:
   steps: Switch across Conversations, Contacts, Calendar, Reviews, and Settings in /owner/crm.
   expected: Every tab renders with zero 5xx responses, zero uncaught exceptions, and no stuck loading state.
   test: tests/e2e/suites/crm.mjs
+  regression_spec: tests/regression/specs/crm-workspace.spec.mjs
 
 - id: CRM-04
   title: Reviews tab health
@@ -865,6 +871,7 @@ scenarios:
   steps: Open the Reviews tab in /owner/crm.
   expected: /api/crm/reviews returns 200 and the reviews panel renders without an error crash.
   test: tests/e2e/suites/crm.mjs
+  regression_spec: tests/regression/specs/crm-workspace.spec.mjs
 
 - id: CRM-05
   title: Channels and Settings tab health
@@ -877,6 +884,7 @@ scenarios:
   steps: Open the Settings tab in /owner/crm.
   expected: Gmail and Twilio connection status panels render with zero 5xx responses and no leaked secret tokens.
   test: tests/e2e/suites/crm.mjs
+  regression_spec: tests/regression/specs/crm-workspace.spec.mjs
 
 - id: CRM-06
   title: Public lead booking page
@@ -889,6 +897,7 @@ scenarios:
   steps: Open the public lead booking page and confirm the honeypot is hidden and empty.
   expected: Page returns 200 and shows bookable date and time slots, or a clean empty state when no public calendar is active. The honeypot input is empty and hidden. Zero 5xx/pageerrors.
   test: tests/e2e/suites/crm.mjs
+  regression_spec: tests/regression/specs/crm-workspace.spec.mjs
 
 - id: MEM-01
   title: Members directory and player detail
@@ -901,6 +910,7 @@ scenarios:
   steps: Open /owner/members and, when a member is listed, open the first /owner/players/[id] profile.
   expected: Both pages return 200 and render member info with zero 5xx/pageerrors.
   test: tests/e2e/suites/members-billing.mjs
+  regression_spec: tests/regression/specs/members-pages.spec.mjs
 
 - id: MEM-02
   title: Billing, payments, and revenue report pages
@@ -915,6 +925,7 @@ scenarios:
   expected: All four routes return 200 and render tables or cards without NaN, with zero 5xx/pageerrors. This is the page smoke. Charge behavior is covered by BILL-01 through BILL-42.
   test_card: 4242424242424242
   test: tests/e2e/suites/members-billing.mjs
+  regression_spec: tests/regression/specs/members-pages.spec.mjs
 
 - id: MEM-03
   title: Retention and member health queues
@@ -927,6 +938,7 @@ scenarios:
   steps: Visit /owner/at-risk, /owner/expiring-packs, /owner/cancellations, and /owner/retention.
   expected: All four routes return 200 and render with zero 5xx/pageerrors.
   test: tests/e2e/suites/members-billing.mjs
+  regression_spec: tests/regression/specs/members-pages.spec.mjs
 
 - id: MEM-04
   title: Enrollment kiosk initial screen
@@ -939,6 +951,7 @@ scenarios:
   steps: Visit /owner/enroll.
   expected: Returns 200 and renders Enroll New Member step 1 with zero 5xx/pageerrors.
   test: tests/e2e/suites/members-billing.mjs
+  regression_spec: tests/regression/specs/members-pages.spec.mjs
 
 - id: OPS-01
   title: Calendar hub and schedule
@@ -951,6 +964,7 @@ scenarios:
   steps: Visit /owner/calendar and /owner/schedule.
   expected: Both routes return 200 and render the calendar UI with zero 5xx/pageerrors.
   test: tests/e2e/suites/scheduling-ops.mjs
+  regression_spec: tests/regression/specs/ops-pages.spec.mjs
 
 - id: OPS-02
   title: Facility settings for cages, capacity, and coaches
@@ -963,6 +977,7 @@ scenarios:
   steps: Visit /owner/coaches, /owner/settings, /owner/settings/cages, and /owner/settings/capacity.
   expected: All four routes return 200 and render with zero 5xx/pageerrors.
   test: tests/e2e/suites/scheduling-ops.mjs
+  regression_spec: tests/regression/specs/ops-pages.spec.mjs
 
 - id: OPS-03
   title: Marketing and ad reporting
@@ -975,6 +990,7 @@ scenarios:
   steps: Visit /owner/marketing.
   expected: Returns 200 and renders the marketing reporting tabs with zero 5xx/pageerrors.
   test: tests/e2e/suites/scheduling-ops.mjs
+  regression_spec: tests/regression/specs/ops-pages.spec.mjs
 
 - id: OPS-04
   title: Training playbook
@@ -987,6 +1003,7 @@ scenarios:
   steps: Visit /training.
   expected: Returns 200, /api/training succeeds, and the training overview renders with zero 5xx/pageerrors.
   test: tests/e2e/suites/scheduling-ops.mjs
+  regression_spec: tests/regression/specs/ops-pages.spec.mjs
 
 - id: COACH-01
   title: Coach sessions, schedule, and inbox
@@ -999,6 +1016,7 @@ scenarios:
   steps: Sign in as the coach fixture and visit /coach/sessions, /coach/schedule, and /coach/inbox.
   expected: All three routes return 200 and render the coach UI with zero 5xx/pageerrors.
   test: tests/e2e/suites/coach.mjs
+  regression_spec: tests/regression/specs/coach-pages.spec.mjs
 
 - id: COACH-02
   title: Coach assignments, families, and redemptions
@@ -1011,6 +1029,7 @@ scenarios:
   steps: Visit /coach/assignments, /coach/families, and /coach/redemptions.
   expected: All three routes return 200 and render with zero 5xx/pageerrors.
   test: tests/e2e/suites/coach.mjs
+  regression_spec: tests/regression/specs/coach-pages.spec.mjs
 
 - id: ENROLL-01
   title: Enroll New Member rejects a bad plan before any charge

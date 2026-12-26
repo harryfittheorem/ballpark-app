@@ -22,7 +22,7 @@ jobs:
   regression-e2e:
     name: regression-e2e
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       REGRESSION_BASE_URL: https://ih.fittcoaching.ai
       REGRESSION_SUPABASE_URL: https://exjcwvvglthnxerzpukw.supabase.co

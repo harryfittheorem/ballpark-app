@@ -93,7 +93,7 @@ function writeReports({ catalog, results, shots, mobile }) {
       id: row.id,
       status: row.status,
       expected: row.expected,
-      reason: row.status === 'automated' && String(row.test ?? '').startsWith('tests/e2e/')
+      reason: row.status === 'automated' && String(row.test ?? '').startsWith('tests/e2e/') && !row.regression_spec
         ? 'Automated in tests/e2e. This regression-e2e job did not execute that suite.'
         : (row.notes || row.status),
     })),
